@@ -24,6 +24,7 @@ export const EVENT_TYPES = {
   "waba.updated": "Account-level update from Meta (review, restrictions, offboarding, …).",
   "waba.disconnected": "The customer removed our access, or the coexistence link broke.",
   "account.alert": "Meta sent an account alert (e.g. messaging limit request denied).",
+  "account.restricted": "This service restricted part of the account (sending, marketing or templates), automatically or by an operator. data.until says when it lifts.",
   "onboarding.completed": "A number finished onboarding and is ready to use.",
   "onboarding.failed": "Onboarding failed (see data.error).",
   "coexistence.contacts_synced": "Coexistence: contacts from the WhatsApp Business app were synced.",
@@ -90,6 +91,7 @@ export async function emitEvent(
         phoneNumberId: e.phoneNumberId ?? null,
         data: e.data,
         dedupeKey: e.dedupeKey ?? null,
+        createdAt: ctx.now(),
       })
       .onConflictDoNothing()
       .returning();

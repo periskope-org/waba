@@ -24,7 +24,33 @@ export const accounts = pgTable("accounts", {
   status: text("status", { enum: ["active", "suspended"] }).notNull().default("active"),
   /** Per-account sending policy overrides (daily cap, require_opt_in_for_marketing, …). */
   policy: jsonb("policy").$type<Record<string, unknown>>().notNull().default({}),
+  /** Why the account was suspended (status = suspended). Shown to the operator, not the agent. */
+  suspendedReason: text("suspended_reason"),
+  /**
+   * Active restrictions, set automatically by the safety checks or by an operator.
+   * scope: sending (all outbound), marketing (marketing templates), templates (creating templates).
+   * `until` null = until an operator clears it.
+   */
+  restrictions: jsonb("restrictions").$type<Partial<Record<"sending" | "marketing" | "templates", { reason: string; until: string | null; by: string; at: string }>>>().notNull().default({}),
   createdAt: createdAt(),
+});
+
+/** Invite codes for SIGNUP_MODE=invite. */
+export const invites = pgTable("invites", {
+  id: text("id").primaryKey(),
+  codeHash: text("code_hash").notNull().unique(),
+  note: text("note"),
+  usedByAccountId: text("used_by_account_id"),
+  usedAt: ts("used_at"),
+  expiresAt: ts("expires_at"),
+  createdAt: createdAt(),
+});
+
+/** Service-wide switches (kill switches) the operator flips at runtime. */
+export const systemFlags = pgTable("system_flags", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<unknown>().notNull(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
 /** One-time email codes for signup and login (agents trigger them; the human reads the email). */
@@ -204,7 +230,7 @@ export const templates = pgTable(
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("templates_waba_idx").on(t.wabaRef, t.name)],
+  (t) => [index("templates_waba_idx").on(t.wabaRef, t.name), index("templates_account_time_idx").on(t.accountId, t.createdAt)],
 );
 
 export const contacts = pgTable(
@@ -222,7 +248,7 @@ export const contacts = pgTable(
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("contacts_unique").on(t.phoneNumberId, t.waId)],
+  (t) => [uniqueIndex("contacts_unique").on(t.phoneNumberId, t.waId), index("contacts_optout_idx").on(t.accountId, t.optedOutAt)],
 );
 
 export const messages = pgTable(
@@ -241,11 +267,14 @@ export const messages = pgTable(
     error: jsonb("error").$type<Record<string, unknown>>(),
     pricing: jsonb("pricing").$type<Record<string, unknown>>(),
     idempotencyKey: text("idempotency_key"),
+    /** A template sent outside the 24h window: it starts a conversation and counts toward the daily limit. */
+    businessInitiated: boolean("business_initiated").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("messages_idem").on(t.accountId, t.idempotencyKey),
+    index("messages_account_time_idx").on(t.accountId, t.createdAt),
     index("messages_thread_idx").on(t.phoneNumberId, t.waId, t.createdAt),
   ],
 );

@@ -34,7 +34,7 @@ Meta ──webhooks──► /webhooks/meta ─► meta_webhook_log ─► event
 cp .env.example .env            # set ENCRYPTION_KEY=$(openssl rand -base64 32)
 npm install
 npm run dev                     # embedded PGlite, codes printed to the log
-npm test                        # 38 tests; set TEST_DATABASE_URL to also run against real Postgres
+npm test                        # 52 tests; set TEST_DATABASE_URL to also run against real Postgres
 ```
 Production: Postgres (`DATABASE_URL`), `EMAIL_PROVIDER=resend`, HTTPS `PUBLIC_URL`. `docker compose up` runs Postgres, the web node and a separate webhook worker (`RUN_WORKER_IN_PROCESS=false` on web nodes; workers scale horizontally with `SKIP LOCKED`).
 
@@ -66,6 +66,9 @@ Headers:
 
 Delivery is at least once and not strictly ordered. Retries: 10s, 1m, 5m, 30m, 2h, 5h, 10h, 24h, 24h.
 
+## Abuse controls
+The hosted service enforces per-account limits (messages per minute, new conversations per day, templates per day), restricts marketing automatically when recipients fail or opt out at high rates, and gives operators kill switches through an admin API. Agents see limits, usage and any restriction in `account_get`. Details and the admin API: [docs/operations.md](docs/operations.md).
+
 ## Self-hosting
 You need your own Meta app with WhatsApp, Tech Provider (or Solution Partner) status, and an Embedded Signup configuration. Follow **Meta app setup** above, set the env vars in `.env.example`, and point `plugin/.mcp.json` at your host with `WABA_MCP_URL`.
 
@@ -79,6 +82,5 @@ Issues and PRs are welcome. Run `npm run typecheck && npm test` before opening a
 - MCP Apps UI (e.g. an onboarding card rendered inline in Claude/ChatGPT)
 - Retention jobs for `events`, `meta_webhook_log` and `webhook_attempts`
 - KMS envelope encryption
-- Per-account send quotas
 - Resumable-upload helper for media template headers
 - Plugin icon and privacy/terms URLs

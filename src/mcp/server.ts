@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Ctx, Actor } from "../context.js";
 import { AppError } from "../lib/errors.js";
 import { addTool, READ, WRITE, WRITE_IDEMPOTENT, DESTRUCTIVE } from "./kit.js";
+import * as safety from "../core/safety.js";
 import * as accounts from "../core/accounts.js";
 import * as waba from "../core/waba.js";
 import * as tpl from "../core/templates.js";
@@ -19,6 +20,7 @@ Typical flow:
 3. phone_list → pick a phone_number_id. template_list / template_create to manage templates.
 4. message_send. Outside the 24h service window only APPROVED templates can be sent; marketing templates need a recorded opt-in (contact_record_opt_in).
 5. Receive inbound messages and status updates with events_poll (cursor-based), or register a webhook with webhook_create.
+Limits: the account has a per-minute rate, a daily cap on new conversations (templates to people who haven't written in 24h) and a daily template cap; account_get shows them with today's usage. Pace bulk sends and stop when you get daily_limit_reached. High failure or opt-out rates restrict marketing automatically for 24h.
 Errors include a "hint" field: follow it. Always pass idempotency_key to message_send when you might retry.
 `.trim();
 
@@ -41,7 +43,8 @@ export function buildMcpServer(ctx: Ctx): McpServer {
   // ───────────── Account ─────────────
   t("account_get", {
     title: "Get account overview",
-    description: "Who you are signed in as, what is connected (WABAs, numbers, webhooks), and the recommended next step. Call this first.",
+    description:
+      "Who you are signed in as, what is connected (WABAs, numbers, webhooks), your sending limits and today's usage, any restriction on the account, and the recommended next step. Call this first.",
     input: {},
     hints: READ,
     run: async (_a, actor) => {
@@ -49,7 +52,11 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       const ws = await waba.listWabas(ctx, actor.accountId);
       const eps = await hooks.listEndpoints(ctx, actor.accountId);
       const numbers = ws.flatMap((w) => w.phone_numbers);
-      const next = !ws.length
+      const s = await safety.safetySummary(ctx, actor.accountId);
+      const restricted = Object.keys(s.restrictions);
+      const next = restricted.length
+        ? `Restricted: ${restricted.join(", ")}. Read restrictions for the reason and when it lifts, and tell the human. Do not retry restricted actions before then.`
+        : !ws.length
         ? "No WhatsApp number yet. Ask the human whether to use a new number (cloud_api) or keep their WhatsApp Business app (coexistence), then call onboarding_start."
         : !eps.length
           ? "Connected. To receive messages, call events_poll regularly or register a webhook with webhook_create."
@@ -60,6 +67,9 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         wabas: ws.map((w) => ({ waba_id: w.waba_id, name: w.name, status: w.status, numbers: w.phone_numbers.length })),
         phone_numbers: numbers,
         webhook_endpoints: eps.length,
+        limits: s.limits,
+        usage: s.usage,
+        restrictions: s.restrictions,
         next,
       };
     },

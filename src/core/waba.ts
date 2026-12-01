@@ -2,6 +2,7 @@ import { and, eq, desc } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId, newOtp, newSecret, sha256 } from "../lib/ids.js";
+import { checkOnboarding } from "./safety.js";
 import { AppError } from "../lib/errors.js";
 import { MetaApiError } from "../meta/graph.js";
 import { emitEvent } from "./events.js";
@@ -19,6 +20,7 @@ export type Mode = "cloud_api" | "coexistence";
  * owner to log into Facebook and approve access themselves.
  */
 export async function startOnboarding(ctx: Ctx, actor: Actor, input: { mode: Mode }) {
+  await checkOnboarding(ctx);
   if (input.mode === "coexistence" && !ctx.cfg.META_ES_COEX_CONFIG_ID && !ctx.cfg.META_ES_CONFIG_ID) {
     throw new AppError("not_configured", "Coexistence onboarding is not configured on this server.", "Contact support.", 503);
   }

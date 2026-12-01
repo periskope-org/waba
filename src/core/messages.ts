@@ -2,6 +2,7 @@ import { and, eq, desc, lt } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId } from "../lib/ids.js";
+import { checkSend } from "./safety.js";
 import { AppError } from "../lib/errors.js";
 import { MetaApiError } from "../meta/graph.js";
 import { defaultPhone, phoneFor } from "./waba.js";
@@ -156,10 +157,17 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
     if (t?.category === "MARKETING") throw new AppError("opted_out", "This contact opted out of marketing messages.", "Do not send marketing to them. Utility/auth templates are still allowed.");
   }
 
+  let marketing = false;
+  let businessInitiated = false;
+  const windowOpen = ctx.now().getTime() - (contact?.lastInboundAt?.getTime() ?? 0) <= SERVICE_WINDOW_MS;
   if (m.type === "template") {
     const t = await findTemplate(ctx, actor.accountId, waba.id, waba.wabaId, token, m.template_name, m.language);
     if (!t) throw new AppError("template_not_found", `No template '${m.template_name}' in ${m.language}.`, "Call template_list to see available templates and languages.");
     if (t.status !== "APPROVED") throw new AppError("template_not_approved", `Template '${m.template_name}' is ${t.status}.`, "Only APPROVED templates can be sent. Check template_get for the reason.");
+    marketing = t.category === "MARKETING";
+    businessInitiated = !windowOpen;
+    // Account-level restrictions and limits first: they explain more than a per-contact rule would.
+    await checkSend(ctx, actor.accountId, { phoneNumberId: phone.phoneNumberId, waId: to, marketing, businessInitiated });
     if (t.category === "MARKETING") {
       if (phone.sendingPausedReason) throw new AppError("marketing_paused", `Marketing is paused on this number: ${phone.sendingPausedReason}`, "Wait for quality to recover (phone_get) before sending marketing.");
       const acct = await ctx.db.query.accounts.findFirst({ where: eq(accounts.id, actor.accountId) });
@@ -186,6 +194,8 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
     }
   }
 
+  if (m.type !== "template") await checkSend(ctx, actor.accountId, { phoneNumberId: phone.phoneNumberId, waId: to, marketing, businessInitiated });
+
   const payload = toMetaPayload(input, to);
   const [row] = await ctx.db
     .insert(messages)
@@ -199,6 +209,8 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
       payload,
       status: "queued",
       idempotencyKey: input.idempotency_key,
+      businessInitiated,
+      createdAt: ctx.now(),
     })
     .returning();
   try {

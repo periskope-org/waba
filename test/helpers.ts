@@ -51,7 +51,8 @@ export async function makeCtx(over: Partial<Record<string, string>> = {}) {
   await handle.migrate();
   const meta = new FakeMeta();
   const mailer = new LogMailer(() => {});
-  let now = new Date("2026-12-01T10:00:00Z");
+  // Start at real time: the MCP SDK checks token expiry against the real clock.
+  let now = new Date(Math.floor(Date.now() / 1000) * 1000);
   const outbound: { url: string; init: RequestInit }[] = [];
   let outboundHandler: (url: string, init: RequestInit) => Response | Promise<Response> = () => new Response("ok");
   const ctx: Ctx = {

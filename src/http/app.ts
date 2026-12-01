@@ -15,11 +15,12 @@ import * as waba from "../core/waba.js";
 import { recordMetaWebhook, processLogged, verifyMetaSignature } from "../core/ingest.js";
 import { buildMcpServer } from "../mcp/server.js";
 import { addTool, WRITE } from "../mcp/kit.js";
+import { adminRouter } from "./admin.js";
 import { loginPage, codePage, consentPage, errorPage, onboardPage } from "./pages.js";
 
 export function buildApp(ctx: Ctx) {
   const app = express();
-  app.set("trust proxy", 1);
+  app.set("trust proxy", ctx.cfg.TRUST_PROXY);
   app.disable("x-powered-by");
   const provider = new OAuthProvider(ctx);
   const issuer = new URL(ctx.cfg.PUBLIC_URL);
@@ -30,8 +31,11 @@ export function buildApp(ctx: Ctx) {
     res.json({ ok: true });
   });
   app.get("/", (_req, res) => {
-    res.json({ service, mcp: resource.href, signup_mcp: new URL("/mcp/signup", issuer).href, docs: "https://github.com/" });
+    res.json({ service, mcp: resource.href, signup_mcp: new URL("/mcp/signup", issuer).href, docs: "https://github.com/periskope-org/waba" });
   });
+
+  // ───────────── Operator API (kill switches, limits, invites) ─────────────
+  if (ctx.cfg.ADMIN_TOKEN) app.use("/admin", adminRouter(ctx));
 
   // ───────────── Meta webhooks (raw body for signature check) ─────────────
   app.get("/webhooks/meta", (req, res) => {
@@ -95,7 +99,7 @@ export function buildApp(ctx: Ctx) {
   app.get("/oauth/login", async (req, res) => {
     const l = await loadReq(String(req.query.req ?? ""));
     if (!l) return html(res, errorPage(service, "Link expired", "Go back to your app and connect again."), 400);
-    html(res, loginPage(service, l.r.id, l.clientName));
+    html(res, loginPage(service, l.r.id, l.clientName, undefined, ctx.cfg.SIGNUP_MODE === "invite"));
   });
   app.post("/oauth/login", form, async (req, res) => {
     const l = await loadReq(String(req.body.req ?? ""));
@@ -103,11 +107,17 @@ export function buildApp(ctx: Ctx) {
     try {
       const email = String(req.body.email ?? "");
       const exists = await ctx.db.query.accounts.findFirst({ where: eq(schema.accounts.email, email.trim().toLowerCase()) });
-      const ch = await accounts.startEmailChallenge(ctx, { email, purpose: exists ? "login" : "signup", name: String(req.body.name ?? "") || undefined });
+      const ch = await accounts.startEmailChallenge(ctx, {
+        email,
+        purpose: exists ? "login" : "signup",
+        name: String(req.body.name ?? "") || undefined,
+        ip: req.ip,
+        inviteCode: String(req.body.invite ?? "").trim() || undefined,
+      });
       await ctx.db.update(schema.oauthRequests).set({ email: ch.email }).where(eq(schema.oauthRequests.id, l.r.id));
       html(res, codePage(service, l.r.id, ch.challengeId, ch.email));
     } catch (e) {
-      html(res, loginPage(service, l.r.id, l.clientName, e instanceof AppError ? e.message : "Something went wrong."), 400);
+      html(res, loginPage(service, l.r.id, l.clientName, e instanceof AppError ? e.message : "Something went wrong.", ctx.cfg.SIGNUP_MODE === "invite"), 400);
     }
   });
   app.post("/oauth/verify", form, async (req, res) => {
@@ -170,9 +180,9 @@ export function buildApp(ctx: Ctx) {
 
   // ───────────── MCP (authenticated) ─────────────
   const bearer = requireBearerAuth({ verifier: provider, resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resource), expectedResource: resource });
-  const serveMcp = (make: () => McpServer) => async (req: Request, res: Response) => {
+  const serveMcp = (make: (req: Request) => McpServer) => async (req: Request, res: Response) => {
     // Stateless: a fresh server + transport per request, so any replica can serve any call.
-    const server = make();
+    const server = make(req);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
       void transport.close();
@@ -195,13 +205,13 @@ export function buildApp(ctx: Ctx) {
 
   // ───────────── Signup MCP (public) ─────────────
   // Lets a headless agent create an account and get an API key. The human still proves email ownership.
-  app.post("/mcp/signup", express.json({ limit: "64kb" }), serveMcp(() => buildSignupServer(ctx)));
+  app.post("/mcp/signup", express.json({ limit: "64kb" }), serveMcp((req) => buildSignupServer(ctx, req.ip)));
   app.get("/mcp/signup", notAllowed);
 
   // ───────────── REST (minimal) ─────────────
   app.post("/v1/signup", json, async (req, res) => {
     try {
-      res.json(await signupStart(ctx, req.body ?? {}));
+      res.json(await signupStart(ctx, req.body ?? {}, req.ip));
     } catch (e) {
       sendError(res, e);
     }
@@ -246,13 +256,13 @@ function sendError(res: Response, e: unknown) {
   else res.status(500).json({ error: { code: "internal_error", message: "Unexpected error" } });
 }
 
-const SignupStart = z.object({ email: z.string(), company_name: z.string().max(120).optional() });
+const SignupStart = z.object({ email: z.string(), company_name: z.string().max(120).optional(), invite_code: z.string().max(64).optional() });
 const SignupVerify = z.object({ challenge_id: z.string(), code: z.string(), key_name: z.string().max(80).optional() });
 
-async function signupStart(ctx: Ctx, body: unknown) {
+async function signupStart(ctx: Ctx, body: unknown, ip?: string) {
   const b = SignupStart.parse(body);
   const exists = await ctx.db.query.accounts.findFirst({ where: eq(schema.accounts.email, b.email.trim().toLowerCase()) });
-  const ch = await accounts.startEmailChallenge(ctx, { email: b.email, purpose: exists ? "login" : "signup", name: b.company_name });
+  const ch = await accounts.startEmailChallenge(ctx, { email: b.email, purpose: exists ? "login" : "signup", name: b.company_name, ip, inviteCode: b.invite_code });
   return {
     challenge_id: ch.challengeId,
     email: ch.email,
@@ -274,7 +284,7 @@ async function signupVerify(ctx: Ctx, body: unknown) {
   };
 }
 
-export function buildSignupServer(ctx: Ctx) {
+export function buildSignupServer(ctx: Ctx, ip?: string) {
   const server = new McpServer(
     { name: "waba-mcp-signup", version: "0.1.0" },
     { instructions: "Create an account (or sign in) and receive an API key for the main WhatsApp MCP server. The human must read the emailed code." },
@@ -283,9 +293,13 @@ export function buildSignupServer(ctx: Ctx) {
   addTool(server, ctx, anon, "account_signup", {
     title: "Sign up or sign in",
     description: "Start signup (or sign-in for an existing email). Emails a 6-digit code to the human.",
-    input: { email: z.string().describe("The human's work email"), company_name: z.string().max(120).optional() },
+    input: {
+      email: z.string().describe("The human's work email"),
+      company_name: z.string().max(120).optional(),
+      invite_code: z.string().max(64).optional().describe("Needed for new accounts when the service is invite-only. Ask the human for it."),
+    },
     hints: { ...WRITE, openWorld: true },
-    run: (a) => signupStart(ctx, a),
+    run: (a) => signupStart(ctx, a, ip),
   });
   addTool(server, ctx, anon, "account_verify", {
     title: "Verify email code",

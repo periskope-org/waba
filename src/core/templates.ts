@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId } from "../lib/ids.js";
+import { checkTemplateCreate } from "./safety.js";
 import { AppError } from "../lib/errors.js";
 import { wabaFor } from "./waba.js";
 import { audit, actorLabel } from "./accounts.js";
@@ -219,6 +220,7 @@ export async function createTemplate(ctx: Ctx, actor: Actor, wabaId: string, spe
     }
     return { dry_run: true, issues, payload: { name: spec.name, language: spec.language, category: spec.category, components } };
   }
+  await checkTemplateCreate(ctx, actor.accountId);
   const { waba, token } = await wabaFor(ctx, actor.accountId, wabaId);
   const body: Record<string, unknown> = { name: spec.name, language: spec.language, category: spec.category, components };
   if (spec.parameter_format) body.parameter_format = spec.parameter_format.toUpperCase();

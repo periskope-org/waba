@@ -1,3 +1,4 @@
+import { evaluateHealth } from "./safety.js";
 import { and, eq, isNull, lt } from "drizzle-orm";
 import type { Ctx } from "../context.js";
 import { schema } from "../db/client.js";
@@ -100,6 +101,7 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
         const text: string = m.text?.body ?? m.button?.text ?? "";
         if (/^\s*(stop|unsubscribe|opt[\s-]?out)\s*$/i.test(text)) {
           await upsertContact(ctx, accountId, pnId!, from, { optedOutAt: ctx.now() });
+          await evaluateHealth(ctx, accountId);
         }
       }
       for (const s of value.statuses ?? []) {
@@ -123,6 +125,7 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
           `st:${s.id}:${status}`,
         );
       }
+      if ((value.statuses ?? []).some((s: { status: string }) => s.status === "failed")) await evaluateHealth(ctx, accountId);
       return;
     }
 
@@ -208,6 +211,7 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
         `tpl:${value.message_template_id}:${value.event}:${sha256(JSON.stringify(value)).slice(0, 12)}`,
         undefined,
       );
+      if (value.event === "REJECTED") await evaluateHealth(ctx, accountId);
       return;
     }
 
