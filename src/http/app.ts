@@ -16,6 +16,7 @@ import { recordMetaWebhook, processLogged, verifyMetaSignature } from "../core/i
 import { buildMcpServer } from "../mcp/server.js";
 import { addTool, WRITE } from "../mcp/kit.js";
 import { adminRouter } from "./admin.js";
+import { mountSite } from "./site.js";
 import { loginPage, codePage, consentPage, errorPage, onboardPage } from "./pages.js";
 
 export function buildApp(ctx: Ctx) {
@@ -30,36 +31,12 @@ export function buildApp(ctx: Ctx) {
   app.get("/healthz", (_req, res) => {
     res.json({ ok: true });
   });
-  app.get("/", (_req, res) => {
-    res.json({ service, mcp: resource.href, signup_mcp: new URL("/mcp/signup", issuer).href, docs: "https://github.com/periskope-org/waba" });
-  });
+  mountSite(app, ctx.cfg);
 
   // ───────────── Operator API (kill switches, limits, invites) ─────────────
   if (ctx.cfg.ADMIN_TOKEN) app.use("/admin", adminRouter(ctx));
 
-  // ───────────── Meta webhooks (raw body for signature check) ─────────────
-  app.get("/webhooks/meta", (req, res) => {
-    if (req.query["hub.mode"] === "subscribe" && req.query["hub.verify_token"] === ctx.cfg.META_WEBHOOK_VERIFY_TOKEN && ctx.cfg.META_WEBHOOK_VERIFY_TOKEN) {
-      res.status(200).send(String(req.query["hub.challenge"] ?? ""));
-    } else res.sendStatus(403);
-  });
-  app.post("/webhooks/meta", express.raw({ type: "*/*", limit: "5mb" }), async (req, res) => {
-    const raw = req.body as Buffer;
-    if (!verifyMetaSignature(ctx.cfg.META_APP_SECRET, raw, req.header("x-hub-signature-256"))) {
-      res.sendStatus(401);
-      return;
-    }
-    let id: number | null;
-    try {
-      id = await recordMetaWebhook(ctx, raw);
-    } catch (e) {
-      ctx.log.error({ err: e }, "failed to store meta webhook");
-      res.sendStatus(500); // Meta will retry
-      return;
-    }
-    res.sendStatus(200);
-    if (id) setImmediate(() => void processLogged(ctx, id!));
-  });
+  mountMetaWebhooks(app, ctx);
 
   // ───────────── OAuth 2.1 authorization server ─────────────
   // Our own AS metadata (served before the SDK router) to advertise CIMD and RFC 9207 support.
@@ -247,6 +224,45 @@ export function buildApp(ctx: Ctx) {
     ctx.log.error({ err }, "unhandled");
     sendError(res, err);
   });
+  return app;
+}
+
+/** Meta's webhook intake. Store first, answer 200 fast, process after (Meta retries for 7 days otherwise). */
+function mountMetaWebhooks(app: express.Express, ctx: Ctx) {
+  app.get("/webhooks/meta", (req, res) => {
+    if (req.query["hub.mode"] === "subscribe" && req.query["hub.verify_token"] === ctx.cfg.META_WEBHOOK_VERIFY_TOKEN && ctx.cfg.META_WEBHOOK_VERIFY_TOKEN) {
+      res.status(200).send(String(req.query["hub.challenge"] ?? ""));
+    } else res.sendStatus(403);
+  });
+  app.post("/webhooks/meta", express.raw({ type: "*/*", limit: "5mb" }), async (req, res) => {
+    const raw = req.body as Buffer;
+    if (!verifyMetaSignature(ctx.cfg.META_APP_SECRET, raw, req.header("x-hub-signature-256"))) {
+      res.sendStatus(401);
+      return;
+    }
+    let id: number | null;
+    try {
+      id = await recordMetaWebhook(ctx, raw);
+    } catch (e) {
+      ctx.log.error({ err: e }, "failed to store meta webhook");
+      res.sendStatus(500); // Meta will retry
+      return;
+    }
+    res.sendStatus(200);
+    if (id) setImmediate(() => void processLogged(ctx, id!));
+  });
+
+}
+
+/** The events service: Meta webhook intake and nothing else public. Delivery runs in the same process. */
+export function buildEventsApp(ctx: Ctx) {
+  const app = express();
+  app.set("trust proxy", ctx.cfg.TRUST_PROXY);
+  app.disable("x-powered-by");
+  app.get("/healthz", (_req, res) => {
+    res.json({ ok: true, role: "events" });
+  });
+  mountMetaWebhooks(app, ctx);
   return app;
 }
 

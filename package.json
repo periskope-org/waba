@@ -10,13 +10,15 @@
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "start": "node --import tsx src/index.ts",
-    "worker": "node --import tsx src/worker.ts",
+    "start": "node --enable-source-maps dist/index.js",
+    "worker": "node --enable-source-maps dist/worker.js",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "build": "tsc -p tsconfig.build.json",
+    "start:dev": "node --import tsx src/index.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

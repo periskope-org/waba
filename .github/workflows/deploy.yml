@@ -1,0 +1,52 @@
+name: deploy
+# Deploys main to waba.cloud (GCP project waba-cloud-prod) after CI passes.
+# Auth is keyless (Workload Identity Federation): only pushes to main of periskope-org/waba can deploy.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: { group: deploy-prod, cancel-in-progress: false }
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  REGION: asia-south1
+  PROJECT: waba-cloud-prod
+  IMAGE: asia-south1-docker.pkg.dev/waba-cloud-prod/waba/waba
+  WIF_PROVIDER: projects/415868910594/locations/global/workloadIdentityPools/github/providers/github
+  DEPLOYER: waba-deployer@waba-cloud-prod.iam.gserviceaccount.com
+
+jobs:
+  deploy:
+    if: github.repository == 'periskope-org/waba' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Build and push
+        run: |
+          TAG="${GITHUB_SHA::7}-${GITHUB_RUN_ID}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE:$TAG" .
+          docker push "$IMAGE:$TAG"
+      - name: Deploy events, then api
+        run: |
+          gcloud run services update waba-events --project "$PROJECT" --region "$REGION" --image "$IMAGE:$TAG" --quiet
+          gcloud run services update waba-api --project "$PROJECT" --region "$REGION" --image "$IMAGE:$TAG" --quiet
+      - name: Smoke test
+        run: |
+          curl -fsS https://mcp.waba.cloud/healthz
+          curl -fsS -o /dev/null -w "%{http_code}\n" -H 'accept: text/markdown' https://waba.cloud/

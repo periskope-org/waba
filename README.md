@@ -34,9 +34,12 @@ Meta ──webhooks──► /webhooks/meta ─► meta_webhook_log ─► event
 cp .env.example .env            # set ENCRYPTION_KEY=$(openssl rand -base64 32)
 npm install
 npm run dev                     # embedded PGlite, codes printed to the log
-npm test                        # 52 tests; set TEST_DATABASE_URL to also run against real Postgres
+npm test                        # 56 tests; set TEST_DATABASE_URL to also run against real Postgres
 ```
 Production: Postgres (`DATABASE_URL`), `EMAIL_PROVIDER=resend`, HTTPS `PUBLIC_URL`. `docker compose up` runs Postgres, the web node and a separate webhook worker (`RUN_WORKER_IN_PROCESS=false` on web nodes; workers scale horizontally with `SKIP LOCKED`).
+
+## Hosted deployment
+waba.cloud runs on Google Cloud: Cloud Run (`waba-api` and `waba-events`, one image with `ROLE=api|events`), Cloud SQL Postgres and a global HTTPS load balancer with Cloud Armor. Terraform and the runbook are in [infra/](infra/README.md). The website at `/` is served as markdown to agents (`Accept: text/markdown`, `/index.md`, `/llms.txt`).
 
 ## Meta app setup
 1. **WhatsApp → Configuration → Webhook**:

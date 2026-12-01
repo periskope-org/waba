@@ -21,7 +21,13 @@ const Env = z.object({
   META_WEBHOOK_VERIFY_TOKEN: z.string().default(""),
 
   /** Email delivery for signup / login codes. "log" prints codes to the server log (dev only). */
-  EMAIL_PROVIDER: z.enum(["log", "resend"]).default("log"),
+  EMAIL_PROVIDER: z.enum(["log", "resend", "gmail"]).default("log"),
+  /** gmail: the Google Workspace user mail is sent as (the service account impersonates it via domain-wide delegation). */
+  GMAIL_SENDER: z.string().optional(),
+  /** gmail: the service account with domain-wide delegation. Defaults to the runtime service account. */
+  GOOGLE_SERVICE_ACCOUNT: z.string().optional(),
+  /** Reply-To on every email; the support inbox. */
+  EMAIL_REPLY_TO: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default("waba.cloud <no-reply@waba.cloud>"),
 
@@ -45,6 +51,8 @@ const Env = z.object({
   /** Signup and login codes one IP address can request per hour. */
   LIMIT_SIGNUPS_PER_IP_PER_HOUR: z.coerce.number().int().positive().default(10),
   /** Run the webhook delivery worker inside the web process (convenient for single-node deploys). */
+  /** all: one process does everything (dev). api: MCP, OAuth, pages, site. events: Meta webhook intake + delivery to customer endpoints. */
+  ROLE: z.enum(["all", "api", "events"]).default("all"),
   RUN_WORKER_IN_PROCESS: z
     .string()
     .default("true")
@@ -60,12 +68,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const cfg = parsed.data;
   if (cfg.NODE_ENV === "production") {
-    const missing = (["META_APP_ID", "META_APP_SECRET", "META_ES_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN", "DATABASE_URL"] as const).filter((k) => !cfg[k]);
-    if (missing.length) throw new Error(`Missing required production config: ${missing.join(", ")}`);
+    if (!cfg.DATABASE_URL) throw new Error("Missing required production config: DATABASE_URL");
+    if (!cfg.PUBLIC_URL.startsWith("https://")) throw new Error("PUBLIC_URL must be https in production");
+    if (cfg.EMAIL_PROVIDER === "gmail" && !cfg.GMAIL_SENDER) throw new Error("EMAIL_PROVIDER=gmail needs GMAIL_SENDER");
     if (cfg.EMAIL_PROVIDER === "log") throw new Error("EMAIL_PROVIDER=log is not allowed in production");
     if (cfg.ADMIN_TOKEN && cfg.ADMIN_TOKEN.length < 32) throw new Error("ADMIN_TOKEN must be at least 32 characters");
   }
   return cfg;
 }
+
+/** Meta app settings this server still lacks. Onboarding and webhooks stay off until they are set. */
+export const missingMetaConfig = (cfg: Config) =>
+  (["META_APP_ID", "META_APP_SECRET", "META_ES_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"] as const).filter((k) => !cfg[k]);
 
 export const mcpUrl = (cfg: Config) => new URL("/mcp", cfg.PUBLIC_URL).toString();

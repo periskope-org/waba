@@ -26,7 +26,17 @@ export function openDb(opts: { databaseUrl?: string; pgliteDir?: string }): DbHa
     const db = drizzlePg(pool, { schema }) as unknown as Db;
     return {
       db,
-      migrate: () => migratePg(db as never, { migrationsFolder }),
+      // Several instances boot at once on Cloud Run: an advisory lock makes one of them migrate.
+      migrate: async () => {
+        const c = await pool.connect();
+        try {
+          await c.query("SELECT pg_advisory_lock(727001)");
+          await migratePg(db as never, { migrationsFolder });
+        } finally {
+          await c.query("SELECT pg_advisory_unlock(727001)").catch(() => {});
+          c.release();
+        }
+      },
       close: () => pool.end(),
     };
   }

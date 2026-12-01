@@ -5,3 +5,9 @@ node_modules
 dist
 coverage
 .pglite
+
+# terraform
+infra/.terraform/
+infra/*.tfstate*
+infra/*.tfplan
+dist/

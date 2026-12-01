@@ -10,7 +10,7 @@ import { upsertContact } from "./messages.js";
 const { metaWebhookLog, wabas, phoneNumbers, messages, templates } = schema;
 
 export function verifyMetaSignature(appSecret: string, rawBody: Buffer, header: string | undefined): boolean {
-  if (!header?.startsWith("sha256=")) return false;
+  if (!appSecret || !header?.startsWith("sha256=")) return false;
   return safeEqual(header.slice(7), hmacSha256Hex(appSecret, rawBody));
 }
 

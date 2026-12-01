@@ -1,0 +1,6 @@
+node_modules/
+.git/
+.pglite/
+infra/
+*.log
+.env

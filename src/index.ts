@@ -1,14 +1,17 @@
 import { bootstrap } from "./bootstrap.js";
-import { buildApp } from "./http/app.js";
+import { buildApp, buildEventsApp } from "./http/app.js";
 import { startDispatcher } from "./core/webhooks.js";
 import { reprocessStale } from "./core/ingest.js";
 
 const { ctx, close } = await bootstrap();
-const app = buildApp(ctx);
-const server = app.listen(ctx.cfg.PORT, () => ctx.log.info(`listening on ${ctx.cfg.PUBLIC_URL} (MCP at /mcp)`));
+const role = ctx.cfg.ROLE;
+const app = role === "events" ? buildEventsApp(ctx) : buildApp(ctx);
+const server = app.listen(ctx.cfg.PORT, () => ctx.log.info({ role }, `listening on :${ctx.cfg.PORT} (${ctx.cfg.PUBLIC_URL})`));
 
+// Delivery to customer endpoints and the retry of unprocessed Meta webhooks run on the events role
+// (or in-process in dev). The api role never runs them.
 const stops: Array<() => Promise<void>> = [];
-if (ctx.cfg.RUN_WORKER_IN_PROCESS) {
+if (role === "events" || (role === "all" && ctx.cfg.RUN_WORKER_IN_PROCESS)) {
   stops.push(startDispatcher(ctx));
   const t = setInterval(() => void reprocessStale(ctx).catch((e) => ctx.log.error({ err: e }, "reprocess failed")), 60_000);
   stops.push(async () => clearInterval(t));

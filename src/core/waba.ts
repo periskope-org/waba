@@ -21,6 +21,9 @@ export type Mode = "cloud_api" | "coexistence";
  */
 export async function startOnboarding(ctx: Ctx, actor: Actor, input: { mode: Mode }) {
   await checkOnboarding(ctx);
+  if (!ctx.cfg.META_APP_ID || !ctx.cfg.META_ES_CONFIG_ID) {
+    throw new AppError("not_configured", "Connecting numbers is not available on this server yet.", "The operator has not finished the Meta app setup. Try again later.", 503);
+  }
   if (input.mode === "coexistence" && !ctx.cfg.META_ES_COEX_CONFIG_ID && !ctx.cfg.META_ES_CONFIG_ID) {
     throw new AppError("not_configured", "Coexistence onboarding is not configured on this server.", "Contact support.", 503);
   }

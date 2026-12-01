@@ -1,0 +1,90 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import type { Server } from "node:http";
+import { makeCtx } from "./helpers.js";
+import { buildApp, buildEventsApp } from "../src/http/app.js";
+import { renderMarkdown } from "../src/http/site.js";
+import { GmailMailer } from "../src/lib/mailer.js";
+
+let t: Awaited<ReturnType<typeof makeCtx>>;
+let server: Server;
+let base: string;
+beforeAll(async () => {
+  t = await makeCtx();
+  await new Promise<void>((r) => (server = buildApp(t.ctx).listen(0, () => r())));
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+});
+afterAll(async () => {
+  await new Promise<void>((r) => server.close(() => r()));
+  await t.close();
+});
+
+describe("site", () => {
+  it("serves HTML to people and markdown to agents", async () => {
+    const html = await fetch(base + "/", { headers: { accept: "text/html,*/*" } });
+    expect(html.headers.get("content-type")).toMatch(/text\/html/);
+    const body = await html.text();
+    expect(body).toContain("[ Claude ]");
+    expect(body).toContain('rel="alternate" type="text/markdown"');
+
+    for (const req of [fetch(base + "/", { headers: { accept: "text/markdown" } }), fetch(base + "/index.md"), fetch(base + "/llms.txt"), fetch(base + "/?format=md")]) {
+      const r = await req;
+      expect(r.headers.get("content-type")).toMatch(/text\/markdown/);
+      const md = await r.text();
+      expect(md.startsWith("# waba.cloud")).toBe(true);
+      expect(md).toContain("http://localhost:8080/mcp");
+    }
+    expect((await fetch(base + "/privacy.md")).status).toBe(200);
+    expect(await (await fetch(base + "/terms", { headers: { accept: "text/html" } })).text()).toContain("<h1");
+  });
+
+  it("escapes and renders our markdown subset", () => {
+    const html = renderMarkdown("# T\n\nHi <b> `x` **y** [l](https://e.com)\n\n- a\n- b\n\n```\n<raw>\n```");
+    expect(html).toContain("&lt;b&gt;");
+    expect(html).toContain("<code>x</code>");
+    expect(html).toContain('<a href="https://e.com" rel="noopener" target="_blank">l</a>');
+    expect(html).toContain("<ul>\n<li>a</li>\n<li>b</li>\n</ul>");
+    expect(html).toContain("<pre>&lt;raw&gt;</pre>");
+  });
+
+  it("the events app exposes only health and the Meta webhook", async () => {
+    let s!: Server;
+    await new Promise<void>((r) => (s = buildEventsApp(t.ctx).listen(0, () => r())));
+    const b = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+    expect((await fetch(b + "/healthz")).status).toBe(200);
+    expect((await fetch(b + "/mcp", { method: "POST" })).status).toBe(404);
+    expect((await fetch(b + "/webhooks/meta", { method: "POST", body: "{}" })).status).toBe(401);
+    await new Promise<void>((r) => s.close(() => r()));
+  });
+});
+
+describe("GmailMailer", () => {
+  it("signs a delegation JWT with IAM, then sends a sanitized message", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fake = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, init });
+      if (u.endsWith("/email")) return new Response("waba-runtime@p.iam.gserviceaccount.com");
+      if (u.includes("metadata.google.internal") && u.endsWith("/token")) return Response.json({ access_token: "own" });
+      if (u.includes(":signJwt")) return Response.json({ signedJwt: "jwt" });
+      if (u.includes("oauth2.googleapis.com")) return Response.json({ access_token: "delegated", expires_in: 3600 });
+      return Response.json({ id: "m1" });
+    }) as typeof fetch;
+    const m = new GmailMailer({ sender: "support@waba.cloud", from: "waba.cloud <support@waba.cloud>", replyTo: "support@waba.cloud", fetch: fake });
+    await m.send("a@b.com\r\nBcc: evil@x.com", "Code: 123\r\nX-Injected: 1", "Your code is 123");
+    await m.send("c@d.com", "again", "hi");
+
+    const sign = calls.find((c) => c.url.includes(":signJwt"))!;
+    const claims = JSON.parse(JSON.parse(String(sign.init!.body)).payload);
+    expect(claims).toMatchObject({ iss: "waba-runtime@p.iam.gserviceaccount.com", sub: "support@waba.cloud", scope: "https://www.googleapis.com/auth/gmail.send" });
+    expect(calls.filter((c) => c.url.includes(":signJwt"))).toHaveLength(1); // token cached
+
+    const send = calls.find((c) => c.url.includes("/messages/send"))!;
+    expect((send.init!.headers as Record<string, string>).authorization).toBe("Bearer delegated");
+    const mime = Buffer.from(JSON.parse(String(send.init!.body)).raw, "base64url").toString();
+    const headers = mime.split("\r\n\r\n")[0]!.split("\r\n");
+    expect(headers).toContain("To: a@b.com Bcc: evil@x.com"); // folded onto one line, not a new header
+    expect(headers.some((h) => h.startsWith("Bcc:"))).toBe(false);
+    expect(headers.some((h) => h.startsWith("X-Injected"))).toBe(false);
+    expect(headers).toContain("Reply-To: support@waba.cloud");
+  });
+});
