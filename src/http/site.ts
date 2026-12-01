@@ -1,7 +1,7 @@
 /**
- * waba.cloud: the whole website. One markdown source per page, served as markdown to agents
- * (Accept: text/markdown, /index.md, /llms.txt) and as a plain dot-matrix HTML page to people.
- * The page has no role beyond getting an agent connected; any richer UI is the agent's to generate.
+ * waba.cloud: the whole website. The page for people is deliberately bare: a wordmark, the connect
+ * buttons and one "copy instructions" button. Details appear only when asked for. Agents get the
+ * full markdown (Accept: text/markdown, /index.md, /llms.txt).
  */
 import type { Express, Request, Response } from "express";
 import type { Config } from "../config.js";
@@ -9,103 +9,74 @@ import { mcpUrl } from "../config.js";
 
 const REPO = "https://github.com/periskope-org/waba";
 
+type Client = { id: string; name: string; line: string; copy: (mcp: string) => string; open?: { href: string; label: string }; note?: string };
+
+/** One line per client. Checked against each client's docs (Dec 2026). */
+const CLIENTS: Client[] = [
+  {
+    id: "claude",
+    name: "Claude",
+    line: "Customize → Connectors → Add custom connector, then paste:",
+    copy: (u) => u,
+    open: { href: "https://claude.ai/customize/connectors", label: "Open Claude" },
+  },
+  {
+    id: "chatgpt",
+    name: "ChatGPT",
+    line: "Plugins → + → Add custom MCP server, then paste:",
+    copy: (u) => u,
+    open: { href: "https://chatgpt.com/plugins", label: "Open ChatGPT" },
+    note: "Business, Enterprise and Edu plans.",
+  },
+  {
+    id: "grok",
+    name: "Grok",
+    line: "Connectors → New Connector → Custom, then paste:",
+    copy: (u) => u,
+    open: { href: "https://grok.com/connectors", label: "Open Grok" },
+  },
+  { id: "claude-code", name: "Claude Code", line: "Run in your terminal:", copy: (u) => `claude mcp add --transport http waba ${u}` },
+  { id: "codex", name: "Codex", line: "Run in your terminal:", copy: (u) => `codex mcp add waba --url ${u} && codex mcp login waba` },
+];
+
+export function agentInstructions(cfg: Config) {
+  const mcp = mcpUrl(cfg);
+  const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
+  return `Use the waba.cloud MCP server at ${mcp} to run WhatsApp Business for me.
+If you can't open a browser to sign in, sign up at ${signup} (account_signup, then account_verify with the code I read from my email) and use the API key it returns.
+Then call account_get and follow its "next" field. To connect a number, call onboarding_start and give me the link; I'll log into Facebook myself.`;
+}
+
 export function homeMarkdown(cfg: Config) {
   const mcp = mcpUrl(cfg);
   const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
   return `# waba.cloud
 
-WhatsApp Business for AI agents. Free and open source.
-
-There is no dashboard. Connect your agent and it does the rest: sign up, connect a number (a new one, or keep using your WhatsApp Business app), create templates, send messages and receive webhooks.
+WhatsApp Business for AI agents. Free and open source. No dashboard: your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
 
 MCP server: \`${mcp}\`
 
 ## Connect
 
-### Claude
+${CLIENTS.map((c) => `- **${c.name}:** ${c.line} \`${c.copy(mcp)}\`${c.note ? ` (${c.note})` : ""}`).join("\n")}
+- **Plugin with skills (Claude Code):** \`/plugin install waba --marketplace periskope-org/waba\`
+- **xAI API:** \`{"type":"mcp","server_label":"waba","server_url":"${mcp}","authorization":"Bearer wk_live_..."}\`
+- **No browser:** sign up over MCP at \`${signup}\` (\`account_signup\`, then \`account_verify\`), then send the API key as \`Authorization: Bearer wk_live_...\`.
 
-claude.ai, Claude Desktop and Cowork. One setup covers all three.
-
-1. Open [Customize → Connectors](https://claude.ai/customize/connectors), choose **+ Add**, then **Add custom connector**.
-2. Name it \`waba\`, paste \`${mcp}\` and keep the recommended sign-in options.
-3. Sign in with your email when asked, then turn it on in a chat under **+ → Connectors**.
-
-On Team and Enterprise, an owner adds it once under [Organization settings → Connectors](https://claude.ai/admin-settings/connectors).
-
-### Claude Code
+## Instructions for an agent
 
 \`\`\`
-claude mcp add --transport http waba ${mcp}
-claude mcp login waba
+${agentInstructions(cfg)}
 \`\`\`
 
-Or install the plugin, which adds skills too:
+## Links
 
-\`\`\`
-/plugin install waba --marketplace periskope-org/waba
-\`\`\`
+- Code: ${REPO} (Apache-2.0)
+- Support: support@waba.cloud
+- Privacy: ${new URL("/privacy", cfg.PUBLIC_URL).href}
+- Terms: ${new URL("/terms", cfg.PUBLIC_URL).href}
 
-### ChatGPT
-
-ChatGPT Business, Enterprise and Edu, on the web.
-
-1. Open [Plugins](https://chatgpt.com/plugins), choose **+**, then **Add custom MCP server**.
-2. Name it \`waba\`, paste \`${mcp}\` and choose OAuth.
-3. Choose **Create as a plugin** and sign in with your email. Type **@waba** in a chat to use it.
-
-### Codex
-
-\`\`\`
-codex mcp add waba --url ${mcp}
-codex mcp login waba
-\`\`\`
-
-### Grok
-
-1. Open [Connectors](https://grok.com/connectors), choose **New Connector**, then **Custom**.
-2. Paste \`${mcp}\` and sign in with your email.
-
-On the xAI API, pass an API key from this service (see **Any agent** below):
-
-\`\`\`
-{"type": "mcp", "server_label": "waba", "server_url": "${mcp}", "authorization": "Bearer wk_live_..."}
-\`\`\`
-
-### Any agent
-
-No browser? Sign up over MCP at \`${signup}\` with the tools \`account_signup\` and \`account_verify\`. You get an API key; send it as \`Authorization: Bearer wk_live_...\` to \`${mcp}\`.
-
-## For agents
-
-Copy this into your agent:
-
-\`\`\`
-Use the waba.cloud MCP server at ${mcp} to run WhatsApp Business for me.
-If you can't open a browser for sign-in, sign up at ${signup}
-(account_signup, then account_verify with the code I read from my email) and use the API key.
-Then call account_get and follow its "next" field. To connect a number, call onboarding_start
-and give me the link; I will log into Facebook myself.
-\`\`\`
-
-## What it does
-
-- Connect numbers through Meta's Embedded Signup: Cloud API, or Coexistence with the WhatsApp Business app.
-- Numbers: status, quality, messaging limits, business profile.
-- Templates: checked against Meta's common rejection reasons, then submitted and tracked.
-- Messages: text, templates, media, interactive. Meta's rules are enforced so a number doesn't get banned.
-- Webhooks: every event stored, signed and delivered to your endpoints, with retries and replay.
-
-Customers own their WhatsApp accounts and pay Meta directly. This service is free.
-
-## Open source
-
-Code, self-hosting and the plugin: [${REPO.replace("https://", "")}](${REPO}). Apache-2.0.
-
-## Contact
-
-[support@waba.cloud](mailto:support@waba.cloud) · [Privacy](/privacy) · [Terms](/terms)
-
-Run by Periskope. WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.
+Run by Periskope. WhatsApp and Meta are trademarks of Meta Platforms, Inc. Not affiliated with Meta.
 `;
 }
 
@@ -248,49 +219,135 @@ export function renderMarkdown(md: string) {
   return out.join("\n");
 }
 
-function page(cfg: Config, title: string, md: string, mdPath: string, home: boolean) {
-  const mcp = mcpUrl(cfg);
-  const buttons = home
-    ? `<nav class="connect" aria-label="Connect">
-<a class="btn" href="#claude">[ Claude ]</a><a class="btn" href="#chatgpt">[ ChatGPT ]</a><a class="btn" href="#grok">[ Grok ]</a><a class="btn" href="#claude-code">[ Claude Code ]</a><a class="btn" href="#codex">[ Codex ]</a>
-<button class="btn primary" type="button" data-copy="agent">[ copy instructions for your agent ]</button>
-<button class="btn" type="button" data-copy="url">[ copy MCP URL ]</button>
-</nav><p class="status" role="status" aria-live="polite"></p>`
-    : `<p><a href="/">← waba.cloud</a></p>`;
-  const agentText = /```\n(Use the waba\.cloud[\s\S]*?)```/.exec(md)?.[1]?.trim() ?? mcp;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)}</title>
-<meta name="description" content="WhatsApp Business for AI agents. Free and open source. Connect Claude, ChatGPT, Grok or any MCP agent.">
-<link rel="alternate" type="text/markdown" href="${mdPath}">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Doto:wght@700;900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-<style>
-:root{--bg:#f4f3ee;--ink:#151515;--muted:#5c5c55;--line:#c9c7bd;--accent:#0a7d45;--code:#e9e7df}
-@media (prefers-color-scheme:dark){:root{--bg:#0d0e0c;--ink:#e6e6df;--muted:#9a9a90;--line:#33352f;--accent:#3ddc84;--code:#171915}}
+// ───────────────────────────── Pages ─────────────────────────────
+
+/** 5x7 dot-matrix glyphs for the wordmark. */
+const GLYPHS: Record<string, string[]> = {
+  w: [".....", ".....", "#...#", "#...#", "#.#.#", "#.#.#", ".#.#."],
+  a: [".....", ".....", ".###.", "....#", ".####", "#...#", ".####"],
+  b: ["#....", "#....", "####.", "#...#", "#...#", "#...#", "####."],
+  c: [".....", ".....", ".###.", "#....", "#....", "#...#", ".###."],
+  l: [".##..", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
+  o: [".....", ".....", ".###.", "#...#", "#...#", "#...#", ".###."],
+  u: [".....", ".....", "#...#", "#...#", "#...#", "#..##", ".##.#"],
+  d: ["....#", "....#", ".####", "#...#", "#...#", "#...#", ".####"],
+  ".": [".", ".", ".", ".", ".", ".", "#"],
+};
+
+function dotMatrix(text: string) {
+  const pitch = 10;
+  const r = 3.4;
+  const dots: string[] = [];
+  let col = 0;
+  for (const ch of text) {
+    const g = GLYPHS[ch];
+    if (!g) continue;
+    const w = g[0]!.length;
+    for (let y = 0; y < 7; y++) {
+      for (let x = 0; x < w; x++) {
+        const on = g[y]![x] === "#";
+        const cx = (col + x) * pitch + pitch / 2;
+        const cy = y * pitch + pitch / 2;
+        dots.push(on ? `<circle class="on" style="--d:${(col + x) * 18}ms" cx="${cx}" cy="${cy}" r="${r}"/>` : `<circle cx="${cx}" cy="${cy}" r="${r}"/>`);
+      }
+    }
+    col += w + 1;
+  }
+  const width = (col - 1) * pitch;
+  return `<svg viewBox="0 0 ${width} ${7 * pitch}" role="img" aria-label="waba.cloud">${dots.join("")}</svg>`;
+}
+
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">`;
+
+const BASE_CSS = `
+:root{--bg:#fafaf8;--ink:#141414;--muted:#8b8b86;--line:#e7e6e1;--off:rgba(20,20,20,.07);--ok:#0a8a4a}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b0b;--ink:#ececea;--muted:#7d7d78;--line:#232322;--off:rgba(236,236,234,.07);--ok:#3ddc84}}
 *{box-sizing:border-box}html{background:var(--bg)}
-body{margin:0 auto;max-width:760px;padding:40px 16px 80px;background:var(--bg);color:var(--ink);font:15px/1.65 "IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
-h1{font-family:Doto,"IBM Plex Mono",monospace;font-weight:900;font-size:clamp(40px,11vw,72px);line-height:1;letter-spacing:.02em;margin:0 0 20px}
-h2{font-family:Doto,"IBM Plex Mono",monospace;font-weight:900;font-size:26px;margin:44px 0 8px;padding-top:12px;border-top:1px dashed var(--line)}
-h2::before{content:"## ";color:var(--muted)}h3{font-size:15px;margin:26px 0 4px}h3::before{content:"### ";color:var(--muted)}
-p,li{margin:0 0 10px}ul,ol{padding-left:22px}a{color:var(--ink);text-decoration-color:var(--accent);text-underline-offset:3px}a:hover{color:var(--accent)}
-code{background:var(--code);padding:1px 5px;border-radius:3px;word-break:break-all}
-.code{position:relative;margin:10px 0 16px}.code pre{background:var(--code);border:1px solid var(--line);padding:14px 16px;margin:0;overflow-x:auto;white-space:pre-wrap;word-break:break-word;font:inherit;font-size:13.5px}
-.copy{position:absolute;top:6px;right:6px;background:var(--bg);color:var(--muted);border:1px solid var(--line);font:inherit;font-size:12px;padding:2px 6px;cursor:pointer}.copy:hover{color:var(--accent)}
-.connect{display:flex;flex-wrap:wrap;gap:8px 14px;margin:24px 0 6px}
-.btn{font:inherit;font-weight:600;background:none;border:0;padding:4px 0;color:var(--ink);cursor:pointer;text-decoration:none}.btn:hover{color:var(--accent)}
-.btn.primary{color:var(--accent)}.status{min-height:1.6em;color:var(--accent);font-size:13px}
-strong{font-weight:600}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:1.5px solid var(--ink);outline-offset:3px;border-radius:6px}
+footer{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;padding:24px 16px 32px;font-size:12px;color:var(--muted)}
+footer a{color:var(--muted)}`;
+
+function homePage(cfg: Config) {
+  const mcp = mcpUrl(cfg);
+  const data = CLIENTS.map((c) => ({ id: c.id, name: c.name, line: c.line, copy: c.copy(mcp), open: c.open ?? null, note: c.note ?? null }));
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>waba.cloud</title>
+<meta name="description" content="WhatsApp Business for your AI agent. Free and open source.">
+<link rel="alternate" type="text/markdown" href="/index.md">
+${FONTS}
+<style>${BASE_CSS}
+body{min-height:100vh;display:flex;flex-direction:column}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 16px;text-align:center}
+.mark{margin:0;width:min(440px,88vw)}.mark svg{display:block;width:100%;height:auto}
+.mark circle{fill:var(--off)}.mark circle.on{fill:var(--ink)}
+@media (prefers-reduced-motion:no-preference){.mark circle.on{animation:lit .5s ease-out both;animation-delay:var(--d)}@keyframes lit{from{fill:var(--off)}}}
+.tag{margin:28px 0 36px;color:var(--muted)}
+.clients{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.clients button{background:none;border:1px solid var(--line);border-radius:8px;padding:7px 14px;transition:border-color .15s,background .15s,color .15s}
+.clients button:hover{border-color:var(--ink)}
+.clients button[aria-expanded=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.panel{width:min(560px,100%);margin-top:16px;text-align:left}
+.panel p{margin:0 0 8px;color:var(--muted);font-size:13px}
+.row{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:8px 8px 8px 12px}
+.row code{flex:1;font:inherit;font-size:13px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.row button,.agent{background:none;border:0;padding:4px 8px;color:var(--muted);font-size:12px}.row button:hover{color:var(--ink)}
+.panel .more{display:flex;justify-content:space-between;gap:12px;margin-top:8px;font-size:12px;color:var(--muted)}
+.agent{margin-top:28px;font-size:13px;color:var(--ink);border-bottom:1px solid var(--line);border-radius:0;padding:2px 0}
+.agent:hover{border-color:var(--ink)}
+.copied{color:var(--ok)!important}
 </style></head><body>
-<main>${home ? renderMarkdown(md).replace("</h1>", `</h1>\n${buttons}`) : buttons + renderMarkdown(md)}</main>
+<main>
+<h1 class="mark">${dotMatrix("waba.cloud")}</h1>
+<p class="tag">WhatsApp Business for your AI agent.</p>
+<div class="clients">${data.map((c) => `<button type="button" data-id="${c.id}" aria-expanded="false" aria-controls="panel">${esc(c.name)}</button>`).join("")}</div>
+<div class="panel" id="panel" hidden></div>
+<button class="agent" type="button" id="agent">Copy instructions for your agent</button>
+</main>
+<footer><a href="${REPO}">GitHub</a><a href="mailto:support@waba.cloud">support@waba.cloud</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/llms.txt">llms.txt</a></footer>
 <script>
-const st=document.querySelector('.status');
-const say=(t)=>{if(st){st.textContent=t;setTimeout(()=>{st.textContent=''},2500)}};
-async function copy(t,b){try{await navigator.clipboard.writeText(t);if(b){const o=b.textContent;b.textContent='[copied]';setTimeout(()=>{b.textContent=o},1500)}say('copied');}catch{say('copy failed: select and copy manually')}}
-const texts={agent:${JSON.stringify(agentText)},url:${JSON.stringify(mcp)}};
-document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',()=>copy(texts[b.dataset.copy],b)));
-document.querySelectorAll('.code .copy').forEach(b=>b.addEventListener('click',()=>copy(b.previousElementSibling.textContent,b)));
+const C=${JSON.stringify(data).replace(/</g, "\\u003c")};
+const AGENT=${JSON.stringify(agentInstructions(cfg)).replace(/</g, "\\u003c")};
+const panel=document.getElementById('panel');
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function copy(text,btn,label){try{await navigator.clipboard.writeText(text);btn.textContent='copied';btn.classList.add('copied')}catch{btn.textContent='select and copy'}setTimeout(()=>{btn.textContent=label;btn.classList.remove('copied')},1600)}
+function show(id){
+  const open=document.querySelector('.clients [aria-expanded=true]');
+  document.querySelectorAll('.clients button').forEach(b=>b.setAttribute('aria-expanded',String(b.dataset.id===id&&open?.dataset.id!==id)));
+  if(!id||open?.dataset.id===id){panel.hidden=true;return}
+  const c=C.find(x=>x.id===id);
+  panel.innerHTML='<p>'+esc(c.line)+'</p><div class="row"><code>'+esc(c.copy)+'</code><button type="button" id="cp">copy</button></div>'
+    +((c.open||c.note)?'<div class="more"><span>'+(c.note?esc(c.note):'')+'</span>'+(c.open?'<a href="'+c.open.href+'" target="_blank" rel="noopener">'+esc(c.open.label)+' ↗</a>':'')+'</div>':'');
+  panel.hidden=false;
+  document.getElementById('cp').onclick=e=>copy(c.copy,e.currentTarget,'copy');
+}
+document.querySelectorAll('.clients button').forEach(b=>b.onclick=()=>show(b.dataset.id));
+document.addEventListener('keydown',e=>{if(e.key==='Escape')show(null)});
+const a=document.getElementById('agent');a.onclick=()=>copy(AGENT,a,'Copy instructions for your agent');
 </script></body></html>`;
 }
+
+function docPage(title: string, md: string, mdPath: string) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title>
+<link rel="alternate" type="text/markdown" href="${mdPath}">
+${FONTS}
+<style>${BASE_CSS}
+main{max-width:620px;margin:0 auto;padding:56px 16px 24px}
+.back{font-size:12px;color:var(--muted)}
+h1{font-size:20px;font-weight:500;margin:28px 0 4px}h2{font-size:14px;font-weight:500;margin:32px 0 8px}
+p,li{color:var(--ink);margin:0 0 10px}p:first-of-type{color:var(--muted)}ul{padding-left:18px}
+main a{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+strong{font-weight:500}code{font:inherit}
+</style></head><body>
+<main><a class="back" href="/">← waba.cloud</a>${renderMarkdown(md)}</main>
+<footer><a href="${REPO}">GitHub</a><a href="mailto:support@waba.cloud">support@waba.cloud</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
+</body></html>`;
+}
+
 
 function wantsMarkdown(req: Request) {
   if (req.query.format === "md") return true;
@@ -299,7 +356,7 @@ function wantsMarkdown(req: Request) {
 
 export function mountSite(app: Express, cfg: Config) {
   const pages: Record<string, { title: string; md: () => string }> = {
-    "/": { title: "waba.cloud: WhatsApp Business for AI agents", md: () => homeMarkdown(cfg) },
+    "/": { title: "waba.cloud", md: () => homeMarkdown(cfg) },
     "/privacy": { title: "Privacy · waba.cloud", md: privacyMarkdown },
     "/terms": { title: "Terms · waba.cloud", md: termsMarkdown },
   };
@@ -312,7 +369,7 @@ export function mountSite(app: Express, cfg: Config) {
       res.vary("Accept");
       if (wantsMarkdown(req)) return sendMd(res, p.md());
       res.set("link", `<${mdPath}>; rel="alternate"; type="text/markdown"`).set("cache-control", "public, max-age=300");
-      res.type("html").send(page(cfg, p.title, p.md(), mdPath, path === "/"));
+      res.type("html").send(path === "/" ? homePage(cfg) : docPage(p.title, p.md(), mdPath));
     });
     app.get(mdPath, (_req, res) => sendMd(res, p.md()));
   }
