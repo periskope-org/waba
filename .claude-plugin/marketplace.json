@@ -1,0 +1,11 @@
+{
+  "name": "hashlabs-whatsapp",
+  "owner": { "name": "Hash Labs" },
+  "plugins": [
+    {
+      "name": "whatsapp-business",
+      "source": "./plugin",
+      "description": "WhatsApp Business Platform for agents: onboarding, numbers, templates, messaging, webhooks."
+    }
+  ]
+}

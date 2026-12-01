@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: waba }
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+  web:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/waba
+      RUN_WORKER_IN_PROCESS: "false"
+    ports: ["8080:8080"]
+    depends_on: [db]
+  worker:
+    build: .
+    env_file: .env
+    environment: { DATABASE_URL: "postgres://postgres:postgres@db:5432/waba" }
+    command: ["node", "--import", "tsx", "src/worker.ts"]
+    depends_on: [db]
+volumes: { pgdata: {} }

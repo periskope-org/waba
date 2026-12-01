@@ -1,0 +1,298 @@
+import express, { type Request, type Response, type NextFunction } from "express";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { mcpAuthRouter, createOAuthMetadata, getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/server/auth/router.js";
+import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import type { Ctx, Actor } from "../context.js";
+import { mcpUrl } from "../config.js";
+import { schema } from "../db/client.js";
+import { AppError } from "../lib/errors.js";
+import { OAuthProvider, SUPPORTED_SCOPES, grantScopes } from "../auth/oauth.js";
+import * as accounts from "../core/accounts.js";
+import * as waba from "../core/waba.js";
+import { recordMetaWebhook, processLogged, verifyMetaSignature } from "../core/ingest.js";
+import { buildMcpServer } from "../mcp/server.js";
+import { addTool, WRITE } from "../mcp/kit.js";
+import { loginPage, codePage, consentPage, errorPage, onboardPage } from "./pages.js";
+
+export function buildApp(ctx: Ctx) {
+  const app = express();
+  app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+  const provider = new OAuthProvider(ctx);
+  const issuer = new URL(ctx.cfg.PUBLIC_URL);
+  const resource = new URL(mcpUrl(ctx.cfg));
+  const service = ctx.cfg.SERVICE_NAME;
+
+  app.get("/healthz", (_req, res) => {
+    res.json({ ok: true });
+  });
+  app.get("/", (_req, res) => {
+    res.json({ service, mcp: resource.href, signup_mcp: new URL("/mcp/signup", issuer).href, docs: "https://github.com/" });
+  });
+
+  // ───────────── Meta webhooks (raw body for signature check) ─────────────
+  app.get("/webhooks/meta", (req, res) => {
+    if (req.query["hub.mode"] === "subscribe" && req.query["hub.verify_token"] === ctx.cfg.META_WEBHOOK_VERIFY_TOKEN && ctx.cfg.META_WEBHOOK_VERIFY_TOKEN) {
+      res.status(200).send(String(req.query["hub.challenge"] ?? ""));
+    } else res.sendStatus(403);
+  });
+  app.post("/webhooks/meta", express.raw({ type: "*/*", limit: "5mb" }), async (req, res) => {
+    const raw = req.body as Buffer;
+    if (!verifyMetaSignature(ctx.cfg.META_APP_SECRET, raw, req.header("x-hub-signature-256"))) {
+      res.sendStatus(401);
+      return;
+    }
+    let id: number | null;
+    try {
+      id = await recordMetaWebhook(ctx, raw);
+    } catch (e) {
+      ctx.log.error({ err: e }, "failed to store meta webhook");
+      res.sendStatus(500); // Meta will retry
+      return;
+    }
+    res.sendStatus(200);
+    if (id) setImmediate(() => void processLogged(ctx, id!));
+  });
+
+  // ───────────── OAuth 2.1 authorization server ─────────────
+  // Our own AS metadata (served before the SDK router) to advertise CIMD and RFC 9207 support.
+  const asMetadata = {
+    ...createOAuthMetadata({ provider, issuerUrl: issuer, scopesSupported: SUPPORTED_SCOPES }),
+    client_id_metadata_document_supported: true,
+    authorization_response_iss_parameter_supported: true,
+    token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
+  };
+  app.get("/.well-known/oauth-authorization-server", (_req, res) => {
+    res.json(asMetadata);
+  });
+  const prm = {
+    resource: resource.href,
+    authorization_servers: [issuer.href.replace(/\/$/, "")],
+    scopes_supported: SUPPORTED_SCOPES,
+    resource_name: service,
+    bearer_methods_supported: ["header"],
+  };
+  // Path-suffixed (RFC 9728) and root variants; clients differ in which they probe.
+  app.get(["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"], (_req, res) => {
+    res.json(prm);
+  });
+  app.use(mcpAuthRouter({ provider, issuerUrl: issuer, resourceServerUrl: resource, scopesSupported: SUPPORTED_SCOPES, resourceName: service }));
+
+  const form = express.urlencoded({ extended: false, limit: "16kb" });
+  const html = (res: Response, body: string, status = 200) => {
+    res.status(status).set({ "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY", "cache-control": "no-store" }).send(body);
+  };
+  const loadReq = async (id: string) => {
+    const r = await ctx.db.query.oauthRequests.findFirst({ where: eq(schema.oauthRequests.id, id) });
+    if (!r || r.expiresAt < ctx.now()) return null;
+    const client = await provider.clientsStore.getClient(r.clientId);
+    return { r, clientName: (client?.client_name as string | undefined) ?? new URL(r.params.redirectUri).host };
+  };
+
+  app.get("/oauth/login", async (req, res) => {
+    const l = await loadReq(String(req.query.req ?? ""));
+    if (!l) return html(res, errorPage(service, "Link expired", "Go back to your app and connect again."), 400);
+    html(res, loginPage(service, l.r.id, l.clientName));
+  });
+  app.post("/oauth/login", form, async (req, res) => {
+    const l = await loadReq(String(req.body.req ?? ""));
+    if (!l) return html(res, errorPage(service, "Link expired", "Go back to your app and connect again."), 400);
+    try {
+      const email = String(req.body.email ?? "");
+      const exists = await ctx.db.query.accounts.findFirst({ where: eq(schema.accounts.email, email.trim().toLowerCase()) });
+      const ch = await accounts.startEmailChallenge(ctx, { email, purpose: exists ? "login" : "signup", name: String(req.body.name ?? "") || undefined });
+      await ctx.db.update(schema.oauthRequests).set({ email: ch.email }).where(eq(schema.oauthRequests.id, l.r.id));
+      html(res, codePage(service, l.r.id, ch.challengeId, ch.email));
+    } catch (e) {
+      html(res, loginPage(service, l.r.id, l.clientName, e instanceof AppError ? e.message : "Something went wrong."), 400);
+    }
+  });
+  app.post("/oauth/verify", form, async (req, res) => {
+    const l = await loadReq(String(req.body.req ?? ""));
+    if (!l) return html(res, errorPage(service, "Link expired", "Go back to your app and connect again."), 400);
+    try {
+      const acct = await accounts.verifyEmailChallenge(ctx, { challengeId: String(req.body.challenge ?? ""), code: String(req.body.code ?? "") });
+      if (acct.email !== l.r.email) throw new AppError("mismatch", "That code was for a different email.");
+      await ctx.db.update(schema.oauthRequests).set({ accountId: acct.id }).where(eq(schema.oauthRequests.id, l.r.id));
+      html(res, consentPage(service, l.r.id, l.clientName, new URL(l.r.params.redirectUri).host, acct.email, grantScopes(l.r.params.scopes)));
+    } catch (e) {
+      html(res, codePage(service, l.r.id, String(req.body.challenge ?? ""), l.r.email ?? "", e instanceof AppError ? e.message : "Something went wrong."), 400);
+    }
+  });
+  app.post("/oauth/consent", form, async (req, res) => {
+    const id = String(req.body.req ?? "");
+    try {
+      const url = req.body.decision === "approve" ? await provider.approve(id) : await provider.deny(id);
+      if (!url) return html(res, errorPage(service, "Link expired", "Go back to your app and connect again."), 400);
+      res.redirect(302, url);
+    } catch {
+      html(res, errorPage(service, "Link expired", "Go back to your app and connect again."), 400);
+    }
+  });
+
+  // ───────────── Hosted Embedded Signup ─────────────
+  app.get("/onboard/:token", async (req, res) => {
+    const s = await waba.sessionByToken(ctx, req.params.token);
+    if (!s) return html(res, errorPage(service, "Link not found", "Ask your assistant for a new onboarding link."), 404);
+    if (s.status === "completed") return html(res, errorPage(service, "Already connected", "This number is connected. You can close this tab."));
+    if (s.status !== "pending") return html(res, errorPage(service, "Link no longer valid", `This link is ${s.status}. Ask your assistant for a new one.`), 410);
+    const acct = await accounts.getAccount(ctx, s.accountId);
+    const configId = s.mode === "coexistence" && ctx.cfg.META_ES_COEX_CONFIG_ID ? ctx.cfg.META_ES_COEX_CONFIG_ID : ctx.cfg.META_ES_CONFIG_ID;
+    res.set("referrer-policy", "no-referrer");
+    html(res, onboardPage({ service, token: req.params.token, mode: s.mode, appId: ctx.cfg.META_APP_ID, configId, graphVersion: ctx.cfg.META_GRAPH_VERSION, accountName: acct.name }));
+  });
+  const json = express.json({ limit: "64kb" });
+  app.post("/onboard/:token/complete", json, async (req, res) => {
+    const body = z
+      .object({ code: z.string().min(1), event: z.string(), waba_id: z.string().min(1), phone_number_id: z.string().min(1), business_id: z.string().optional() })
+      .safeParse(req.body);
+    if (!body.success) return void res.status(400).json({ error: { code: "invalid_request", message: "Missing signup data from Meta. Please try again." } });
+    try {
+      const r = await waba.completeOnboarding(ctx, req.params.token, {
+        code: body.data.code,
+        event: body.data.event,
+        wabaId: body.data.waba_id,
+        phoneNumberId: body.data.phone_number_id,
+        businessId: body.data.business_id,
+      });
+      res.json(r);
+    } catch (e) {
+      res.status(e instanceof AppError ? e.status : 500).json({ error: e instanceof AppError ? e.toJSON() : { message: "Unexpected error" } });
+    }
+  });
+  app.post("/onboard/:token/cancel", json, async (req, res) => {
+    await waba.cancelOnboardingByToken(ctx, req.params.token, { currentStep: req.body?.current_step, error: req.body?.error });
+    res.json({ ok: true });
+  });
+
+  // ───────────── MCP (authenticated) ─────────────
+  const bearer = requireBearerAuth({ verifier: provider, resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resource), expectedResource: resource });
+  const serveMcp = (make: () => McpServer) => async (req: Request, res: Response) => {
+    // Stateless: a fresh server + transport per request, so any replica can serve any call.
+    const server = make();
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    } catch (e) {
+      ctx.log.error({ err: e }, "mcp request failed");
+      if (!res.headersSent) res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal error" }, id: null });
+    }
+  };
+  const notAllowed = (_req: Request, res: Response) => {
+    res.status(405).set("allow", "POST").json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null });
+  };
+  app.post("/mcp", bearer, express.json({ limit: "4mb" }), serveMcp(() => buildMcpServer(ctx)));
+  app.get("/mcp", notAllowed);
+  app.delete("/mcp", notAllowed);
+
+  // ───────────── Signup MCP (public) ─────────────
+  // Lets a headless agent create an account and get an API key. The human still proves email ownership.
+  app.post("/mcp/signup", express.json({ limit: "64kb" }), serveMcp(() => buildSignupServer(ctx)));
+  app.get("/mcp/signup", notAllowed);
+
+  // ───────────── REST (minimal) ─────────────
+  app.post("/v1/signup", json, async (req, res) => {
+    try {
+      res.json(await signupStart(ctx, req.body ?? {}));
+    } catch (e) {
+      sendError(res, e);
+    }
+  });
+  app.post("/v1/signup/verify", json, async (req, res) => {
+    try {
+      res.json(await signupVerify(ctx, req.body ?? {}));
+    } catch (e) {
+      sendError(res, e);
+    }
+  });
+  app.get("/v1/media/:id", bearer, async (req, res) => {
+    try {
+      const actor = (req.auth?.extra as { actor: Actor }).actor;
+      const { token } = await waba.defaultPhone(ctx, actor.accountId, (req.query.phone_number_id as string) || undefined);
+      const meta = await ctx.graph.getMedia(req.params.id as string, token);
+      const file = await ctx.fetch(meta.url, { headers: { authorization: `Bearer ${token}` } });
+      if (!file.ok || !file.body) throw new AppError("media_unavailable", "Meta did not return the file.", "Media IDs expire; it may be gone.", 404);
+      res.set({ "content-type": meta.mime_type, "content-length": String(meta.file_size), "cache-control": "private, no-store" });
+      const reader = file.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(value);
+      }
+      res.end();
+    } catch (e) {
+      sendError(res, e);
+    }
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    ctx.log.error({ err }, "unhandled");
+    sendError(res, err);
+  });
+  return app;
+}
+
+function sendError(res: Response, e: unknown) {
+  if (res.headersSent) return void res.end();
+  if (e instanceof AppError) res.status(e.status).json({ error: e.toJSON() });
+  else res.status(500).json({ error: { code: "internal_error", message: "Unexpected error" } });
+}
+
+const SignupStart = z.object({ email: z.string(), company_name: z.string().max(120).optional() });
+const SignupVerify = z.object({ challenge_id: z.string(), code: z.string(), key_name: z.string().max(80).optional() });
+
+async function signupStart(ctx: Ctx, body: unknown) {
+  const b = SignupStart.parse(body);
+  const exists = await ctx.db.query.accounts.findFirst({ where: eq(schema.accounts.email, b.email.trim().toLowerCase()) });
+  const ch = await accounts.startEmailChallenge(ctx, { email: b.email, purpose: exists ? "login" : "signup", name: b.company_name });
+  return {
+    challenge_id: ch.challengeId,
+    email: ch.email,
+    expires_in_seconds: ch.expiresInSeconds,
+    next: "Ask the human for the 6-digit code emailed to them, then call account_verify (or POST /v1/signup/verify).",
+  };
+}
+
+async function signupVerify(ctx: Ctx, body: unknown) {
+  const b = SignupVerify.parse(body);
+  const acct = await accounts.verifyEmailChallenge(ctx, { challengeId: b.challenge_id, code: b.code });
+  const key = await accounts.createApiKey(ctx, acct.id, b.key_name ?? "agent signup");
+  await accounts.audit(ctx, acct.id, "signup", "apikey.created", key.id);
+  return {
+    account_id: acct.id,
+    api_key: key.apiKey,
+    mcp_url: mcpUrl(ctx.cfg),
+    next: "Store api_key securely. Connect to mcp_url with header 'Authorization: Bearer <api_key>', then call account_get.",
+  };
+}
+
+export function buildSignupServer(ctx: Ctx) {
+  const server = new McpServer(
+    { name: "waba-mcp-signup", version: "0.1.0" },
+    { instructions: "Create an account (or sign in) and receive an API key for the main WhatsApp MCP server. The human must read the emailed code." },
+  );
+  const anon = (): Actor => ({ accountId: "", via: "api_key", credentialId: "anonymous", scopes: [] });
+  addTool(server, ctx, anon, "account_signup", {
+    title: "Sign up or sign in",
+    description: "Start signup (or sign-in for an existing email). Emails a 6-digit code to the human.",
+    input: { email: z.string().describe("The human's work email"), company_name: z.string().max(120).optional() },
+    hints: { ...WRITE, openWorld: true },
+    run: (a) => signupStart(ctx, a),
+  });
+  addTool(server, ctx, anon, "account_verify", {
+    title: "Verify email code",
+    description: "Submit the emailed code. Returns an API key for the main MCP server (shown once).",
+    input: { challenge_id: z.string(), code: z.string(), key_name: z.string().max(80).optional() },
+    hints: WRITE,
+    run: (a) => signupVerify(ctx, a),
+  });
+  return server;
+}

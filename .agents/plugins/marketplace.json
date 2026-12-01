@@ -1,0 +1,11 @@
+{
+  "name": "hashlabs-whatsapp",
+  "plugins": [
+    {
+      "name": "whatsapp-business",
+      "source": { "source": "local", "path": "./plugin" },
+      "category": "communication",
+      "policy": { "installation": "user", "authentication": "oauth" }
+    }
+  ]
+}

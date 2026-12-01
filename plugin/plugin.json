@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "whatsapp-business",
+  "version": "0.1.0",
+  "description": "Connect WhatsApp numbers (Cloud API or Coexistence with the WhatsApp Business app), manage templates, send messages and route webhooks — all from your agent.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "WhatsApp Business",
+        "shortDescription": "Run WhatsApp Business from your agent",
+        "privacyPolicyURL": "https://example.com/privacy",
+        "termsOfServiceURL": "https://example.com/terms"
+      },
+      "onboardingSkill": "whatsapp-onboarding"
+    }
+  }
+}

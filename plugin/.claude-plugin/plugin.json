@@ -1,0 +1,9 @@
+{
+  "name": "whatsapp-business",
+  "displayName": "WhatsApp Business",
+  "version": "0.1.0",
+  "description": "Connect WhatsApp numbers (Cloud API or Coexistence with the WhatsApp Business app), manage templates, send messages and route webhooks — all from your agent.",
+  "author": { "name": "Hash Labs" },
+  "license": "UNLICENSED",
+  "keywords": ["whatsapp", "waba", "messaging", "cloud-api", "coexistence", "webhooks"]
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "whatsapp": {
+      "type": "http",
+      "url": "${WABA_MCP_URL:-https://mcp.example.com/mcp}"
+    }
+  }
+}
