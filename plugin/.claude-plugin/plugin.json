@@ -1,9 +1,11 @@
 {
-  "name": "whatsapp-business",
-  "displayName": "WhatsApp Business",
+  "name": "waba",
+  "displayName": "waba.cloud",
   "version": "0.1.0",
   "description": "Connect WhatsApp numbers (Cloud API or Coexistence with the WhatsApp Business app), manage templates, send messages and route webhooks — all from your agent.",
-  "author": { "name": "Hash Labs" },
-  "license": "UNLICENSED",
+  "author": { "name": "Periskope", "url": "https://waba.cloud" },
+  "license": "Apache-2.0",
+  "homepage": "https://waba.cloud",
+  "repository": "https://github.com/periskope-org/waba",
   "keywords": ["whatsapp", "waba", "messaging", "cloud-api", "coexistence", "webhooks"]
 }

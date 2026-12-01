@@ -1,6 +1,6 @@
-# waba-mcp
+# waba
 
-An agent-native WhatsApp Business Platform service. There is no dashboard: the product is a **remote MCP server** plus a **plugin** for Claude (Claude Code, claude.ai, Cowork) and OpenAI (ChatGPT, Codex). An AI agent can sign up and run the whole WABA lifecycle:
+Open-source, agent-native WhatsApp Business Platform. Hosted free at **[mcp.waba.cloud](https://mcp.waba.cloud/mcp)**, or self-host it with your own Meta app. There is no dashboard: the product is a **remote MCP server** plus a **plugin** for Claude (Claude Code, claude.ai, Cowork) and OpenAI (ChatGPT, Codex). An AI agent can sign up and run the whole WABA lifecycle:
 
 - **Signup**: email code, by OAuth (connectors) or by the public signup MCP (headless agents get an API key).
 - **Onboarding**: hosted Embedded Signup for **Cloud API** or **Coexistence** (WhatsApp Business app and API on one number).
@@ -9,7 +9,7 @@ An agent-native WhatsApp Business Platform service. There is no dashboard: the p
 - **Messaging**: text, templates, media, interactive, reactions and read receipts. Policy is enforced server-side: the 24-hour window, marketing opt-in, quality pause and idempotency.
 - **Events and webhooks**: every Meta webhook is stored, normalised into a per-account event stream, and fanned out to customer endpoints. Delivery is signed (Standard Webhooks) and retried for about 3 days. You also get a delivery log, replay, pause and resume, secret rotation, and auto-disable for dead endpoints. Agents without a URL use `events_poll`.
 
-We operate as a **Meta Tech Provider**. Customers own their WABAs and pay Meta directly. We hold their business tokens (AES-256-GCM at rest) and never pass a client's token through to Meta.
+The hosted service runs as a **Meta Tech Provider** (Periskope). Customers own their WABAs and pay Meta directly. We hold their business tokens (AES-256-GCM at rest) and never pass a client's token through to Meta.
 
 ```
 Agent ──MCP (Streamable HTTP, OAuth 2.1 / API key)──► /mcp ─► core ─► Graph API v27
@@ -49,7 +49,7 @@ Production: Postgres (`DATABASE_URL`), `EMAIL_PROVIDER=resend`, HTTPS `PUBLIC_UR
 ## Connect an agent
 | Surface | How |
 |---|---|
-| Claude Code | `claude plugin marketplace add <org>/waba-mcp` then `claude plugin install whatsapp-business@hashlabs-whatsapp` (OAuth on first use). Set `WABA_MCP_URL` if not using the default host. |
+| Claude Code | `claude plugin marketplace add periskope-org/waba` then `claude plugin install waba@periskope` (OAuth on first use). Set `WABA_MCP_URL` if not using the default host. |
 | claude.ai / Cowork | Settings → Connectors → Add custom connector → `${PUBLIC_URL}/mcp` |
 | ChatGPT / Codex | Plugin from `plugin/` (`.codex-plugin/plugin.json`), or in `~/.codex/config.toml`: `[mcp_servers.whatsapp] url = "${PUBLIC_URL}/mcp"` then `codex mcp login whatsapp` |
 | OpenAI Responses API | `{"type":"mcp","server_label":"whatsapp","server_url":"${PUBLIC_URL}/mcp","authorization":"<api key>"}` |
@@ -65,6 +65,15 @@ Headers:
 - Also: `x-event-type`, `x-delivery-id`, `x-delivery-attempt`.
 
 Delivery is at least once and not strictly ordered. Retries: 10s, 1m, 5m, 30m, 2h, 5h, 10h, 24h, 24h.
+
+## Self-hosting
+You need your own Meta app with WhatsApp, Tech Provider (or Solution Partner) status, and an Embedded Signup configuration. Follow **Meta app setup** above, set the env vars in `.env.example`, and point `plugin/.mcp.json` at your host with `WABA_MCP_URL`.
+
+## Contributing and security
+Issues and PRs are welcome. Run `npm run typecheck && npm test` before opening a PR. Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md), not in public issues.
+
+## License
+[Apache-2.0](LICENSE). WhatsApp and Meta are trademarks of Meta Platforms, Inc. This project is not affiliated with or endorsed by Meta.
 
 ## Not done yet
 - MCP Apps UI (e.g. an onboarding card rendered inline in Claude/ChatGPT)

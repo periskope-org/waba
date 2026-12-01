@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "whatsapp": { "type": "http", "url": "https://mcp.example.com/mcp" }
+    "whatsapp": { "type": "http", "url": "https://mcp.waba.cloud/mcp" }
   }
 }

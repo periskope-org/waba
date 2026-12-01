@@ -28,7 +28,7 @@ const wabaId = z.string().describe("WhatsApp Business Account id (from waba_list
 
 export function buildMcpServer(ctx: Ctx): McpServer {
   const server = new McpServer(
-    { name: "waba-mcp", title: ctx.cfg.SERVICE_NAME, version: "0.1.0" },
+    { name: "waba", title: ctx.cfg.SERVICE_NAME, version: "0.1.0" },
     { instructions: SERVER_INSTRUCTIONS, capabilities: { logging: {} } },
   );
   const actorOf = (extra: any): Actor => {

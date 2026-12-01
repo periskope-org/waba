@@ -1,8 +1,8 @@
 {
-  "name": "hashlabs-whatsapp",
+  "name": "periskope",
   "plugins": [
     {
-      "name": "whatsapp-business",
+      "name": "waba",
       "source": { "source": "local", "path": "./plugin" },
       "category": "communication",
       "policy": { "installation": "user", "authentication": "oauth" }

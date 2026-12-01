@@ -1,9 +1,10 @@
 {
-  "name": "hashlabs-whatsapp",
-  "owner": { "name": "Hash Labs" },
+  "name": "periskope",
+  "owner": { "name": "Periskope" },
+  "description": "Periskope plugins for agents, starting with waba: open-source WhatsApp Business Platform tooling.",
   "plugins": [
     {
-      "name": "whatsapp-business",
+      "name": "waba",
       "source": "./plugin",
       "description": "WhatsApp Business Platform for agents: onboarding, numbers, templates, messaging, webhooks."
     }

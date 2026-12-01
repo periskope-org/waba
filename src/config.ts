@@ -3,7 +3,7 @@ import { z } from "zod";
 const Env = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(8080),
-  /** Public base URL of this service, e.g. https://api.example.com. The MCP endpoint is `${PUBLIC_URL}/mcp`. */
+  /** Public base URL of this service, e.g. https://mcp.waba.cloud. The MCP endpoint is `${PUBLIC_URL}/mcp`. */
   PUBLIC_URL: z.string().url().default("http://localhost:8080"),
   /** Postgres URL. Leave empty in dev/test to use an embedded PGlite database. */
   DATABASE_URL: z.string().optional(),
@@ -23,9 +23,9 @@ const Env = z.object({
   /** Email delivery for signup / login codes. "log" prints codes to the server log (dev only). */
   EMAIL_PROVIDER: z.enum(["log", "resend"]).default("log"),
   RESEND_API_KEY: z.string().optional(),
-  EMAIL_FROM: z.string().default("WABA MCP <no-reply@example.com>"),
+  EMAIL_FROM: z.string().default("waba.cloud <no-reply@waba.cloud>"),
 
-  SERVICE_NAME: z.string().default("WABA MCP"),
+  SERVICE_NAME: z.string().default("waba.cloud"),
   /** Run the webhook delivery worker inside the web process (convenient for single-node deploys). */
   RUN_WORKER_IN_PROCESS: z
     .string()

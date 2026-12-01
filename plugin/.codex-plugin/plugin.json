@@ -1,5 +1,5 @@
 {
-  "name": "whatsapp-business",
+  "name": "waba",
   "version": "0.1.0",
   "description": "Connect WhatsApp numbers (Cloud API or Coexistence), manage templates, send messages and route webhooks.",
   "skills": "./skills/",
