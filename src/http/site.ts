@@ -1,42 +1,74 @@
 /**
- * waba.cloud: the whole website. The page for people is deliberately bare: a wordmark, the connect
- * buttons and one "copy instructions" button. Details appear only when asked for. Agents get the
- * full markdown (Accept: text/markdown, /index.md, /llms.txt).
+ * waba.cloud: the whole website. People get a simple landing page (connect buttons with each app's
+ * logo, a short feature list) plus Privacy and Terms. Agents get the same content as markdown
+ * (Accept: text/markdown, /index.md, /llms.txt).
  */
 import type { Express, Request, Response } from "express";
 import type { Config } from "../config.js";
 import { mcpUrl } from "../config.js";
+import { LOGOS } from "./logos.js";
 
 const REPO = "https://github.com/periskope-org/waba";
 
-type Client = { id: string; name: string; line: string; copy: (mcp: string) => string; open?: { href: string; label: string }; note?: string };
+type Client = {
+  id: string;
+  name: string;
+  logo: keyof typeof LOGOS;
+  /** One line for the markdown version. */
+  line: string;
+  /** Steps for the web page (trusted HTML). */
+  steps: string[];
+  copy: (mcp: string) => string;
+  open?: { href: string; label: string };
+  note?: string;
+};
 
-/** One line per client. Checked against each client's docs (Dec 2026). */
+/** Checked against each client's docs (Dec 2026). */
 const CLIENTS: Client[] = [
   {
     id: "claude",
     name: "Claude",
+    logo: "claude",
     line: "Customize → Connectors → Add custom connector, then paste:",
+    steps: ["In Claude, open <strong>Customize → Connectors</strong>.", "Click <strong>Add custom connector</strong> and paste the URL below.", "Click <strong>Connect</strong> and sign in with your email."],
     copy: (u) => u,
     open: { href: "https://claude.ai/customize/connectors", label: "Open Claude" },
   },
   {
     id: "chatgpt",
     name: "ChatGPT",
+    logo: "openai",
     line: "Plugins → + → Add custom MCP server, then paste:",
+    steps: ["In ChatGPT, open <strong>Plugins</strong> and click <strong>+</strong>.", "Choose <strong>Add custom MCP server</strong> and paste the URL below.", "Sign in with your email when asked."],
     copy: (u) => u,
     open: { href: "https://chatgpt.com/plugins", label: "Open ChatGPT" },
-    note: "Business, Enterprise and Edu plans.",
+    note: "Available on Business, Enterprise and Edu plans.",
   },
   {
     id: "grok",
     name: "Grok",
+    logo: "grok",
     line: "Connectors → New Connector → Custom, then paste:",
+    steps: ["In Grok, open <strong>Connectors</strong>.", "Click <strong>New Connector → Custom</strong> and paste the URL below.", "Sign in with your email when asked."],
     copy: (u) => u,
     open: { href: "https://grok.com/connectors", label: "Open Grok" },
   },
-  { id: "claude-code", name: "Claude Code", line: "Run in your terminal:", copy: (u) => `claude mcp add --transport http waba ${u}` },
-  { id: "codex", name: "Codex", line: "Run in your terminal:", copy: (u) => `codex mcp add waba --url ${u} && codex mcp login waba` },
+  {
+    id: "claude-code",
+    name: "Claude Code",
+    logo: "claude",
+    line: "Run in your terminal:",
+    steps: ["Run this in your terminal.", "Then run <strong>/mcp</strong> in Claude Code and sign in."],
+    copy: (u) => `claude mcp add --transport http waba ${u}`,
+  },
+  {
+    id: "codex",
+    name: "Codex",
+    logo: "codex",
+    line: "Run in your terminal:",
+    steps: ["Run this in your terminal. It adds the server and opens the sign-in."],
+    copy: (u) => `codex mcp add waba --url ${u} && codex mcp login waba`,
+  },
 ];
 
 export function agentInstructions(cfg: Config) {
@@ -221,112 +253,131 @@ export function renderMarkdown(md: string) {
 
 // ───────────────────────────── Pages ─────────────────────────────
 
-/** 5x7 dot-matrix glyphs for the wordmark. */
-const GLYPHS: Record<string, string[]> = {
-  w: [".....", ".....", "#...#", "#...#", "#.#.#", "#.#.#", ".#.#."],
-  a: [".....", ".....", ".###.", "....#", ".####", "#...#", ".####"],
-  b: ["#....", "#....", "####.", "#...#", "#...#", "#...#", "####."],
-  c: [".....", ".....", ".###.", "#....", "#....", "#...#", ".###."],
-  l: [".##..", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
-  o: [".....", ".....", ".###.", "#...#", "#...#", "#...#", ".###."],
-  u: [".....", ".....", "#...#", "#...#", "#...#", "#..##", ".##.#"],
-  d: ["....#", "....#", ".####", "#...#", "#...#", "#...#", ".####"],
-  ".": [".", ".", ".", ".", ".", ".", "#"],
-};
-
-function dotMatrix(text: string) {
-  const pitch = 10;
-  const r = 3.4;
-  const dots: string[] = [];
-  let col = 0;
-  for (const ch of text) {
-    const g = GLYPHS[ch];
-    if (!g) continue;
-    const w = g[0]!.length;
-    for (let y = 0; y < 7; y++) {
-      for (let x = 0; x < w; x++) {
-        const on = g[y]![x] === "#";
-        const cx = (col + x) * pitch + pitch / 2;
-        const cy = y * pitch + pitch / 2;
-        dots.push(on ? `<circle class="on" style="--d:${(col + x) * 18}ms" cx="${cx}" cy="${cy}" r="${r}"/>` : `<circle cx="${cx}" cy="${cy}" r="${r}"/>`);
-      }
-    }
-    col += w + 1;
-  }
-  const width = (col - 1) * pitch;
-  return `<svg viewBox="0 0 ${width} ${7 * pitch}" role="img" aria-label="waba.cloud">${dots.join("")}</svg>`;
-}
-
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">`;
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">`;
 
 const BASE_CSS = `
-:root{--bg:#fafaf8;--ink:#141414;--muted:#8b8b86;--line:#e7e6e1;--off:rgba(20,20,20,.07);--ok:#0a8a4a}
-@media (prefers-color-scheme:dark){:root{--bg:#0b0b0b;--ink:#ececea;--muted:#7d7d78;--line:#232322;--off:rgba(236,236,234,.07);--ok:#3ddc84}}
+:root{--bg:#fff;--bg2:#fafafa;--ink:#0a0a0a;--ink2:#525252;--muted:#8a8a8a;--line:#ebebeb;--line2:#d9d9d9;--btn:#0a0a0a;--btn-ink:#fff;--ok:#16a34a;--glow:rgba(0,0,0,.035)}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--bg2:#0a0a0a;--ink:#ededed;--ink2:#a1a1a1;--muted:#6b6b6b;--line:#1f1f1f;--line2:#2e2e2e;--btn:#ededed;--btn-ink:#000;--ok:#4ade80;--glow:rgba(255,255,255,.06)}}
 *{box-sizing:border-box}html{background:var(--bg)}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-font-smoothing:antialiased}
-a{color:inherit;text-decoration:none}a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;cursor:pointer}
-:focus-visible{outline:1.5px solid var(--ink);outline-offset:3px;border-radius:6px}
-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;padding:24px 16px 32px;font-size:12px;color:var(--muted)}
-footer a{color:var(--muted)}`;
+code,pre{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:8px}
+.wrap{max-width:1040px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:24px;height:60px}
+.brand{font-weight:600;letter-spacing:-.01em;font-size:16px}
+nav .links{display:flex;gap:20px;margin-left:auto;font-size:14px;color:var(--ink2)}nav .links a:hover{color:var(--ink)}
+footer{border-top:1px solid var(--line);margin-top:96px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;padding-top:32px;padding-bottom:40px;font-size:13px;color:var(--muted)}
+footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}footer a:hover{color:var(--ink)}
+footer .legal{flex-basis:100%;font-size:12px}
+@media (max-width:640px){.wrap{padding:0 16px}nav .links a.hide-sm{display:none}}`;
+
+const nav = () => `<nav><div class="wrap"><a class="brand" href="/">waba.cloud</a><div class="links"><a class="hide-sm" href="/#connect">Connect</a><a class="hide-sm" href="/#features">Features</a><a href="${REPO}">GitHub</a></div></div></nav>`;
+const footer = () => `<footer><div class="wrap"><span>waba.cloud · by Periskope</span><div class="links"><a href="${REPO}">GitHub</a><a href="mailto:support@waba.cloud">support@waba.cloud</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/llms.txt">llms.txt</a></div><div class="legal">WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</div></div></footer>`;
+
+const FEATURES: [string, string][] = [
+  ["Sign up from chat", "Your agent creates the account with an email code. No dashboard, no forms."],
+  ["Connect a number", "A new number on the Cloud API, or keep using the WhatsApp Business app with Coexistence."],
+  ["Templates", "Draft, submit and track approval of message templates."],
+  ["Messages", "Send text, media and templates. Opt-ins and the 24-hour window are checked for you."],
+  ["Webhooks", "Every event is stored and delivered to your endpoint, signed and retried."],
+  ["Open source", "Apache-2.0. Use the hosted service for free, or run it yourself."],
+];
 
 function homePage(cfg: Config) {
   const mcp = mcpUrl(cfg);
-  const data = CLIENTS.map((c) => ({ id: c.id, name: c.name, line: c.line, copy: c.copy(mcp), open: c.open ?? null, note: c.note ?? null }));
+  const data = CLIENTS.map((c) => ({ id: c.id, copy: c.copy(mcp) }));
+  const tab = (c: Client, i: number) =>
+    `<button type="button" role="tab" id="t-${c.id}" aria-controls="p-${c.id}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}"><span class="logo">${LOGOS[c.logo]}</span>${esc(c.name)}</button>`;
+  const panel = (c: Client, i: number) => `<div class="pane" role="tabpanel" id="p-${c.id}" aria-labelledby="t-${c.id}"${i === 0 ? "" : " hidden"}>
+<ol>${c.steps.map((s) => `<li>${s}</li>`).join("")}</ol>
+<div class="copy"><code>${esc(c.copy(mcp))}</code><button type="button" data-copy="${c.id}">Copy</button></div>
+${c.open || c.note ? `<div class="meta">${c.note ? `<span>${esc(c.note)}</span>` : "<span></span>"}${c.open ? `<a href="${c.open.href}" target="_blank" rel="noopener">${esc(c.open.label)} →</a>` : ""}</div>` : ""}
+</div>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>waba.cloud</title>
-<meta name="description" content="WhatsApp Business for your AI agent. Free and open source.">
+<title>waba.cloud · WhatsApp Business for AI agents</title>
+<meta name="description" content="Connect Claude, ChatGPT or Grok to WhatsApp Business. Free and open source.">
 <link rel="alternate" type="text/markdown" href="/index.md">
 ${FONTS}
 <style>${BASE_CSS}
-body{min-height:100vh;display:flex;flex-direction:column}
-main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 16px;text-align:center}
-.mark{margin:0;width:min(440px,88vw)}.mark svg{display:block;width:100%;height:auto}
-.mark circle{fill:var(--off)}.mark circle.on{fill:var(--ink)}
-@media (prefers-reduced-motion:no-preference){.mark circle.on{animation:lit .5s ease-out both;animation-delay:var(--d)}@keyframes lit{from{fill:var(--off)}}}
-.tag{margin:28px 0 36px;color:var(--muted)}
-.clients{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
-.clients button{background:none;border:1px solid var(--line);border-radius:8px;padding:7px 14px;transition:border-color .15s,background .15s,color .15s}
-.clients button:hover{border-color:var(--ink)}
-.clients button[aria-expanded=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
-.panel{width:min(560px,100%);margin-top:16px;text-align:left}
-.panel p{margin:0 0 8px;color:var(--muted);font-size:13px}
-.row{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:8px 8px 8px 12px}
-.row code{flex:1;font:inherit;font-size:13px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
-.row button,.agent{background:none;border:0;padding:4px 8px;color:var(--muted);font-size:12px}.row button:hover{color:var(--ink)}
-.panel .more{display:flex;justify-content:space-between;gap:12px;margin-top:8px;font-size:12px;color:var(--muted)}
-.agent{margin-top:28px;font-size:13px;color:var(--ink);border-bottom:1px solid var(--line);border-radius:0;padding:2px 0}
-.agent:hover{border-color:var(--ink)}
+.hero{position:relative;text-align:center;padding:112px 0 72px;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:56px 56px;mask-image:radial-gradient(ellipse 60% 70% at 50% 0%,#000 30%,transparent 75%);-webkit-mask-image:radial-gradient(ellipse 60% 70% at 50% 0%,#000 30%,transparent 75%);opacity:.7;pointer-events:none}
+.hero>*{position:relative}
+.pill{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:var(--ink2);border:1px solid var(--line2);border-radius:999px;padding:4px 12px;background:var(--bg)}
+.pill i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+h1{font-size:clamp(40px,7vw,68px);line-height:1.04;letter-spacing:-.035em;font-weight:600;margin:24px auto 20px;max-width:14ch}
+.sub{font-size:18px;color:var(--ink2);max-width:560px;margin:0 auto 36px}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+.btn{display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 18px;border-radius:10px;font-weight:500;font-size:15px;border:1px solid var(--line2);background:var(--bg);transition:background .15s,border-color .15s}
+.btn:hover{border-color:var(--ink2)}
+.btn.primary{background:var(--btn);color:var(--btn-ink);border-color:var(--btn)}.btn.primary:hover{opacity:.9}
+.btn svg,.logo svg{width:18px;height:18px;display:block;flex:none}
+.url{display:inline-flex;align-items:center;gap:12px;margin-top:28px;font-size:13px;color:var(--muted)}
+.url code{color:var(--ink2)}
+.url button{background:none;border:0;color:var(--muted);font-size:13px;padding:0;text-decoration:underline;text-underline-offset:3px}.url button:hover{color:var(--ink)}
+section{padding:72px 0 0}
+h2{font-size:32px;letter-spacing:-.025em;font-weight:600;margin:0 0 8px}
+.lead{color:var(--ink2);margin:0 0 32px}
+.card{border:1px solid var(--line);border-radius:16px;background:var(--bg2);overflow:hidden}
+[role=tablist]{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+[role=tab]{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;background:none;border:1px solid transparent;border-radius:8px;padding:8px 14px;color:var(--ink2);font-size:14px;font-weight:500}
+[role=tab]:hover{color:var(--ink)}
+[role=tab][aria-selected=true]{background:var(--bg);border-color:var(--line2);color:var(--ink)}
+.pane{padding:28px}
+.pane ol{margin:0 0 20px;padding-left:20px;color:var(--ink2)}.pane li{margin:4px 0}.pane li strong{color:var(--ink);font-weight:500}
+.copy{display:flex;align-items:center;gap:12px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);padding:10px 10px 10px 16px}
+.copy code{flex:1;font-size:14px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.copy button{flex:none;border:1px solid var(--line2);background:var(--bg2);border-radius:7px;padding:5px 12px;font-size:13px;font-weight:500}.copy button:hover{border-color:var(--ink2)}
+.meta{display:flex;justify-content:space-between;gap:16px;margin-top:14px;font-size:13px;color:var(--muted)}.meta a{color:var(--ink);font-weight:500}.meta a:hover{text-decoration:underline;text-underline-offset:3px}
+.agent{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;padding:20px 28px;border:1px solid var(--line);border-radius:16px}
+.agent p{margin:0;color:var(--ink2)}.agent strong{color:var(--ink);font-weight:500}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.grid div{padding:28px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.grid div:nth-child(3n){border-right:0}.grid div:nth-last-child(-n+3){border-bottom:0}
+.grid h3{font-size:16px;font-weight:500;margin:0 0 6px}.grid p{margin:0;color:var(--ink2);font-size:14px}
 .copied{color:var(--ok)!important}
+@media (max-width:820px){.grid{grid-template-columns:1fr}.grid div{border-right:0!important;border-bottom:1px solid var(--line)!important}.grid div:last-child{border-bottom:0!important}}
+@media (max-width:640px){.hero{padding:72px 0 48px}.pane{padding:20px}.agent{padding:20px}.url{flex-direction:column;gap:4px}}
 </style></head><body>
-<main>
-<h1 class="mark">${dotMatrix("waba.cloud")}</h1>
-<p class="tag">WhatsApp Business for your AI agent.</p>
-<div class="clients">${data.map((c) => `<button type="button" data-id="${c.id}" aria-expanded="false" aria-controls="panel">${esc(c.name)}</button>`).join("")}</div>
-<div class="panel" id="panel" hidden></div>
-<button class="agent" type="button" id="agent">Copy instructions for your agent</button>
+${nav()}
+<main class="wrap">
+<div class="hero">
+<span class="pill"><i></i>Free and open source</span>
+<h1>WhatsApp Business for AI agents</h1>
+<p class="sub">Connect Claude, ChatGPT or Grok. Your agent signs up, connects a number, sends messages and receives webhooks.</p>
+<div class="ctas">
+<a class="btn primary" href="#connect" data-tab="claude">${LOGOS.claude}Add to Claude</a>
+<a class="btn" href="#connect" data-tab="chatgpt">${LOGOS.openai}Add to ChatGPT</a>
+<a class="btn" href="#connect" data-tab="grok">${LOGOS.grok}Add to Grok</a>
+</div>
+<div class="url"><span>MCP server <code>${esc(mcp)}</code></span><button type="button" data-copy="url">Copy URL</button></div>
+</div>
+
+<section id="connect">
+<h2>Connect in a minute</h2>
+<p class="lead">Add waba.cloud to your AI app, sign in with your email, and ask it to connect your number.</p>
+<div class="card"><div role="tablist" aria-label="AI app">${CLIENTS.map(tab).join("")}</div>${CLIENTS.map(panel).join("")}</div>
+<div class="agent"><p><strong>Using another agent?</strong> Give it these instructions and it will set itself up.</p><button class="btn" type="button" data-copy="agent">Copy instructions</button></div>
+</section>
+
+<section id="features">
+<h2>Everything happens in the chat</h2>
+<p class="lead">There is no dashboard. Ask your agent and it does the work.</p>
+<div class="grid">${FEATURES.map(([h, p]) => `<div><h3>${esc(h)}</h3><p>${esc(p)}</p></div>`).join("")}</div>
+</section>
 </main>
-<footer><a href="${REPO}">GitHub</a><a href="mailto:support@waba.cloud">support@waba.cloud</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/llms.txt">llms.txt</a></footer>
+${footer()}
 <script>
-const C=${JSON.stringify(data).replace(/</g, "\\u003c")};
-const AGENT=${JSON.stringify(agentInstructions(cfg)).replace(/</g, "\\u003c")};
-const panel=document.getElementById('panel');
-const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function copy(text,btn,label){try{await navigator.clipboard.writeText(text);btn.textContent='copied';btn.classList.add('copied')}catch{btn.textContent='select and copy'}setTimeout(()=>{btn.textContent=label;btn.classList.remove('copied')},1600)}
-function show(id){
-  const open=document.querySelector('.clients [aria-expanded=true]');
-  document.querySelectorAll('.clients button').forEach(b=>b.setAttribute('aria-expanded',String(b.dataset.id===id&&open?.dataset.id!==id)));
-  if(!id||open?.dataset.id===id){panel.hidden=true;return}
-  const c=C.find(x=>x.id===id);
-  panel.innerHTML='<p>'+esc(c.line)+'</p><div class="row"><code>'+esc(c.copy)+'</code><button type="button" id="cp">copy</button></div>'
-    +((c.open||c.note)?'<div class="more"><span>'+(c.note?esc(c.note):'')+'</span>'+(c.open?'<a href="'+c.open.href+'" target="_blank" rel="noopener">'+esc(c.open.label)+' ↗</a>':'')+'</div>':'');
-  panel.hidden=false;
-  document.getElementById('cp').onclick=e=>copy(c.copy,e.currentTarget,'copy');
-}
-document.querySelectorAll('.clients button').forEach(b=>b.onclick=()=>show(b.dataset.id));
-document.addEventListener('keydown',e=>{if(e.key==='Escape')show(null)});
-const a=document.getElementById('agent');a.onclick=()=>copy(AGENT,a,'Copy instructions for your agent');
+const COPY=${JSON.stringify(Object.fromEntries([...data.map((d) => [d.id, d.copy]), ["url", mcp], ["agent", agentInstructions(cfg)]])).replace(/</g, "\\u003c")};
+document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{const label=b.textContent;try{await navigator.clipboard.writeText(COPY[b.dataset.copy]);b.textContent='Copied';b.classList.add('copied')}catch{b.textContent='Select and copy'}setTimeout(()=>{b.textContent=label;b.classList.remove('copied')},1500)}));
+const tabs=[...document.querySelectorAll('[role=tab]')];
+function select(id,focus){tabs.forEach(t=>{const on=t.id==='t-'+id;t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1;document.getElementById(t.getAttribute('aria-controls')).hidden=!on;if(on&&focus)t.focus()})}
+tabs.forEach((t,i)=>{t.onclick=()=>select(t.id.slice(2));t.onkeydown=e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d)select(tabs[(i+d+tabs.length)%tabs.length].id.slice(2),true)}});
+document.querySelectorAll('[data-tab]').forEach(a=>a.addEventListener('click',()=>select(a.dataset.tab)));
 </script></body></html>`;
 }
 
@@ -336,18 +387,20 @@ function docPage(title: string, md: string, mdPath: string) {
 <link rel="alternate" type="text/markdown" href="${mdPath}">
 ${FONTS}
 <style>${BASE_CSS}
-main{max-width:620px;margin:0 auto;padding:56px 16px 24px}
-.back{font-size:12px;color:var(--muted)}
-h1{font-size:20px;font-weight:500;margin:28px 0 4px}h2{font-size:14px;font-weight:500;margin:32px 0 8px}
-p,li{color:var(--ink);margin:0 0 10px}p:first-of-type{color:var(--muted)}ul{padding-left:18px}
-main a{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
-strong{font-weight:500}code{font:inherit}
+article{max-width:680px;margin:0 auto;padding:72px 0 0}
+article h1{font-size:40px;letter-spacing:-.03em;font-weight:600;margin:0 0 8px}
+article h1+p{color:var(--muted);font-size:14px;margin-bottom:32px}
+article h2{font-size:20px;letter-spacing:-.01em;font-weight:600;margin:40px 0 12px}
+article p,article li{color:var(--ink2);margin:0 0 12px}article ul{padding-left:20px}
+article strong{color:var(--ink);font-weight:500}
+article a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}
+article code{font-size:.9em;background:var(--bg2);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
 </style></head><body>
-<main><a class="back" href="/">← waba.cloud</a>${renderMarkdown(md)}</main>
-<footer><a href="${REPO}">GitHub</a><a href="mailto:support@waba.cloud">support@waba.cloud</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
+${nav()}
+<main class="wrap"><article>${renderMarkdown(md)}</article></main>
+${footer()}
 </body></html>`;
 }
-
 
 function wantsMarkdown(req: Request) {
   if (req.query.format === "md") return true;

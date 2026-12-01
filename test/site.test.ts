@@ -23,8 +23,9 @@ describe("site", () => {
     const html = await fetch(base + "/", { headers: { accept: "text/html,*/*" } });
     expect(html.headers.get("content-type")).toMatch(/text\/html/);
     const body = await html.text();
-    expect(body).toContain(">Claude</button>");
-    expect(body).toContain("Copy instructions for your agent");
+    expect(body).toContain("Add to Claude");
+    expect(body).toContain("Add to ChatGPT");
+    expect(body).toContain("Copy instructions");
     expect(body).toContain('rel="alternate" type="text/markdown"');
 
     for (const req of [fetch(base + "/", { headers: { accept: "text/markdown" } }), fetch(base + "/index.md"), fetch(base + "/llms.txt"), fetch(base + "/?format=md")]) {
