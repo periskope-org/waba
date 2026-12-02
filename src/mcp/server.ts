@@ -13,6 +13,7 @@ import * as hooks from "../core/webhooks.js";
 import * as setup from "../core/setup.js";
 import * as compliance from "../core/compliance.js";
 import * as bc from "../core/broadcasts.js";
+import * as quality from "../core/quality.js";
 import { GUIDE } from "./guide.js";
 
 export const SERVER_INSTRUCTIONS = `
@@ -59,6 +60,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       const s = await safety.safetySummary(ctx, actor.accountId);
       const restricted = Object.keys(s.restrictions);
       const st = await setup.setupStatus(ctx, actor.accountId);
+      const warns = (await quality.qualityWarnings(ctx, actor.accountId)).filter((w) => w.severity !== "info");
       const next = restricted.length
         ? `Restricted: ${restricted.join(", ")}. Read restrictions for the reason and when it lifts, and tell the human. Do not retry restricted actions before then.`
         : !st.complete && st.next
@@ -78,6 +80,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         usage: s.usage,
         restrictions: s.restrictions,
         setup: { complete: st.complete, progress: st.progress, waiting_on_human: st.waiting_on_human },
+        quality_warnings: warns.map((w) => ({ severity: w.severity, title: w.title, what_to_do: w.what_to_do })),
         next,
       };
     },
@@ -509,6 +512,18 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     hints: DESTRUCTIVE,
     run: (a, actor) => compliance.eraseContact(ctx, actor, a.wa_id),
   });
+  // ───────────── Quality ─────────────
+  t("quality_report", {
+    title: "Quality report",
+    description:
+      "How messages are landing and whether a number is at risk: early warnings (with what to do), each number's rating, limit and daily trend, and per-template sent/delivered/read/replied/opted-out rates. " +
+      "Check it before and after a big send, and whenever a quality.warning event arrives.",
+    input: { phone_number_id: z.string().optional(), days: z.number().int().min(1).max(30).optional().describe("Window, default 7") },
+    scope: "waba.read",
+    hints: READ,
+    run: (a, actor) => quality.qualityReport(ctx, actor.accountId, a),
+  });
+
   // ───────────── Broadcasts ─────────────
   const recipient = z.object({
     wa_id: z.string().describe("International number, e.g. +919876543210"),

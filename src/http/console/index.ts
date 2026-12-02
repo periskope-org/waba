@@ -21,6 +21,7 @@ import { safetySummary } from "../../core/safety.js";
 import * as setup from "../../core/setup.js";
 import * as compliance from "../../core/compliance.js";
 import * as bc from "../../core/broadcasts.js";
+import * as quality from "../../core/quality.js";
 import { googleEnabled, googleFinish, googleStart } from "../../auth/google.js";
 import { buildMcpServer } from "../../mcp/server.js";
 import { LOGOS } from "../logos.js";
@@ -221,11 +222,12 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
 
   r.get("/", async (req, res) => {
     const u = (req as AuthedReq).user;
-    const [nums, eps, safety, st] = await Promise.all([
+    const [nums, eps, safety, st, warns] = await Promise.all([
       data.numbersOverview(ctx, u.accountId),
       data.webhookHealth(ctx, u.accountId),
       safetySummary(ctx, u.accountId),
       setup.setupStatus(ctx, u.accountId),
+      quality.qualityWarnings(ctx, u.accountId),
     ]);
     const now = ctx.now();
     const totals = nums.reduce((t, n) => ({ sent: t.sent + n.sent24h, recv: t.recv + n.received24h, failed: t.failed + n.failed24h }), { sent: 0, recv: 0, failed: 0 });
@@ -234,6 +236,10 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
 
     const alerts = [
       ...restr.map(([scope, v]) => `<div class="alert bad">${icon("alert")}<div><b>${esc(scope === "sending" ? "Sending" : scope === "marketing" ? "Marketing messages" : "Template creation")} restricted.</b> ${esc((v as { reason?: string }).reason ?? "")}${(v as { until?: string | null }).until ? ` Lifts ${esc(ago((v as { until: string }).until, now).replace(" ago", ""))}.` : ""}</div></div>`),
+      ...warns
+        .filter((w) => w.severity !== "info")
+        .slice(0, 3)
+        .map((w) => `<div class="alert ${w.severity === "critical" ? "bad" : "warn"}">${icon("alert")}<div><b>${esc(w.title)}.</b> ${esc(w.what_to_do)}${w.phone_number_id ? ` <a href="/app/numbers/${esc(w.phone_number_id)}"><u>Details</u></a>` : ""}</div></div>`),
       ...failingEps.slice(0, 2).map((e) => `<div class="alert warn">${icon("alert")}<div>Webhook <b>${esc(hostOf(e.url))}</b> ${e.status === "disabled" ? "was disabled after repeated failures" : `has failed ${e.consecutiveFailures} time${e.consecutiveFailures === 1 ? "" : "s"} in a row`}. <a href="/app/webhooks"><u>Check it</u></a></div></div>`),
     ].join("");
 
@@ -282,6 +288,7 @@ ${stat("Quality", qualityBadge(n.qualityRating), "Meta's rating from recent cust
 ${stat("Messaging limit", esc(tierLabel(n.messagingLimit)), "New conversations Meta allows per 24h")}
 ${stat("Display name", nameBadge(n.nameStatus))}
 </div>
+${await qualitySection(ctx, u.accountId, n.phoneNumberId)}
 <h2 class="sec">Guardrails</h2>
 <div class="grid g2">
 <div class="card"><div class="hd"><div><h2>Sending limits</h2><p>Shared by every number in this workspace. They rise automatically as Meta trusts your numbers.</p></div></div><div class="bd">
@@ -1136,3 +1143,31 @@ const bcBadge = (s: string, by?: string | null) => {
   const [l, tone] = BC_LABEL[s] ?? [s, "muted"];
   return badge(s === "paused" && by === "system" ? "Paused automatically" : l, s === "paused" && by === "system" ? "bad" : tone);
 };
+
+async function qualitySection(ctx: Ctx, accountId: string, pn: string) {
+  const r = await quality.qualityReport(ctx, accountId, { phone_number_id: pn, days: 7 });
+  const num = r.numbers[0];
+  const tot = num?.totals;
+  const pc = (x: number) => `${Math.round(x * 1000) / 10}%`;
+  const warnings = r.warnings.filter((w) => w.phone_number_id === pn || w.template);
+  const tone = (s: string) => (s === "critical" ? "bad" : s === "warn" ? "warn" : "info");
+  const list = warnings.length
+    ? warnings.map((w) => `<div class="alert ${tone(w.severity) === "info" ? "warn" : tone(w.severity)}" style="margin:0 0 10px">${icon("alert")}<div><b>${esc(w.title)}.</b> ${esc(w.detail)}<div style="margin-top:4px"><b>What to do:</b> ${esc(w.what_to_do)}</div></div></div>`).join("")
+    : `<p class="small ink2" style="margin:0">No warning signs in the last 24 hours.</p>`;
+  const tpl = r.templates.slice(0, 6);
+  return `<h2 class="sec">Quality · last 7 days</h2>
+<div class="grid g4" style="margin-bottom:16px">
+${stat("Delivered", tot ? pc(tot.rates.delivery) : "—", tot ? `${tot.delivered.toLocaleString("en")} of ${tot.sent.toLocaleString("en")} sent` : "Nothing sent yet")}
+${stat("Read", tot ? pc(tot.rates.read) : "—", "of delivered")}
+${stat("Replied", tot ? pc(tot.rates.reply) : "—", "within 24h")}
+${stat("Opted out", tot ? pc(tot.rates.opt_out) : "—", "within 24h")}
+</div>
+<div class="grid g2"><div class="card"><div class="hd"><div><h2>Early warnings</h2><p>Signs that come before Meta lowers the rating or limit.</p></div></div><div class="bd">${list}</div></div>
+<div class="card"><div class="hd"><div><h2>Templates</h2><p>How each template landed on this number.</p></div></div>${
+    tpl.length
+      ? `<table class="tbl"><thead><tr><th>Template</th><th class="r">Sent</th><th class="r">Read</th><th class="r opt">Replied</th><th class="r">Opt-out</th></tr></thead><tbody>${tpl
+          .map((x) => `<tr><td class="mono small">${esc(x.template ?? "")}${x.meta_quality && x.meta_quality !== "GREEN" ? ` ${badge(x.meta_quality === "RED" ? "Low quality" : "Medium", x.meta_quality === "RED" ? "bad" : "warn")}` : ""}</td><td class="r">${x.sent.toLocaleString("en")}</td><td class="r">${pc(x.rates.read)}</td><td class="r opt">${pc(x.rates.reply)}</td><td class="r">${pc(x.rates.opt_out)}</td></tr>`)
+          .join("")}</tbody></table>`
+      : `<div class="bd">${empty("No templates sent yet", "Template results show up here after the first sends.")}</div>`
+  }</div></div>`;
+}

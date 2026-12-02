@@ -32,6 +32,7 @@ export const EVENT_TYPES = {
   "broadcast.paused": "A broadcast paused, by request or automatically (data.by = system) because failures or opt-outs spiked or the number was flagged. data.reason says why.",
   "broadcast.completed": "A broadcast finished; data has the final counts.",
   "broadcast.cancelled": "A broadcast was cancelled; unsent recipients were skipped.",
+  "quality.warning": "An early sign that a number or template's quality is slipping (opt-outs, undeliverable numbers, Meta holding back marketing, medium/low rating). data has what to do. At most once per signal per day.",
   "onboarding.completed": "A number finished onboarding and is ready to use.",
   "onboarding.failed": "Onboarding failed (see data.error).",
   "coexistence.contacts_synced": "Coexistence: contacts from the WhatsApp Business app were synced.",
