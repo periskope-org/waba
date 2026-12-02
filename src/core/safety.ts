@@ -120,7 +120,7 @@ async function messagesLastMinute(ctx: Ctx, accountId: string) {
 }
 
 /** Unique people this account started a conversation with in the last 24h (accepted by Meta). */
-async function newConversations(ctx: Ctx, accountId: string) {
+export async function newConversations(ctx: Ctx, accountId: string) {
   const [r] = await ctx.db
     .select({ n: countDistinct(sql`${messages.phoneNumberId} || ':' || ${messages.waId}`) })
     .from(messages)

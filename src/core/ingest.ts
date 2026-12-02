@@ -5,6 +5,7 @@ import { schema } from "../db/client.js";
 import { hmacSha256Hex, safeEqual } from "../lib/crypto.js";
 import { newId, sha256 } from "../lib/ids.js";
 import { handleInboundKeyword, handleMarketingStopped } from "./compliance.js";
+import { recordRecipientStatus } from "./broadcasts.js";
 import { emitEvent, type EventType } from "./events.js";
 import { upsertContact } from "./messages.js";
 
@@ -110,6 +111,7 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
         if (s.pricing) update.pricing = s.pricing;
         if (s.errors) update.error = { errors: s.errors };
         await ctx.db.update(messages).set(update).where(eq(messages.wamid, s.id));
+        await recordRecipientStatus(ctx, s.id, status, s.errors);
         const type = (`message.${status}` as EventType) in EVENT_SET ? (`message.${status}` as EventType) : "meta.unhandled";
         await emit(
           type,

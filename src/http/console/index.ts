@@ -20,6 +20,7 @@ import { EVENT_TYPES } from "../../core/events.js";
 import { safetySummary } from "../../core/safety.js";
 import * as setup from "../../core/setup.js";
 import * as compliance from "../../core/compliance.js";
+import * as bc from "../../core/broadcasts.js";
 import { googleEnabled, googleFinish, googleStart } from "../../auth/google.js";
 import { buildMcpServer } from "../../mcp/server.js";
 import { LOGOS } from "../logos.js";
@@ -456,6 +457,100 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
   r.post("/logs/requests/:id/reveal", (req, res) => requestDetail(req, res, true));
 
   // ─────────────────────────── Webhooks ───────────────────────────
+
+  // ─────────────────────────── Broadcasts ───────────────────────────
+
+  r.get("/broadcasts", async (req, res) => {
+    const u = (req as AuthedReq).user;
+    const list = await bc.listBroadcasts(ctx, u.accountId, { limit: 50 });
+    const table = `<table class="tbl"><thead><tr><th>Broadcast</th><th>Status</th><th>Progress</th><th class="opt">Template</th><th class="r">Created</th></tr></thead><tbody>${list
+      .map((b) => {
+        const done = b.sent + b.failed + b.skipped;
+        const pct = b.recipients ? Math.round((done / b.recipients) * 100) : 0;
+        return `<tr class="link" data-href="/app/broadcasts/${esc(b.id)}"><td><b>${esc(b.name)}</b></td><td>${bcBadge(b.status, b.paused_by)}</td><td style="min-width:140px"><div class="small">${done.toLocaleString("en")} / ${b.recipients.toLocaleString("en")}</div><div class="meter"><i style="width:${pct}%"></i></div></td><td class="opt mono small">${esc(b.template.name)}</td><td class="r muted">${when(b.created_at, ctx.now())}</td></tr>`;
+      })
+      .join("")}</tbody></table>`;
+    const body = `${pageHead("Broadcasts", "One template to many people. Your agent sets them up; waba.cloud sends a test batch first, paces the rest and pauses if failures or opt-outs spike.")}
+<div class="card">${list.length ? table : empty("No broadcasts yet", "Ask your agent to send a template to a list. It drafts the broadcast, shows you who gets it, and starts it when you say so.", `<button class="btn solid" type="button" onclick="location.href='/app'">${icon("spark")}Ask your agent</button>`)}</div>`;
+    await page(req, res, { title: "Broadcasts", active: "broadcast", body });
+  });
+
+  const broadcastPage = async (req: Request, res: Response, flash?: Flash, status = 200) => {
+    const u = (req as AuthedReq).user;
+    const csrf = (req as AuthedReq).csrf;
+    const admin = canManage(u.role);
+    let b: Awaited<ReturnType<typeof bc.getBroadcast>>;
+    try {
+      b = await bc.getBroadcast(ctx, u.accountId, String(req.params.id));
+    } catch {
+      return page(req, res, { title: "Not found", active: "broadcast", status: 404, body: pageHead("Broadcast not found") });
+    }
+    const s = b.stats;
+    const done = s.sent + s.failed + s.skipped;
+    const pct = s.recipients ? Math.round((done / s.recipients) * 100) : 0;
+    const pc = (x: number) => `${Math.round(x * 1000) / 10}%`;
+    const acts = admin
+      ? [
+          ["testing", "running", "scheduled", "awaiting_approval"].includes(b.status) ? actionForm(`/app/broadcasts/${b.id}/pause`, "Pause", csrf) : "",
+          b.status === "paused" || b.status === "awaiting_approval" ? actionForm(`/app/broadcasts/${b.id}/resume`, b.status === "awaiting_approval" ? "Continue to everyone" : "Resume", csrf, { cls: "solid", confirm: "Click again to send" }) : "",
+          !["completed", "cancelled"].includes(b.status) ? actionForm(`/app/broadcasts/${b.id}/cancel`, "Cancel", csrf, { cls: "danger", confirm: "Click again to cancel" }) : "",
+        ].join(" ")
+      : "";
+    const [failed, skipped] = await Promise.all([
+      bc.listRecipients(ctx, u.accountId, b.id, { status: "failed", limit: 10 }),
+      bc.listRecipients(ctx, u.accountId, b.id, { status: "skipped", limit: 10 }),
+    ]);
+    const problems = [...failed.recipients, ...skipped.recipients];
+    const notice =
+      b.status === "paused"
+        ? `<div class="alert ${b.paused_by === "system" ? "bad" : "warn"}" style="margin:0 0 16px">${icon("alert")}<div><b>${b.paused_by === "system" ? "Paused automatically." : "Paused."}</b> ${esc(b.pause_reason ?? "")}</div></div>`
+        : b.status === "awaiting_approval"
+          ? `<div class="alert warn" style="margin:0 0 16px">${icon("alert")}<div><b>Test batch done. Waiting for a go-ahead.</b> Check the test results below, then continue or cancel.</div></div>`
+          : b.waiting
+            ? `<div class="alert warn" style="margin:0 0 16px">${icon("clock")}<div>${esc(b.waiting)}</div></div>`
+            : "";
+    const tb = b.test_batch;
+    const body = `${pageHead(b.name, `${bcBadge(b.status, b.paused_by)} · <span class="mono">${esc(b.template.name)}</span> (${esc(b.template.category.toLowerCase())}) · ${esc(b.template.language)}`, acts, `<a href="/app/broadcasts">Broadcasts</a> / Broadcast`)}
+${notice}
+<div class="card" style="margin-bottom:20px"><div class="bd"><div class="row" style="justify-content:space-between"><span class="small ink2">${done.toLocaleString("en")} of ${s.recipients.toLocaleString("en")} handled${s.pending ? ` · ${s.pending.toLocaleString("en")} to go` : ""}</span><span class="small muted">${b.status === "running" ? `${b.rate_per_minute}/min` : ""}</span></div><div class="meter"><i style="width:${pct}%"></i></div></div></div>
+<div class="grid g4" style="margin-bottom:20px">
+${stat("Sent", s.sent.toLocaleString("en"), `${pc(s.rates.delivery)} delivered`)}
+${stat("Read", s.read.toLocaleString("en"), `${pc(s.rates.read)} of delivered`)}
+${stat("Replied", s.replied.toLocaleString("en"), `${pc(s.rates.reply)} of sent`)}
+${stat("Opted out", s.opted_out.toLocaleString("en"), `${pc(s.rates.opt_out)} · pauses at ${pc(b.rules.max_opt_out_rate)}`)}
+</div>
+<div class="grid g2">
+<div class="card"><div class="hd"><div><h2>How it's running</h2></div></div><div class="bd"><dl class="kv">
+<dt>Failed</dt><dd>${s.failed.toLocaleString("en")} <span class="muted small">(${pc(s.rates.failure)} · pauses at ${pc(b.rules.max_failure_rate)})</span></dd>
+<dt>Skipped</dt><dd>${s.skipped.toLocaleString("en")} <span class="muted small">do-not-contact, no opt-in or invalid</span></dd>
+<dt>Test batch</dt><dd>${b.test.size ? `${b.test.size} people, watched ${b.test.wait_minutes} min${tb ? ` · ${tb.delivered} delivered, ${tb.failed} failed, ${tb.opted_out} opted out` : ""}` : "None"}</dd>
+<dt>Started</dt><dd>${b.started_at ? when(b.started_at, ctx.now()) : b.scheduled_at ? `Scheduled ${esc(new Date(b.scheduled_at).toISOString().replace("T", " ").slice(0, 16))} UTC` : "Not yet"}</dd>
+<dt>Created by</dt><dd class="small">${esc(b.created_by)}</dd>
+</dl>${b.preflight ? `<div style="margin-top:14px">${b.preflight.warnings.map((w) => `<div class="alert warn">${icon("alert")}<div>${esc(w)}</div></div>`).join("")}</div>` : ""}</div></div>
+<div class="card"><div class="hd"><div><h2>Not sent</h2><p>Failures and skips, with the reason.</p></div></div>${
+      problems.length
+        ? `<table class="tbl"><tbody>${problems.map((p) => `<tr><td class="mono small">+${esc(p.wa_id)}</td><td>${badge(p.status === "failed" ? "Failed" : "Skipped", p.status === "failed" ? "bad" : "muted")}</td><td class="small muted clip">${esc(p.reason ?? "")}${p.detail ? ` · ${esc(p.detail.slice(0, 80))}` : ""}</td></tr>`).join("")}</tbody></table>`
+        : `<div class="bd">${empty("Nothing so far", "Every person handled so far was sent the message.")}</div>`
+    }</div>
+</div>`;
+    await page(req, res, { title: b.name, active: "broadcast", body, flash, status });
+  };
+  r.get("/broadcasts/:id", (req, res) => broadcastPage(req, res));
+  for (const [act, fn] of [
+    ["pause", (a: string, by: string, id: string) => bc.pauseBroadcast(ctx, a, by, id)],
+    ["resume", (a: string, by: string, id: string) => bc.resumeBroadcast(ctx, a, by, id)],
+    ["cancel", (a: string, by: string, id: string) => bc.cancelBroadcast(ctx, a, by, id)],
+  ] as const) {
+    r.post(`/broadcasts/:id/${act}`, async (req, res) => {
+      try {
+        adminOnly(req);
+        await fn((req as AuthedReq).user.accountId, actorOf(req), String(req.params.id));
+        await broadcastPage(req, res, { tone: "ok", text: act === "pause" ? "Paused." : act === "resume" ? "Resumed." : "Cancelled." });
+      } catch (e) {
+        await broadcastPage(req, res, { tone: "bad", text: e instanceof AppError ? e.message : "Something went wrong." }, 400);
+      }
+    });
+  }
 
   // ─────────────────────────── Do not contact ───────────────────────────
 
@@ -1026,3 +1121,18 @@ const REASON_LABEL: Record<compliance.SuppressionReason, string> = {
   manual: "Added by hand",
 };
 const reasonTone = (r: compliance.SuppressionReason) => (r === "opted_out" || r === "blocked" || r === "complaint" ? "warn" : r === "erased" ? "bad" : "muted");
+
+const BC_LABEL: Record<string, [string, "ok" | "warn" | "bad" | "info" | "muted"]> = {
+  draft: ["Draft", "muted"],
+  scheduled: ["Scheduled", "info"],
+  testing: ["Testing", "info"],
+  awaiting_approval: ["Waiting for go-ahead", "warn"],
+  running: ["Sending", "ok"],
+  paused: ["Paused", "warn"],
+  completed: ["Completed", "muted"],
+  cancelled: ["Cancelled", "muted"],
+};
+const bcBadge = (s: string, by?: string | null) => {
+  const [l, tone] = BC_LABEL[s] ?? [s, "muted"];
+  return badge(s === "paused" && by === "system" ? "Paused automatically" : l, s === "paused" && by === "system" ? "bad" : tone);
+};

@@ -1,6 +1,7 @@
 import { bootstrap } from "./bootstrap.js";
 import { buildApp, buildEventsApp } from "./http/app.js";
 import { startDispatcher } from "./core/webhooks.js";
+import { startBroadcaster } from "./core/broadcasts.js";
 import { reprocessStale } from "./core/ingest.js";
 import { purgeRequestLog } from "./core/requestlog.js";
 
@@ -14,6 +15,7 @@ const server = app.listen(ctx.cfg.PORT, () => ctx.log.info({ role }, `listening 
 const stops: Array<() => Promise<void>> = [];
 if (role === "events" || (role === "all" && ctx.cfg.RUN_WORKER_IN_PROCESS)) {
   stops.push(startDispatcher(ctx));
+  stops.push(startBroadcaster(ctx));
   const t = setInterval(() => void reprocessStale(ctx).catch((e) => ctx.log.error({ err: e }, "reprocess failed")), 60_000);
   // API request log retention: bodies 7 days, rows 30 days.
   const p = setInterval(() => void purgeRequestLog(ctx).catch((e) => ctx.log.error({ err: e }, "request log purge failed")), 3600_000);

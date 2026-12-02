@@ -44,6 +44,17 @@ Production: Postgres (`DATABASE_URL`), `EMAIL_PROVIDER=resend`, HTTPS `PUBLIC_UR
 - Each workspace has one do-not-contact list, shared by all its numbers (`suppressions` table). STOP-style replies and Meta error 131050 add people automatically; START lifts a STOP the person sent. `suppression_add` / `suppression_remove` / `suppression_list` manage it, `contact_import_opt_ins` imports consent (skipping listed people), and `contact_erase` handles deletion requests.
 - Sends to listed people fail with `do_not_contact`. `override_suppression_reason` lets a send through; every override is in the activity log and the console flags it.
 
+## Broadcasts
+
+`broadcast_create` drafts one approved template for many people and returns a preflight: who will be skipped, how long it takes at the daily limit, and what Meta bills. `broadcast_add_recipients` takes up to 5,000 per call (100,000 max), and `broadcast_start` starts it now or at a scheduled time. The server then:
+
+- sends a test batch (by default 5% of the list, 20 to 100 people), waits (15 minutes by default), and continues, or pauses for approval with `approve_after_test`;
+- ramps from 10 a minute, doubling every 10 minutes, up to the account's per-minute limit, and carries on the next day when it hits the daily limit;
+- sends each person's message through the normal send path, so the do-not-contact list, opt-in rule and restrictions apply;
+- pauses itself when failures or opt-outs pass the broadcast's rules, or the number is flagged, and emits `broadcast.*` events.
+
+The engine runs on the events role (or in-process in dev) next to the webhook dispatcher. It is safe on several nodes: recipients are claimed with `FOR UPDATE SKIP LOCKED` and every send has an idempotency key.
+
 ## Console
 Sign in at `/login` (on the site host, e.g. waba.cloud) with an email code, or with Google when `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are set (authorized redirect URI: `https://<site>/login/google/callback`). The console at `/app` shows each number's status and guardrails, logs (messages, webhook deliveries, activity, API requests), webhooks, API keys and connected AI apps, team and account. Roles: owner, admin (manages keys, webhooks, team), member (read-only, sees message content). API request bodies are kept 7 days with message text masked unless revealed (audit-logged); rows 30 days.
 

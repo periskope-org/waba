@@ -12,6 +12,7 @@ import * as events from "../core/events.js";
 import * as hooks from "../core/webhooks.js";
 import * as setup from "../core/setup.js";
 import * as compliance from "../core/compliance.js";
+import * as bc from "../core/broadcasts.js";
 import { GUIDE } from "./guide.js";
 
 export const SERVER_INSTRUCTIONS = `
@@ -23,7 +24,7 @@ Typical flow:
 4. message_send. Outside the 24h service window only APPROVED templates can be sent; marketing templates need a recorded opt-in (contact_record_opt_in / contact_import_opt_ins).
 Do-not-contact list: people who replied STOP, turned off marketing in WhatsApp, or were added with suppression_add are refused (error do_not_contact). Don't work around it; only pass override_suppression_reason when the human insists after you've warned them.
 5. Receive inbound messages and status updates with events_poll (cursor-based), or register a webhook with webhook_create.
-Limits: the account has a per-minute rate, a daily cap on new conversations (templates to people who haven't written in 24h) and a daily template cap; account_get shows them with today's usage. Pace bulk sends and stop when you get daily_limit_reached. High failure or opt-out rates restrict marketing automatically for 24h.
+Limits: the account has a per-minute rate, a daily cap on new conversations (templates to people who haven't written in 24h) and a daily template cap; account_get shows them with today's usage. For more than a handful of template sends, use broadcast_create/broadcast_start: the server paces them, tests first and pauses on trouble. Don't loop message_send. High failure or opt-out rates restrict marketing automatically for 24h.
 Errors include a "hint" field: follow it. Always pass idempotency_key to message_send when you might retry.
 `.trim();
 
@@ -507,6 +508,105 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     scope: "messages.send",
     hints: DESTRUCTIVE,
     run: (a, actor) => compliance.eraseContact(ctx, actor, a.wa_id),
+  });
+  // ───────────── Broadcasts ─────────────
+  const recipient = z.object({
+    wa_id: z.string().describe("International number, e.g. +919876543210"),
+    body_params: z.union([z.array(z.string()), z.record(z.string(), z.string())]).optional().describe("This person's template variables"),
+    header_param: z.any().optional(),
+    button_url_params: z.record(z.string(), z.string()).optional().describe("URL button suffixes by button index, e.g. {\"0\": \"order/123\"}"),
+  });
+  t("broadcast_create", {
+    title: "Create broadcast (draft)",
+    description:
+      "Draft a broadcast: one APPROVED template to many people, sent by the server. It sends a test batch first (default 5% of the list, 20-100 people, for lists of 100 or more), waits to see how it lands, then ramps up within the account's limits. It pauses itself if failures or opt-outs spike. " +
+      "The do-not-contact list, opt-in rule and daily limits apply to each person. Returns a preflight (who will be skipped, how many days it takes). Nothing is sent until broadcast_start. You decide who gets it; only include people who expect to hear from this business.",
+    input: {
+      name: z.string().min(1).max(120).describe("Label for the human, e.g. 'Diwali offer – repeat buyers'"),
+      template_name: z.string(),
+      language: z.string().describe("Template language code, e.g. en_US"),
+      phone_number_id: phoneId,
+      recipients: z.array(recipient).max(bc.MAX_RECIPIENTS_PER_CALL).optional().describe("Up to 5000 here; add more with broadcast_add_recipients"),
+      test_size: z.number().int().min(0).max(1000).optional().describe("People in the test batch; 0 = no test. Default: 5% (20-100) for lists of 100+."),
+      test_wait_minutes: z.number().int().min(1).max(1440).optional().describe("How long to watch the test batch before continuing. Default 15."),
+      approve_after_test: z.boolean().optional().describe("Stop after the test until broadcast_resume (show the human the test results first)."),
+      rules: z
+        .object({ max_failure_rate: z.number().min(0.01).max(0.5).optional(), max_opt_out_rate: z.number().min(0.005).max(0.2).optional(), min_sample: z.number().int().min(10).max(1000).optional() })
+        .optional()
+        .describe("When to pause automatically. Defaults: 15% failures, 3% opt-outs, judged after 30 sends."),
+    },
+    scope: "messages.send",
+    hints: WRITE,
+    run: (a, actor) => bc.createBroadcast(ctx, actor, a),
+  });
+  t("broadcast_add_recipients", {
+    title: "Add broadcast recipients",
+    description: "Add up to 5000 people per call to a draft or scheduled broadcast (100,000 max). Duplicates are ignored. Returns counts of added, duplicate and invalid numbers.",
+    input: { broadcast_id: z.string(), recipients: z.array(recipient).min(1).max(bc.MAX_RECIPIENTS_PER_CALL) },
+    scope: "messages.send",
+    hints: WRITE_IDEMPOTENT,
+    run: (a, actor) => bc.addRecipients(ctx, actor, a.broadcast_id, a.recipients),
+  });
+  t("broadcast_start", {
+    title: "Start broadcast",
+    description: "Start a draft broadcast now, or at scheduled_at. Show the human the preflight (who gets it, who's skipped, how long it takes, and that Meta bills them) and get a yes first.",
+    input: { broadcast_id: z.string(), scheduled_at: z.string().optional().describe("ISO date-time to start later") },
+    scope: "messages.send",
+    hints: { readOnly: false, destructive: true, idempotent: false, openWorld: true },
+    run: (a, actor) => bc.startBroadcast(ctx, actor, a.broadcast_id, a),
+  });
+  t("broadcast_get", {
+    title: "Get broadcast",
+    description: "Status, progress and results of a broadcast: sent, delivered, read, failed, skipped, replied, opted out, the rates, and the test batch results. If it's paused, pause_reason says why.",
+    input: { broadcast_id: z.string() },
+    scope: "waba.read",
+    hints: READ,
+    run: (a, actor) => bc.getBroadcast(ctx, actor.accountId, a.broadcast_id),
+  });
+  t("broadcast_list", {
+    title: "List broadcasts",
+    description: "This workspace's broadcasts, newest first, with progress.",
+    input: { status: z.enum(["draft", "scheduled", "testing", "awaiting_approval", "running", "paused", "completed", "cancelled"]).optional(), limit: z.number().int().min(1).max(100).optional() },
+    scope: "waba.read",
+    hints: READ,
+    run: async (a, actor) => ({ broadcasts: await bc.listBroadcasts(ctx, actor.accountId, a) }),
+  });
+  t("broadcast_recipients", {
+    title: "List broadcast recipients",
+    description: "Per-person results of a broadcast. Filter status=failed or skipped to see why (reason/detail). Page with after=next_after.",
+    input: {
+      broadcast_id: z.string(),
+      status: z.enum(["pending", "sending", "sent", "delivered", "read", "failed", "skipped"]).optional(),
+      after: z.number().int().optional(),
+      limit: z.number().int().min(1).max(1000).optional(),
+    },
+    scope: "waba.read",
+    hints: READ,
+    run: (a, actor) => bc.listRecipients(ctx, actor.accountId, a.broadcast_id, a),
+  });
+  t("broadcast_pause", {
+    title: "Pause broadcast",
+    description: "Pause a running, testing or scheduled broadcast. Nothing more is sent until broadcast_resume.",
+    input: { broadcast_id: z.string(), reason: z.string().max(300).optional() },
+    scope: "messages.send",
+    hints: WRITE_IDEMPOTENT,
+    run: (a, actor) => bc.pauseBroadcast(ctx, actor.accountId, accounts.actorLabel(actor), a.broadcast_id, a.reason),
+  });
+  t("broadcast_resume", {
+    title: "Resume broadcast",
+    description: "Resume a paused broadcast, or continue one awaiting approval after its test batch. If it paused itself, tell the human the reason and get a yes first. Resumes at half the previous rate.",
+    input: { broadcast_id: z.string() },
+    scope: "messages.send",
+    hints: { readOnly: false, destructive: true, idempotent: false, openWorld: true },
+    run: (a, actor) => bc.resumeBroadcast(ctx, actor.accountId, accounts.actorLabel(actor), a.broadcast_id),
+  });
+  t("broadcast_cancel", {
+    title: "Cancel broadcast",
+    description: "Stop a broadcast for good. People not yet messaged are skipped. Cannot be undone.",
+    input: { broadcast_id: z.string(), confirm },
+    scope: "messages.send",
+    hints: DESTRUCTIVE,
+    run: (a, actor) => bc.cancelBroadcast(ctx, actor.accountId, accounts.actorLabel(actor), a.broadcast_id),
   });
   t("media_upload", {
     title: "Upload media",

@@ -24,6 +24,7 @@ const ICON_PATHS: Record<string, string> = {
   shield: `<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/>`,
   spark: `<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>`,
   menu: `<path d="M4 7h16M4 12h16M4 17h16"/>`,
+  broadcast: `<path d="M4 10v4a1 1 0 0 0 1 1h2l5 4V5L7 9H5a1 1 0 0 0-1 1z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.8 6a8.5 8.5 0 0 1 0 12"/>`,
   ban: `<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>`,
   circle: `<circle cx="12" cy="12" r="8"/>`,
   clock: `<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>`,
@@ -218,6 +219,7 @@ pre.json{margin:0;padding:14px;background:var(--bg1);border:1px solid var(--line
 const NAV = [
   ["home", "/app", "Home"],
   ["logs", "/app/logs", "Logs"],
+  ["broadcast", "/app/broadcasts", "Broadcasts"],
   ["ban", "/app/do-not-contact", "Do not contact"],
   ["webhooks", "/app/webhooks", "Webhooks"],
   ["api", "/app/api", "API"],

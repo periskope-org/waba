@@ -21,7 +21,7 @@ export interface Ctx {
 /** Who is calling: resolved from an OAuth access token or an API key. */
 export interface Actor {
   accountId: string;
-  via: "oauth" | "api_key";
+  via: "oauth" | "api_key" | "broadcast";
   /** OAuth client id or API key id. */
   credentialId: string;
   scopes: string[];

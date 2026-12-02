@@ -496,3 +496,81 @@ export const suppressions = pgTable(
   },
   (t) => [uniqueIndex("suppressions_unique").on(t.accountId, t.waId), index("suppressions_account_time_idx").on(t.accountId, t.createdAt)],
 );
+
+// ───────────────────────────── Broadcasts ─────────────────────────────
+
+export interface BroadcastRules {
+  /** Pause when more than this share of sends fail (after min_sample). */
+  max_failure_rate: number;
+  /** Pause when more than this share of recipients opt out or turn off marketing. */
+  max_opt_out_rate: number;
+  min_sample: number;
+}
+
+/**
+ * One template sent to many people, run by the server: test batch first, then a ramp within the
+ * account's limits, pausing itself when failures or opt-outs spike. The agent picks who and what.
+ */
+export const broadcasts = pgTable(
+  "broadcasts",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull().references(() => accounts.id),
+    phoneNumberId: text("phone_number_id").notNull(),
+    name: text("name").notNull(),
+    templateName: text("template_name").notNull(),
+    language: text("language").notNull(),
+    category: text("category").notNull(),
+    status: text("status", { enum: ["draft", "scheduled", "testing", "awaiting_approval", "running", "paused", "completed", "cancelled"] })
+      .notNull()
+      .default("draft"),
+    /** Why it's paused, and who paused it ("system" for automatic pauses). */
+    pauseReason: text("pause_reason"),
+    pausedBy: text("paused_by"),
+    /** Running but holding back for a while (daily limit reached, waiting after the test batch). */
+    waitReason: text("wait_reason"),
+    testSize: integer("test_size").notNull().default(0),
+    testWaitMinutes: integer("test_wait_minutes").notNull().default(15),
+    /** Stop after the test batch until someone calls broadcast_resume. */
+    approveAfterTest: boolean("approve_after_test").notNull().default(false),
+    rules: jsonb("rules").$type<BroadcastRules>().notNull(),
+    /** Current send rate (messages/minute) in the ramp. */
+    rate: integer("rate").notNull().default(10),
+    scheduledAt: ts("scheduled_at"),
+    /** Don't send before this (test wait, daily limit back-off). */
+    nextRunAt: ts("next_run_at"),
+    rampedAt: ts("ramped_at"),
+    startedAt: ts("started_at"),
+    finishedAt: ts("finished_at"),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("broadcasts_account_idx").on(t.accountId, t.createdAt), index("broadcasts_status_idx").on(t.status)],
+);
+
+export const broadcastRecipients = pgTable(
+  "broadcast_recipients",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    broadcastId: text("broadcast_id").notNull().references(() => broadcasts.id),
+    accountId: text("account_id").notNull(),
+    waId: text("wa_id").notNull(),
+    /** body_params / header_param / button_url_params for this person. */
+    params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
+    batch: text("batch", { enum: ["test", "main"] }).notNull().default("main"),
+    status: text("status", { enum: ["pending", "sending", "sent", "delivered", "read", "failed", "skipped"] }).notNull().default("pending"),
+    /** Why it was skipped or failed (our error code or Meta's). */
+    reason: text("reason"),
+    detail: text("detail"),
+    messageId: text("message_id"),
+    wamid: text("wamid"),
+    sentAt: ts("sent_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("broadcast_recipients_unique").on(t.broadcastId, t.waId),
+    index("broadcast_recipients_status_idx").on(t.broadcastId, t.status),
+    index("broadcast_recipients_wamid_idx").on(t.wamid),
+  ],
+);

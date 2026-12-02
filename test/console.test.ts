@@ -5,6 +5,7 @@ import { buildApp } from "../src/http/app.js";
 import { schema } from "../src/db/client.js";
 import { logRequest, maskBody, purgeRequestLog } from "../src/core/requestlog.js";
 import { membershipsFor } from "../src/core/team.js";
+import * as bc from "../src/core/broadcasts.js";
 import { eq } from "drizzle-orm";
 
 let t: Awaited<ReturnType<typeof makeCtx>>;
@@ -65,7 +66,7 @@ describe("console", () => {
     const [m] = await membershipsFor(t.ctx, "founder@shop.test");
     expect(m!.m.role).toBe("owner");
     await seedNumber(t.ctx, m!.a.id, { pnId: "900", wabaId: "901" });
-    for (const path of ["/app", "/app/numbers/900", "/app/logs", "/app/logs/webhooks", "/app/logs/activity", "/app/logs/requests", "/app/do-not-contact", "/app/webhooks", "/app/api", "/app/team", "/app/account"]) {
+    for (const path of ["/app", "/app/numbers/900", "/app/logs", "/app/logs/webhooks", "/app/logs/activity", "/app/logs/requests", "/app/broadcasts", "/app/do-not-contact", "/app/webhooks", "/app/api", "/app/team", "/app/account"]) {
       const r = await owner.get(path);
       expect(r.status, path).toBe(200);
       const body = await r.text();
@@ -150,6 +151,22 @@ describe("console", () => {
     const after = (await t.ctx.db.select().from(schema.apiRequests).where(eq(schema.apiRequests.id, row.id)))[0]!;
     expect(after.request).toBeNull();
     t.advance(-8 * 86400_000);
+  });
+
+  it("shows broadcasts and lets admins pause them", async () => {
+    const owner = await signIn("bcast@shop.test");
+    const [m] = await membershipsFor(t.ctx, "bcast@shop.test");
+    await seedNumber(t.ctx, m!.a.id, { pnId: "950", wabaId: "951" });
+    t.meta.on("GET", /^\/951\/message_templates$/, () => ({ data: [{ id: "tpl1", name: "order_update", language: "en_US", category: "UTILITY", status: "APPROVED", components: [] }] }));
+    const actor = { accountId: m!.a.id, via: "api_key" as const, credentialId: "k", scopes: ["messages.send", "waba.read"] };
+    const b = await bc.createBroadcast(t.ctx, actor, { name: "Restock alert", template_name: "order_update", language: "en_US", recipients: [{ wa_id: "+14155550123" }, { wa_id: "+14155550124" }] });
+    await bc.startBroadcast(t.ctx, actor, b.id, { scheduled_at: new Date(t.ctx.now().getTime() + 3600_000).toISOString() });
+    expect(await (await owner.get("/app/broadcasts")).text()).toContain("Restock alert");
+    const detail = await (await owner.get(`/app/broadcasts/${b.id}`)).text();
+    expect(detail).toContain("Scheduled");
+    const paused = await (await owner.post(`/app/broadcasts/${b.id}/pause`)).text();
+    expect(paused).toContain("Paused.");
+    expect(paused).toContain("Resume");
   });
 
   it("signs out", async () => {
