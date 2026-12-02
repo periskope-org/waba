@@ -17,6 +17,7 @@ import { buildMcpServer } from "../mcp/server.js";
 import { addTool, WRITE } from "../mcp/kit.js";
 import { adminRouter } from "./admin.js";
 import { mountSite } from "./site.js";
+import { mountConsole } from "./console/index.js";
 import { loginPage, codePage, consentPage, errorPage, onboardPage } from "./pages.js";
 
 export function buildApp(ctx: Ctx) {
@@ -32,6 +33,7 @@ export function buildApp(ctx: Ctx) {
     res.json({ ok: true });
   });
   mountSite(app, ctx.cfg);
+  mountConsole(app, ctx);
 
   // ───────────── Operator API (kill switches, limits, invites) ─────────────
   if (ctx.cfg.ADMIN_TOKEN) app.use("/admin", adminRouter(ctx));

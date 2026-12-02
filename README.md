@@ -34,9 +34,12 @@ Meta ──webhooks──► /webhooks/meta ─► meta_webhook_log ─► event
 cp .env.example .env            # set ENCRYPTION_KEY=$(openssl rand -base64 32)
 npm install
 npm run dev                     # embedded PGlite, codes printed to the log
-npm test                        # 56 tests; set TEST_DATABASE_URL to also run against real Postgres
+npm test                        # set TEST_DATABASE_URL to also run against real Postgres
 ```
 Production: Postgres (`DATABASE_URL`), `EMAIL_PROVIDER=resend`, HTTPS `PUBLIC_URL`. `docker compose up` runs Postgres, the web node and a separate webhook worker (`RUN_WORKER_IN_PROCESS=false` on web nodes; workers scale horizontally with `SKIP LOCKED`).
+
+## Console
+Sign in at `/login` (on the site host, e.g. waba.cloud) with an email code, or with Google when `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are set (authorized redirect URI: `https://<site>/login/google/callback`). The console at `/app` shows each number's status and guardrails, logs (messages, webhook deliveries, activity, API requests), webhooks, API keys and connected AI apps, team and account. Roles: owner, admin (manages keys, webhooks, team), member (read-only, sees message content). API request bodies are kept 7 days with message text masked unless revealed (audit-logged); rows 30 days.
 
 ## Hosted deployment
 waba.cloud runs on Google Cloud: Cloud Run (`waba-api` and `waba-events`, one image with `ROLE=api|events`), Cloud SQL Postgres and a global HTTPS load balancer with Cloud Armor. Terraform and the runbook are in [infra/](infra/README.md). The website at `/` is served as markdown to agents (`Accept: text/markdown`, `/index.md`, `/llms.txt`).

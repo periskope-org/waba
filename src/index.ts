@@ -2,6 +2,7 @@ import { bootstrap } from "./bootstrap.js";
 import { buildApp, buildEventsApp } from "./http/app.js";
 import { startDispatcher } from "./core/webhooks.js";
 import { reprocessStale } from "./core/ingest.js";
+import { purgeRequestLog } from "./core/requestlog.js";
 
 const { ctx, close } = await bootstrap();
 const role = ctx.cfg.ROLE;
@@ -14,7 +15,12 @@ const stops: Array<() => Promise<void>> = [];
 if (role === "events" || (role === "all" && ctx.cfg.RUN_WORKER_IN_PROCESS)) {
   stops.push(startDispatcher(ctx));
   const t = setInterval(() => void reprocessStale(ctx).catch((e) => ctx.log.error({ err: e }, "reprocess failed")), 60_000);
-  stops.push(async () => clearInterval(t));
+  // API request log retention: bodies 7 days, rows 30 days.
+  const p = setInterval(() => void purgeRequestLog(ctx).catch((e) => ctx.log.error({ err: e }, "request log purge failed")), 3600_000);
+  stops.push(async () => {
+    clearInterval(t);
+    clearInterval(p);
+  });
 }
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {

@@ -9,8 +9,7 @@ import { mcpUrl } from "../config.js";
 import { LOGOS } from "./logos.js";
 import { GLOBE_DATA } from "./globe-data.js";
 import { gzipSync } from "node:zlib";
-
-const REPO = "https://github.com/periskope-org/waba";
+import { esc, REPO, MARK, headCommon, THEME_CSS, THEME_TOGGLE, THEME_JS, THEME_IS_LIGHT_JS } from "./theme.js";
 
 type Client = {
   id: string;
@@ -78,31 +77,6 @@ const CLIENTS: Client[] = [
 const siteUrl = (cfg: Config, path: string) => { const u = new URL(path, cfg.PUBLIC_URL); u.hostname = u.hostname.replace(/^mcp\./, ""); return u.href; };
 export const setupPrompt = (cfg: Config) => `Read ${siteUrl(cfg, "/setup.md")} and help me set up WhatsApp with waba.cloud.`;
 
-export function loginMarkdown(cfg: Config) {
-  return `# Log in
-
-waba.cloud has no dashboard. You log in from your AI app with a code sent to your email.
-
-## Already set up
-
-1. Open the AI app where you added waba.cloud (Claude, ChatGPT, Grok, Claude Code, Codex or Cursor).
-2. Ask: **"Show my waba.cloud account."**
-3. If it asks you to sign in, enter your email, then the 6-digit code we send you.
-
-That's it. From there, ask for anything: send a message, create a template, check what was delivered.
-
-## New to waba.cloud
-
-Follow the [setup guide](${siteUrl(cfg, "/setup")}), or paste this into ChatGPT, Claude or Grok:
-
-> ${setupPrompt(cfg)}
-
-## Trouble logging in
-
-Email support@waba.cloud from the address on your account.
-`;
-}
-
 export function setupMarkdown(cfg: Config) {
   const mcp = mcpUrl(cfg);
   const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
@@ -122,7 +96,7 @@ ${CLIENTS.map((c) => `- **${c.name}:** ${c.steps.map((s) => s.replace(/<[^>]+>/g
 
 In a chat app (Claude, ChatGPT, Grok) you cannot add the connector yourself: give the person the exact clicks above and the URL, and wait until they say it's connected. A terminal agent can run the command, then the person may need to restart or reload it.
 
-Sign-in is by email code. There is no password and no dashboard.
+Sign-in is by email code. There is no password. Your agent does the work; the person can see everything (numbers, logs, webhooks, API keys, team) in the console at ${siteUrl(cfg, "/login")}.
 
 ## 2. Check the account
 
@@ -167,7 +141,7 @@ export function homeMarkdown(cfg: Config) {
   const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
   return `# waba.cloud
 
-WhatsApp Cloud API for developers and their AI agents. Free to use, open source, no dashboard. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
+WhatsApp Cloud API for developers and their AI agents. Free to use, open source. Your agent does the work; you see everything in the console at ${siteUrl(cfg, "/login")}. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
 
 MCP server: \`${mcp}\`
 
@@ -264,8 +238,6 @@ We may change these terms or the service. We'll update the date above, and email
 
 // ───────────────────────────── Rendering ─────────────────────────────
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
 function inline(s: string) {
   return esc(s)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -334,9 +306,6 @@ export function renderMarkdown(md: string) {
 
 // ───────────────────────────── Pages ─────────────────────────────
 
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">`;
-
 const SALES = "mailto:support@waba.cloud?subject=waba.cloud%20Enterprise";
 
 const FAQ: [string, string][] = [
@@ -344,51 +313,75 @@ const FAQ: [string, string][] = [
   ["Do I need a Meta developer account?", "No. Your AI opens a Meta sign-up link for you. You log in with Facebook, pick or create a business and verify your number. waba.cloud handles the app, tokens and webhooks."],
   ["Can I keep using the WhatsApp Business app on my number?", "Yes. With Coexistence, your existing WhatsApp Business app number also works through the API. Chats stay on your phone and the API sees new messages too. Or use a fresh number on the Cloud API alone."],
   ["Which AI apps work with it?", "Any app that supports MCP connectors: Claude, ChatGPT, Grok, Claude Code, Codex, Cursor and VS Code. Without MCP, your code can call the same API over HTTP and receive signed webhooks."],
-  ["How do I log in? Where is the dashboard?", "There isn't one. You log in from your AI app with a code sent to your email, then ask it what you need: send a message, create a template, check delivery. <a href=\"/login\">How to log in</a>."],
+  ["How do I log in? Where is the dashboard?", "Log in at <a href=\"/login\">waba.cloud/login</a> with Google or a code sent to your email. The console shows each number's status, your logs, webhooks, API keys and team. Your AI agent does the work: sending messages, managing templates and connecting numbers."],
   ["Will my number get banned?", "Built-in guardrails help prevent it: opt-in records, template checks before you submit, rate limits and quality monitoring that slows sending when your number's quality drops. You still need to follow WhatsApp's Business Messaging Policy."],
   ["Can I host it myself?", `Yes. waba.cloud is open source under Apache-2.0. The <a href="${REPO}">GitHub repo</a> has everything you need to run it on your own infrastructure.`],
   ["What does Enterprise include?", `Uptime and support SLAs, our SOC 2 and ISO 27001 reports, help with your security questionnaires and a dedicated WhatsApp group with our team. <a href="${SALES}">Contact sales</a>.`],
 ];
 
-/** The mark: WhatsApp's speech-bubble ring with the handset swapped for a cloud, the way WhatsApp Business swaps it for a "B". */
-const MARK = `<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5BF08F"/><stop offset="1" stop-color="#14A048"/></linearGradient></defs>
-<rect width="32" height="32" rx="9" fill="url(#wg)"/>
-<path d="M9.9 22.78A9.5 9.5 0 1 1 13.54 24.68L7.3 26.5Z" fill="none" stroke="#fff" stroke-width="2.3" stroke-linejoin="round"/>
-<path d="M12.1 19.1h7.9a2.55 2.55 0 0 0 .25-5.09 3.45 3.45 0 0 0-6.55-.95 2.75 2.75 0 0 0-1.6 6.04z" fill="#fff"/></svg>`;
+/** Site-only tokens, [dark, light]. Emitted with the same selectors theme.ts uses so the toggle overrides the OS. */
+const SITE_TOKENS: Record<string, [string, string]> = {
+  "card-bg": ["linear-gradient(#0c0c0c,#070707)", "linear-gradient(#fff,#fbfbfb)"],
+  "card-inset": ["inset 0 1px 0 #ffffff0a", "0 1px 2px #0000000a"],
+  "card-hover": ["#333", "#d4d4d4"],
+  "plan-bg": ["linear-gradient(#0b0b0b,#050505)", "linear-gradient(#fff,#fafafa)"],
+  "plan-hl-line": ["#25d36650", "#16a34a66"],
+  "plan-glow": ["#25d36612", "#16a34a12"],
+  "hero-glow": ["#25d36612", "#16a34a10"],
+  check: [
+    `#25d36622 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2 7 10.5l4.5-5' fill='none' stroke='%237ef0a8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`,
+    `#16a34a1f url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2 7 10.5l4.5-5' fill='none' stroke='%2315803d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`,
+  ],
+  tint: ["#ffffff07", "#f7f7f7"],
+  "tint-line": ["#ffffff12", "#e6e6e6"],
+  ic: ["#cfcfcf", "#404040"],
+  faint: ["#555", "#a3a3a3"],
+  ul: ["#444", "#c4c4c4"],
+  "ul-green": ["#25d36688", "#16a34a99"],
+  "prompt-bg": ["#050505", "#fafafa"],
+  "prompt-btn": ["#111", "#fff"],
+  glass: ["rgba(12,14,13,.85)", "rgba(255,255,255,.9)"],
+  glass2: ["rgba(12,14,13,.7)", "rgba(255,255,255,.8)"],
+  "glass-line": ["#ffffff1a", "#0000001a"],
+  "glass-line2": ["#ffffff14", "#00000014"],
+  "glass-shadow": ["0 16px 40px -12px #000", "0 16px 40px -16px #00000030"],
+  "node-bg": ["#0d0d0d", "#fff"],
+  "node-line": ["#2a2a2a", "#e2e2e2"],
+  "node-shadow": ["0 0 20px -6px #000", "0 4px 14px -6px #00000024"],
+  "hub-bg": ["#0a0a0a", "#fff"],
+  "beam-ln": ["#ffffff14", "#00000017"],
+  "sw-off": ["#2a2a2a", "#d4d4d4"],
+  g0: ["#1f1f1f", "#ececec"],
+  "chip-line": ["#25d36640", "#16a34a40"],
+  "chip-bg": ["#25d36610", "#16a34a0d"],
+  "term-line": ["#ffffff14", "#0a0a0a"],
+};
+const siteVars = (k: 0 | 1) => Object.entries(SITE_TOKENS).map(([n, v]) => `--${n}:${v[k]}`).join(";");
+const SITE_TOKENS_CSS = `:root{${siteVars(0)}}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){${siteVars(1)}}}
+:root[data-theme="light"]{${siteVars(1)}}`;
 
-const BASE_CSS = `
-:root{color-scheme:dark;--bg:#000;--bg1:#0a0a0a;--bg2:#111;--ink:#ededed;--ink2:#a1a1a1;--muted:#707070;--line:#1a1a1a;--line2:#262626;--green:#25d366;--green2:#7ef0a8}
-*{box-sizing:border-box}html{background:var(--bg);scroll-behavior:smooth}
-html,body{overflow-x:clip}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
-a{color:inherit;text-decoration:none}button{font:inherit;color:inherit;cursor:pointer}
-code,pre{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
-:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:8px}
+const BASE_CSS = `${THEME_CSS}
+${SITE_TOKENS_CSS}
+html{scroll-behavior:smooth}
 .wrap{max-width:1160px;margin:0 auto;padding:0 28px}
-nav{position:sticky;top:0;z-index:20;background:rgba(0,0,0,.65);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid transparent;transition:border-color .2s}
+nav{position:sticky;top:0;z-index:20;background:var(--nav-bg);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid transparent;transition:border-color .2s}
 nav.scrolled{border-color:var(--line)}
 nav .wrap{display:flex;align-items:center;height:64px;gap:28px}
-.brand{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:16px;letter-spacing:-.02em}
-.brand .mark{width:28px;height:28px;filter:drop-shadow(0 0 14px #25d36640)}
 nav .mid{display:flex;gap:26px;font-size:14px;color:var(--ink2);margin:0 auto}nav .mid a:hover{color:var(--ink)}
 nav .right{display:flex;gap:8px;align-items:center}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:38px;padding:0 16px;border-radius:10px;font-weight:500;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:linear-gradient(#ffffff0d,#ffffff05);transition:border-color .15s,background .15s,transform .15s}
-.btn:hover{border-color:#3d3d3d;background:#ffffff12}
-.btn.light{background:var(--ink);color:#000;border-color:var(--ink)}.btn.light:hover{background:#fff}
-.btn.ghost{border-color:transparent;background:none;color:var(--ink2)}.btn.ghost:hover{color:var(--ink)}
-.btn.lg{height:46px;padding:0 22px;font-size:15px;border-radius:12px}
-.btn svg{width:18px;height:18px;flex:none}
 footer{border-top:1px solid var(--line);margin-top:140px}
 footer .wrap{display:grid;grid-template-columns:1.6fr repeat(3,1fr);gap:32px;padding-top:48px;padding-bottom:48px;font-size:14px}
 footer h4{margin:0 0 14px;font-size:13px;font-weight:500;color:var(--ink)}footer .col a{display:block;color:var(--muted);margin:0 0 10px}footer .col a:hover{color:var(--ink)}
 footer p{color:var(--muted);margin:14px 0 0;font-size:13px;max-width:280px}
 footer .legal{grid-column:1/-1;border-top:1px solid var(--line);padding-top:24px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 @media (max-width:860px){nav .mid{display:none}nav .right{margin-left:auto}footer .wrap{grid-template-columns:1fr 1fr}}
-@media (max-width:560px){.wrap{padding:0 16px}nav .right{gap:0}}`;
+@media (max-width:560px){.wrap{padding:0 16px}nav .right{gap:4px}}`;
 
 const nav = () => `<nav id="nav"><div class="wrap">
 <a class="brand" href="/">${MARK}waba.cloud</a>
 <div class="mid"><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a><a href="/setup">Docs</a></div>
-<div class="right"><a class="btn" href="/login">Log in</a></div>
+<div class="right">${THEME_TOGGLE}<a class="btn" href="/login">Log in</a></div>
 </div></nav>`;
 
 const footer = () => `<footer><div class="wrap">
@@ -399,7 +392,8 @@ const footer = () => `<footer><div class="wrap">
 <div class="legal"><span>© 2026 Periskope. Apache-2.0.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
 </div></footer>`;
 
-const NAV_JS = `const n=document.getElementById('nav');const onS=()=>n.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',onS,{passive:true});onS();`;
+const NAV_JS = `${THEME_JS}
+const n=document.getElementById('nav');const onS=()=>n.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',onS,{passive:true});onS();`;
 
 /** Illustrative messages per second by country (world-atlas names). Unlisted countries get a small baseline. */
 const TRAFFIC: Record<string, [string, number]> = {
@@ -417,6 +411,17 @@ const cv=document.getElementById('globe'),ctx=cv.getContext('2d'),tip=document.g
 const R=Math.PI/180,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let names=[],N=0,P,CI,rate=[],flag=[],hubs=[],total=0,ready=false;
 let W,H,S,cx,cy,rot=-95,tilt=12,drag=null,arcs=[],last=performance.now(),hover=-1,mouse=null,scr;
+${THEME_IS_LIGHT_JS}
+// Palettes: [dark, light]. dot(heat,z) returns the land-dot colour.
+const PAL=[
+ {halo:['rgba(37,211,102,.14)','rgba(37,211,102,.04)','rgba(0,0,0,0)'],body:['#16201b','#070b09','#030504'],rim:['rgba(126,240,168,0)','rgba(126,240,168,.18)'],hot:'126,240,168',
+  dot:(h,z)=>'rgba('+Math.round(190-60*h)+','+Math.round(205+35*h)+','+Math.round(200-40*h)+','+((.14+.5*z)*(.55+.45*h)).toFixed(3)+')',
+  arc0:'rgba(37,211,102,0)',arc1:'rgba(126,240,168,.9)',head:'#e6fff0',hub:'37,211,102',core:'235,255,242'},
+ {halo:['rgba(22,163,74,.10)','rgba(22,163,74,.03)','rgba(255,255,255,0)'],body:['#ffffff','#f3f6f4','#e7ece9'],rim:['rgba(22,163,74,0)','rgba(22,163,74,.12)'],hot:'21,128,61',
+  dot:(h,z)=>'rgba('+Math.round(105-85*h)+','+Math.round(114+26*h)+','+Math.round(110-42*h)+','+((.32+.55*z)*(.7+.3*h)).toFixed(3)+')',
+  arc0:'rgba(22,163,74,0)',arc1:'rgba(21,128,61,.85)',head:'#15803d',hub:'22,163,74',core:'255,255,255'}];
+let C=PAL[isLight()?1:0];const repaint=()=>{C=PAL[isLight()?1:0]};
+addEventListener('themechange',repaint);matchMedia('(prefers-color-scheme: light)').addEventListener('change',repaint);
 const v3=(lo,la)=>[Math.cos(la*R)*Math.sin(lo*R),Math.sin(la*R),Math.cos(la*R)*Math.cos(lo*R)];
 fetch('/globe.json').then(r=>r.json()).then(g=>{names=g.names;const d=g.dots;N=d.length/3;P=new Float32Array(N*3);CI=new Int16Array(N);scr=new Float32Array(N*3);
  const sum=names.map(()=>[0,0,0,0]);
@@ -435,29 +440,29 @@ cv.addEventListener('pointerleave',()=>{mouse=null});addEventListener('pointerup
 function frame(now){const dt=Math.min(50,now-last);last=now;requestAnimationFrame(frame);if(!ready)return;
  if(!drag&&hover<0&&!reduce)rot+=dt*.008;
  ctx.clearRect(0,0,W,H);
- const halo=ctx.createRadialGradient(cx,cy,S*.92,cx,cy,S*1.08);halo.addColorStop(0,'rgba(37,211,102,.14)');halo.addColorStop(.5,'rgba(37,211,102,.04)');halo.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=halo;ctx.fillRect(0,0,W,H);
- const body=ctx.createRadialGradient(cx-S*.4,cy-S*.45,S*.05,cx,cy,S);body.addColorStop(0,'#16201b');body.addColorStop(.7,'#070b09');body.addColorStop(1,'#030504');ctx.fillStyle=body;ctx.beginPath();ctx.arc(cx,cy,S,0,7);ctx.fill();
- const rim=ctx.createRadialGradient(cx,cy,S*.82,cx,cy,S);rim.addColorStop(0,'rgba(126,240,168,0)');rim.addColorStop(1,'rgba(126,240,168,.18)');ctx.fillStyle=rim;ctx.beginPath();ctx.arc(cx,cy,S,0,7);ctx.fill();
+ const halo=ctx.createRadialGradient(cx,cy,S*.92,cx,cy,S*1.08);halo.addColorStop(0,C.halo[0]);halo.addColorStop(.5,C.halo[1]);halo.addColorStop(1,C.halo[2]);ctx.fillStyle=halo;ctx.fillRect(0,0,W,H);
+ const body=ctx.createRadialGradient(cx-S*.4,cy-S*.45,S*.05,cx,cy,S);body.addColorStop(0,C.body[0]);body.addColorStop(.7,C.body[1]);body.addColorStop(1,C.body[2]);ctx.fillStyle=body;ctx.beginPath();ctx.arc(cx,cy,S,0,7);ctx.fill();
+ const rim=ctx.createRadialGradient(cx,cy,S*.82,cx,cy,S);rim.addColorStop(0,C.rim[0]);rim.addColorStop(1,C.rim[1]);ctx.fillStyle=rim;ctx.beginPath();ctx.arc(cx,cy,S,0,7);ctx.fill();
  // dots
  const ds=Math.max(1.3,S/165);let best=-1,bd=144;
  for(let i=0;i<N;i++){const q=proj([P[3*i],P[3*i+1],P[3*i+2]]);scr[3*i]=q[0];scr[3*i+1]=q[1];scr[3*i+2]=q[2];if(q[2]<=0)continue;
   if(mouse&&!drag){const dx=q[0]-mouse[0],dy=q[1]-mouse[1],dd=dx*dx+dy*dy;if(dd<bd){bd=dd;best=i}}
   const c=CI[i];const hot=c===hover;const heat=Math.min(1,Math.log10(rate[c]+1)/3.7);
-  ctx.fillStyle=hot?'rgba(126,240,168,'+(.55+.45*q[2]).toFixed(3)+')':'rgba('+Math.round(190-60*heat)+','+Math.round(205+35*heat)+','+Math.round(200-40*heat)+','+((.14+.5*q[2])*(.55+.45*heat)).toFixed(3)+')';
+  ctx.fillStyle=hot?'rgba('+C.hot+','+(.55+.45*q[2]).toFixed(3)+')':C.dot(heat,q[2]);
   const s=hot?ds*1.25:ds;ctx.fillRect(q[0]-s/2,q[1]-s/2,s,s)}
  hover=best>=0?CI[best]:-1;
  // arcs
  if(!reduce&&Math.random()<dt*.014&&arcs.length<24){let a=pick(),b=pick(),k=0;while(b===a&&k++<5)b=pick();arcs.push({a:a.p,b:b.p,to:b,t:0,sp:.004+Math.random()*.004,h:.1+Math.random()*.14})}
  for(const a of arcs){a.t+=a.sp*dt*.06;const head=Math.min(a.t,1),tail=Math.max(0,a.t-.3);ctx.beginPath();let on=false,vis=0;
   for(let s=0;s<=24;s++){const t=tail+(head-tail)*s/24,q=proj(slerp(a.a,a.b,t),1+a.h*Math.sin(Math.PI*t));if(q[2]<-.08){on=false;continue}vis++;on?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);on=true}
-  if(vis){const hp=proj(slerp(a.a,a.b,head),1+a.h*Math.sin(Math.PI*head)),tp=proj(slerp(a.a,a.b,tail),1+a.h*Math.sin(Math.PI*tail)),lg=ctx.createLinearGradient(tp[0],tp[1],hp[0],hp[1]);lg.addColorStop(0,'rgba(37,211,102,0)');lg.addColorStop(1,'rgba(126,240,168,.9)');ctx.strokeStyle=lg;ctx.lineWidth=1.4;ctx.stroke();
-   if(a.t<1&&hp[2]>0){ctx.fillStyle='#e6fff0';ctx.beginPath();ctx.arc(hp[0],hp[1],1.7,0,7);ctx.fill()}}
+  if(vis){const hp=proj(slerp(a.a,a.b,head),1+a.h*Math.sin(Math.PI*head)),tp=proj(slerp(a.a,a.b,tail),1+a.h*Math.sin(Math.PI*tail)),lg=ctx.createLinearGradient(tp[0],tp[1],hp[0],hp[1]);lg.addColorStop(0,C.arc0);lg.addColorStop(1,C.arc1);ctx.strokeStyle=lg;ctx.lineWidth=1.4;ctx.stroke();
+   if(a.t<1&&hp[2]>0){ctx.fillStyle=C.head;ctx.beginPath();ctx.arc(hp[0],hp[1],1.7,0,7);ctx.fill()}}
   if(a.t>=1&&!a.hit){a.hit=1;a.to.pulse=0}}
  arcs=arcs.filter(a=>a.t<1.3);
  // hubs
  for(const h of hubs){const q=proj(h.p);if(q[2]<=0)continue;h.pulse=Math.min(1,h.pulse+dt*.0008);const r=1.6+Math.sqrt(rate[h.c])/20;
-  if(h.pulse<1){ctx.strokeStyle='rgba(37,211,102,'+(.6*(1-h.pulse)).toFixed(3)+')';ctx.lineWidth=1;ctx.beginPath();ctx.arc(q[0],q[1],r+h.pulse*14,0,7);ctx.stroke()}
-  ctx.fillStyle='rgba(37,211,102,'+(.3+.7*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r,0,7);ctx.fill();ctx.fillStyle='rgba(235,255,242,'+(.4+.6*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r*.4,0,7);ctx.fill()}
+  if(h.pulse<1){ctx.strokeStyle='rgba('+C.hub+','+(.6*(1-h.pulse)).toFixed(3)+')';ctx.lineWidth=1;ctx.beginPath();ctx.arc(q[0],q[1],r+h.pulse*14,0,7);ctx.stroke()}
+  ctx.fillStyle='rgba('+C.hub+','+(.3+.7*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r,0,7);ctx.fill();ctx.fillStyle='rgba('+C.core+','+(.4+.6*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r*.4,0,7);ctx.fill()}
  // tooltip
  if(hover>=0&&mouse){const v=rate[hover]*(.94+Math.random()*.12);if(!tip._t||now-tip._t>500){tip._t=now;tip.innerHTML='<div class="t1">'+(flag[hover]?flag[hover]+' ':'')+names[hover]+'</div><div class="t2">'+fmt(v)+'<span> msg/s</span></div><div class="t3">'+(rate[hover]/total*100).toFixed(rate[hover]/total>.01?1:2)+'% of global traffic</div>'}
   tip.style.transform='translate('+Math.min(mouse[0]+16,W-190)+'px,'+Math.max(0,mouse[1]-70)+'px)';tip.hidden=false;cv.style.cursor='pointer'}else{tip.hidden=true;cv.style.cursor='grab'}}
@@ -509,94 +514,89 @@ function homePage(cfg: Config) {
     ["Grok", LOGOS.grok, `https://grok.com/?q=${q}`],
   ];
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>waba.cloud · WhatsApp Cloud API for developers</title>
-<meta name="description" content="Send and receive WhatsApp messages from your code or your AI agent. Free to use.">
-<meta name="theme-color" content="#000">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(MARK.replace('class="mark" ', 'xmlns="http://www.w3.org/2000/svg" '))}">
+  return `<!doctype html><html lang="en"><head>${headCommon("waba.cloud · WhatsApp Cloud API for developers", "Send and receive WhatsApp messages from your code or your AI agent. Free to use.")}
 <link rel="alternate" type="text/markdown" href="/index.md">
 <link rel="preload" href="/globe.json" as="fetch" crossorigin>
-${FONTS}
 <style>${BASE_CSS}
 .hero{position:relative;display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:16px;min-height:min(760px,calc(100vh - 64px));padding:20px 0 40px}
-.hero::before{content:"";position:absolute;inset:-64px -50vw 0;background:radial-gradient(50% 55% at 76% 48%,#25d36612,transparent 70%);pointer-events:none;z-index:-1}
-h1{font-weight:600;font-size:clamp(40px,4.8vw,66px);line-height:1.02;letter-spacing:-.045em;margin:0 0 22px;background:linear-gradient(180deg,#fff 40%,#8a8a8a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero::before{content:"";position:absolute;inset:-64px -50vw 0;background:radial-gradient(50% 55% at 76% 48%,var(--hero-glow),transparent 70%);pointer-events:none;z-index:-1}
+h1{font-weight:600;font-size:clamp(40px,4.8vw,66px);line-height:1.02;letter-spacing:-.045em;margin:0 0 22px;background:linear-gradient(180deg,var(--hl-grad));-webkit-background-clip:text;background-clip:text;color:transparent}
 .lede{font-size:18px;color:var(--ink2);max-width:430px;margin:0 0 34px;line-height:1.55}.lede b{color:var(--ink);font-weight:500}
 .cta{display:flex;flex-wrap:wrap;gap:12px}
 .viz{position:relative;aspect-ratio:1/1;max-height:640px;width:100%}
 #globe{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:pan-y}
-.tip{position:absolute;left:0;top:0;z-index:3;pointer-events:none;min-width:170px;padding:12px 14px;border-radius:12px;background:rgba(12,14,13,.85);border:1px solid #ffffff1a;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 16px 40px -12px #000;transition:transform .08s linear}
+.tip{position:absolute;left:0;top:0;z-index:3;pointer-events:none;min-width:170px;padding:12px 14px;border-radius:12px;background:var(--glass);border:1px solid var(--glass-line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:var(--glass-shadow);transition:transform .08s linear}
 .tip .t1{font-size:13px;font-weight:500}.tip .t2{font:500 22px/1.2 "Geist Mono",monospace;letter-spacing:-.03em;margin-top:4px;color:var(--green2)}.tip .t2 span{font:12px Geist,sans-serif;color:var(--muted);letter-spacing:0}.tip .t3{font-size:11px;color:var(--muted);margin-top:2px}
-.live{position:absolute;left:50%;bottom:2%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;white-space:nowrap;padding:8px 14px;border-radius:99px;background:rgba(12,14,13,.7);border:1px solid #ffffff14;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:13px;color:var(--ink2)}
+.live{position:absolute;left:50%;bottom:2%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;white-space:nowrap;padding:8px 14px;border-radius:99px;background:var(--glass2);border:1px solid var(--glass-line2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:13px;color:var(--ink2)}
 .live i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px #25d36630;animation:blink 1.6s infinite}@keyframes blink{50%{opacity:.35}}
-.live b{font:500 13px "Geist Mono",monospace;color:var(--ink);font-variant-numeric:tabular-nums}.live em{font-style:normal;color:#555;font-size:11px}
+.live b{font:500 13px "Geist Mono",monospace;color:var(--ink);font-variant-numeric:tabular-nums}.live em{font-style:normal;color:var(--faint);font-size:11px}
 section{padding-top:140px}
-h2{font-weight:600;font-size:clamp(34px,4.2vw,52px);line-height:1.05;letter-spacing:-.04em;text-align:center;margin:0 0 14px;background:linear-gradient(180deg,#fff 40%,#8f8f8f);-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{font-weight:600;font-size:clamp(34px,4.2vw,52px);line-height:1.05;letter-spacing:-.04em;text-align:center;margin:0 0 14px;background:linear-gradient(180deg,var(--hl-grad));-webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{text-align:center;color:var(--ink2);max-width:540px;margin:0 auto 44px;font-size:16px}
 .setup{max-width:540px}.setup .label{font-size:12px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
 .opens{display:flex;flex-wrap:wrap;gap:8px}
 .opens .btn{height:44px;padding:0 14px;font-size:14px;border-radius:12px;gap:8px}
-.opens .btn.light svg{color:#000}
-.prompt{display:flex;align-items:center;gap:12px;margin:14px 0 0;text-align:left;padding:12px 12px 12px 16px;border:1px solid var(--line2);border-radius:12px;background:#050505}
+.opens .btn.light svg{color:var(--solid-ink)}
+.prompt{display:flex;align-items:center;gap:12px;margin:14px 0 0;text-align:left;padding:12px 12px 12px 16px;border:1px solid var(--line2);border-radius:12px;background:var(--prompt-bg)}
 .prompt code{flex:1;min-width:0;font-size:13px;line-height:1.5;color:var(--ink2);white-space:normal;overflow-wrap:anywhere}
-.prompt button{flex:none;border:1px solid var(--line2);background:#111;border-radius:8px;padding:5px 12px;font-size:13px;font-weight:500;color:var(--ink2)}.prompt button:hover{color:var(--ink);border-color:#3d3d3d}
-.alt{margin-top:12px;font-size:13px;color:var(--muted)}.alt a{color:var(--ink2);text-decoration:underline;text-decoration-color:#444;text-underline-offset:3px}.alt a:hover{color:var(--ink)}
+.prompt button{flex:none;border:1px solid var(--line2);background:var(--prompt-btn);border-radius:8px;padding:5px 12px;font-size:13px;font-weight:500;color:var(--ink2)}.prompt button:hover{color:var(--ink);border-color:var(--line3)}
+.alt{margin-top:12px;font-size:13px;color:var(--muted)}.alt a{color:var(--ink2);text-decoration:underline;text-decoration-color:var(--ul);text-underline-offset:3px}.alt a:hover{color:var(--ink)}
 .copied{color:var(--green2)!important;border-color:#25d36666!important}
 /* bento */
 .bento{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:22rem;gap:16px}
-.card{position:relative;overflow:hidden;border-radius:18px;background:linear-gradient(#0c0c0c,#070707);border:1px solid var(--line2);box-shadow:inset 0 1px 0 #ffffff0a;display:flex;flex-direction:column;justify-content:flex-end;transition:border-color .25s}
-.card:hover{border-color:#333}
+.card{position:relative;overflow:hidden;border-radius:18px;background:var(--card-bg);border:1px solid var(--line2);box-shadow:var(--card-inset);display:flex;flex-direction:column;justify-content:flex-end;transition:border-color .25s}
+.card:hover{border-color:var(--card-hover)}
 .c1,.c4{grid-column:span 1}.c2,.c3{grid-column:span 2}.c5{grid-column:span 1}.c6{grid-column:span 2}
 .vis{position:absolute;inset:0 0 120px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 60%,transparent);mask-image:linear-gradient(#000 60%,transparent);transition:transform .35s ease}
 .card:hover .vis{transform:scale(1.03)}
 .txt{position:relative;z-index:1;padding:22px 24px;transform:translateY(34px);transition:transform .3s ease}
 .card:hover .txt{transform:none}
-.ic svg{width:28px;height:28px;color:#cfcfcf;margin-bottom:10px;transition:transform .3s;transform-origin:left}.card:hover .ic svg{transform:scale(.8)}
+.ic svg{width:28px;height:28px;color:var(--ic);margin-bottom:10px;transition:transform .3s;transform-origin:left}.card:hover .ic svg{transform:scale(.8)}
 .txt h3{margin:0 0 4px;font-size:18px;font-weight:600;letter-spacing:-.02em}.txt p{margin:0;color:var(--ink2);font-size:14px;max-width:440px}
 .more{display:inline-flex;gap:6px;margin-top:10px;font-size:13px;font-weight:500;color:var(--green2);opacity:0;transition:opacity .3s}.card:hover .more{opacity:1}.more span{transition:transform .2s}.more:hover span{transform:translateX(3px)}
 .marquee{position:absolute;top:22px;left:0;right:0;overflow:hidden}
 .track{display:flex;gap:12px;width:max-content;animation:mq 30s linear infinite}.card:hover .track{animation-play-state:paused}@keyframes mq{to{transform:translateX(-50%)}}
-.marquee figure{margin:0;width:170px;padding:12px;border-radius:12px;border:1px solid #ffffff14;background:#ffffff06;transform:rotate(-2deg);transition:transform .2s,border-color .2s}.marquee figure:nth-child(even){transform:rotate(2deg) translateY(10px)}
+.marquee figure{margin:0;width:170px;padding:12px;border-radius:12px;border:1px solid var(--tint-line);background:var(--tint);transform:rotate(-2deg);transition:transform .2s,border-color .2s}.marquee figure:nth-child(even){transform:rotate(2deg) translateY(10px)}
 .marquee figure:hover{border-color:#25d36666}
 .marquee figcaption{display:flex;justify-content:space-between;gap:6px;font-size:11px;margin-bottom:6px}.marquee b{font:500 11px "Geist Mono",monospace;overflow:hidden;text-overflow:ellipsis}.marquee i{font-style:normal;font-size:9px;color:var(--muted)}
 .marquee p{margin:0;font-size:12px;color:var(--ink2);line-height:1.45}
 .feed{position:absolute;top:18px;left:50%;transform:translateX(-50%);width:min(460px,88%);display:flex;flex-direction:column;gap:10px}
-.ev{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;background:#ffffff07;border:1px solid #ffffff12;animation:evin 12s infinite;opacity:0}
-.ev b{display:block;font:500 12.5px "Geist Mono",monospace}.ev small{display:block;color:var(--muted);font-size:12px}.ev em{margin-left:auto;font-style:normal;font-size:11px;color:#555}
+.ev{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;background:var(--tint);border:1px solid var(--tint-line);animation:evin 12s infinite;opacity:0}
+.ev b{display:block;font:500 12.5px "Geist Mono",monospace}.ev small{display:block;color:var(--muted);font-size:12px}.ev em{margin-left:auto;font-style:normal;font-size:11px;color:var(--faint)}
 .dotc{display:grid;place-items:center;width:30px;height:30px;border-radius:10px;font-size:10px;flex:none}
 ${[0, 1, 2, 3, 4, 5].map((i) => `.ev:nth-child(${i + 1}){animation-delay:${i * 1.6}s}`).join("")}
 @keyframes evin{0%{opacity:0;transform:translateY(-14px) scale(.96)}6%,60%{opacity:1;transform:none}75%,100%{opacity:0;transform:translateY(6px)}}
 .beams{position:absolute;inset:14px 24px 0}.beams .lines{position:absolute;inset:0;width:100%;height:190px}
-.ln{fill:none;stroke:#ffffff14;stroke-width:1.5}.pulse{fill:none;stroke:url(#none);stroke:var(--green);stroke-width:2;stroke-dasharray:24 400;stroke-dashoffset:24;animation:beam 3s linear infinite;filter:drop-shadow(0 0 4px #25d366)}
+.ln{fill:none;stroke:var(--beam-ln);stroke-width:1.5}.pulse{fill:none;stroke:var(--green);stroke-width:2;stroke-dasharray:24 400;stroke-dashoffset:24;animation:beam 3s linear infinite;filter:drop-shadow(0 0 4px #25d366)}
 @keyframes beam{to{stroke-dashoffset:-400}}
 .apps{position:absolute;left:0;top:0;height:190px;display:flex;flex-direction:column;justify-content:space-around;width:22.5%}
-.apps span,.hub,.phone{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#0d0d0d;border:1px solid #2a2a2a;box-shadow:0 0 20px -6px #000}
+.apps span,.hub,.phone{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--node-bg);border:1px solid var(--node-line);box-shadow:var(--node-shadow)}
 .apps span{margin-left:auto}.apps svg{width:20px;height:20px}
-.hub{position:absolute;left:50%;top:95px;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:20px;background:#0a0a0a;box-shadow:0 0 40px -6px #25d36655}.hub .mark{width:40px;height:40px}
+.hub{position:absolute;left:50%;top:95px;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:20px;background:var(--hub-bg);box-shadow:0 0 40px -6px #25d36655}.hub .mark{width:40px;height:40px}
 .phone{position:absolute;left:77.5%;top:95px;transform:translate(-50%,-50%)}.phone svg{width:20px;height:20px;color:var(--green2)}
 .coex{position:absolute;inset:26px 22px auto;display:flex;flex-direction:column;gap:10px}
-.coex .row{display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:#ffffff07;border:1px solid #ffffff12;font-size:13px}
+.coex .row{display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:var(--tint);border:1px solid var(--tint-line);font-size:13px}
 .coex .row span svg{width:18px;height:18px;color:var(--green2);display:block}.coex b{font-weight:500;flex:1}
-.sw{width:34px;height:20px;border-radius:99px;background:#2a2a2a;position:relative}.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .3s}
+.sw{width:34px;height:20px;border-radius:99px;background:var(--sw-off);position:relative}.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .3s}
 .sw.on{background:var(--green)}.sw.on::after{left:16px}
 .coex small{color:var(--muted);font-size:12px;text-align:center}
 .gauge{position:absolute;inset:22px 22px auto;text-align:center}.gauge svg{width:170px;display:block;margin:0 auto}
-.g0{fill:none;stroke:#1f1f1f;stroke-width:9;stroke-linecap:round}.g1{fill:none;stroke:var(--green);stroke-width:9;stroke-linecap:round;stroke-dasharray:157;stroke-dashoffset:157;transition:stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1)}
+.g0{fill:none;stroke:var(--g0);stroke-width:9;stroke-linecap:round}.g1{fill:none;stroke:var(--green);stroke-width:9;stroke-linecap:round;stroke-dasharray:157;stroke-dashoffset:157;transition:stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1)}
 .in .g1{stroke-dashoffset:26}
 .gv{margin-top:-34px}.gv b{display:block;font-size:20px;font-weight:600}.gv small{color:var(--muted);font-size:12px}
-.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:12px}.chips span{font-size:11px;padding:4px 9px;border-radius:99px;border:1px solid #25d36640;color:var(--green2);background:#25d36610}
-.term{position:absolute;top:24px;left:24px;right:24px;border:1px solid #ffffff14;border-radius:12px;background:#050505;overflow:hidden}
+.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:12px}.chips span{font-size:11px;padding:4px 9px;border-radius:99px;border:1px solid var(--chip-line);color:var(--green2);background:var(--chip-bg)}
+.term{position:absolute;top:24px;left:24px;right:24px;border:1px solid var(--term-line);border-radius:12px;background:#050505;overflow:hidden;color-scheme:dark}
 .term .bar{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid #ffffff0d}.term .bar i{width:9px;height:9px;border-radius:50%;background:#2a2a2a}
-.term pre{margin:0;padding:14px 16px;font-size:12.5px;line-height:1.8;color:#cfcfcf}.term .p{color:var(--green)}.term .ok{color:var(--green2)}
+.term pre{margin:0;padding:14px 16px;font-size:12.5px;line-height:1.8;color:#cfcfcf}.term .p{color:#25d366}.term .ok{color:#7ef0a8}
 /* pricing */
 .plans{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:880px;margin:0 auto}
-.plan{border:1px solid var(--line2);border-radius:20px;padding:32px;background:linear-gradient(#0b0b0b,#050505);display:flex;flex-direction:column}
-.plan.hl{border-color:#25d36650;background:radial-gradient(120% 60% at 50% 0%,#25d36612,transparent 60%),linear-gradient(#0b0b0b,#050505)}
+.plan{border:1px solid var(--line2);border-radius:20px;padding:32px;background:var(--plan-bg);display:flex;flex-direction:column}
+.plan.hl{border-color:var(--plan-hl-line);background:radial-gradient(120% 60% at 50% 0%,var(--plan-glow),transparent 60%),var(--plan-bg)}
 .plan h3{margin:0;font-size:14px;font-weight:500;color:var(--ink2)}
 .plan .price{font-weight:600;font-size:44px;letter-spacing:-.04em;margin:12px 0 6px}
 .plan > p{color:var(--ink2);margin:0 0 22px;font-size:14px}
 .plan ul{list-style:none;padding:0;margin:0 0 28px;display:grid;gap:10px;font-size:14px;color:var(--ink2);flex:1}
-.plan li{display:flex;gap:10px}.plan li::before{content:"";flex:none;width:16px;height:16px;margin-top:3px;border-radius:50%;background:#25d36622 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2 7 10.5l4.5-5' fill='none' stroke='%237ef0a8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px no-repeat}
+.plan li{display:flex;gap:10px}.plan li::before{content:"";flex:none;width:16px;height:16px;margin-top:3px;border-radius:50%;background:var(--check) center/16px no-repeat}
 .fine{text-align:center;color:var(--muted);font-size:13px;margin-top:18px}
 .faq{max-width:760px;margin:40px auto 0;border-top:1px solid var(--line)}
 .faq details{border-bottom:1px solid var(--line)}
@@ -604,10 +604,11 @@ ${[0, 1, 2, 3, 4, 5].map((i) => `.ev:nth-child(${i + 1}){animation-delay:${i * 1
 .faq summary::-webkit-details-marker{display:none}
 .faq summary::after{content:"";position:absolute;right:6px;top:50%;width:10px;height:10px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:translateY(-70%) rotate(45deg);transition:transform .2s}
 .faq details[open] summary::after{transform:translateY(-30%) rotate(-135deg)}
-.faq summary:hover{color:#fff}.faq details p{margin:-6px 0 22px;color:var(--ink2);font-size:15px;line-height:1.7;max-width:680px}
-.faq a{color:var(--ink);text-decoration:underline;text-decoration-color:#25d36688;text-underline-offset:3px}
+.faq summary:hover{color:var(--solid-hover)}.faq details p{margin:-6px 0 22px;color:var(--ink2);font-size:15px;line-height:1.7;max-width:680px}
+.faq a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--ul-green);text-underline-offset:3px}
 @media (max-width:960px){.hero{grid-template-columns:1fr;min-height:0;padding-top:56px}.viz{max-width:560px;margin:0 auto}.bento{grid-template-columns:1fr 1fr}.c2,.c3,.c6{grid-column:span 2}}
-@media (max-width:680px){.bento{grid-template-columns:1fr}.card{grid-column:span 1!important}.plans{grid-template-columns:1fr}.opens .btn{flex:1 1 auto;justify-content:center}.txt{transform:none}.more{opacity:1}}
+@media (max-width:680px){.bento{grid-template-columns:1fr;grid-auto-rows:auto}.card{min-height:22rem}.c3{min-height:26rem}.card{grid-column:span 1!important}.plans{grid-template-columns:1fr}.opens .btn{flex:1 1 auto;justify-content:center}.txt{transform:none}.more{opacity:1}}
+@media (max-width:420px){h1{font-size:clamp(28px,9.4vw,40px)}.hero>div{min-width:0}}
 @media (prefers-reduced-motion:reduce){.track,.ev,.pulse{animation:none!important}.ev{opacity:1}}
 </style></head><body>
 ${nav()}
@@ -629,8 +630,8 @@ ${nav()}
 
 
 <section id="features">
-<h2>Everything WhatsApp. No dashboard.</h2>
-<p class="sub">Your agent signs up, connects a number and runs it. You stay in your chat or your editor.</p>
+<h2>Your agent does the work. You see everything.</h2>
+<p class="sub">Your agent signs up, connects a number and runs it. The console shows you what it did.</p>
 ${bento(cfg)}
 </section>
 
@@ -665,20 +666,16 @@ ${GLOBE_JS}
 }
 
 function docPage(title: string, md: string, mdPath: string) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)}</title>
-<meta name="theme-color" content="#000">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(MARK.replace('class="mark" ', 'xmlns="http://www.w3.org/2000/svg" '))}">
+  return `<!doctype html><html lang="en"><head>${headCommon(title)}
 <link rel="alternate" type="text/markdown" href="${mdPath}">
-${FONTS}
 <style>${BASE_CSS}
 article{max-width:700px;margin:0 auto;padding:80px 0 0}
-article h1{font-weight:600;font-size:48px;letter-spacing:-.045em;line-height:1.05;margin:0 0 14px;background:linear-gradient(180deg,#fff 40%,#9a9a9a);-webkit-background-clip:text;background-clip:text;color:transparent}
+article h1{font-weight:600;font-size:48px;letter-spacing:-.045em;line-height:1.05;margin:0 0 14px;background:linear-gradient(180deg,var(--hl-grad));-webkit-background-clip:text;background-clip:text;color:transparent}
 article h1+p{color:var(--ink2);font-size:15px;margin-bottom:40px;padding-bottom:28px;border-bottom:1px solid var(--line)}
 article h2{font-size:20px;letter-spacing:-.02em;font-weight:600;margin:44px 0 12px;scroll-margin-top:84px}
 article p,article li{color:var(--ink2);margin:0 0 12px;line-height:1.7}article ul,article ol{padding-left:20px}article li::marker{color:var(--green)}
 article strong{color:var(--ink);font-weight:500}
-article a{color:var(--ink);text-decoration:underline;text-decoration-color:#25d36688;text-underline-offset:3px}
+article a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--ul-green);text-underline-offset:3px}
 article code{font-size:.86em;background:var(--bg2);border:1px solid var(--line2);border-radius:6px;padding:1px 6px;color:var(--ink);word-break:break-word}
 article pre{background:var(--bg1);border:1px solid var(--line2);border-radius:12px;padding:16px;overflow-x:auto}
 .mdlink{display:inline-flex;margin-bottom:28px;font-size:13px;color:var(--muted)}.mdlink:hover{color:var(--ink)}
@@ -703,7 +700,6 @@ export function mountSite(app: Express, cfg: Config) {
     "/privacy": { title: "Privacy · waba.cloud", md: privacyMarkdown },
     "/terms": { title: "Terms · waba.cloud", md: termsMarkdown },
     "/setup": { title: "Setup guide · waba.cloud", md: () => setupMarkdown(cfg) },
-    "/login": { title: "Log in · waba.cloud", md: () => loginMarkdown(cfg) },
   };
   const sendMd = (res: Response, md: string) => {
     res.type("text/markdown; charset=utf-8").set("cache-control", "public, max-age=300").send(md);

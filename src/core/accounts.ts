@@ -3,7 +3,8 @@ import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId, newOtp, newSecret, sha256 } from "../lib/ids.js";
 import { AppError } from "../lib/errors.js";
-import { checkSignup, consumeInvite, getFlags } from "./safety.js";
+import { checkSignup } from "./safety.js";
+import { membershipsFor, resolveAccount } from "./team.js";
 
 const { accounts, emailChallenges, apiKeys, auditLog } = schema;
 const CODE_TTL_MS = 15 * 60_000;
@@ -24,7 +25,7 @@ export async function startEmailChallenge(
 ) {
   const email = normEmail(input.email);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new AppError("invalid_email", "That does not look like an email address.");
-  const existing = await ctx.db.query.accounts.findFirst({ where: eq(accounts.email, email) });
+  const existing = (await membershipsFor(ctx, email)).length > 0 || Boolean(await ctx.db.query.accounts.findFirst({ where: eq(accounts.email, email) }));
   await checkSignup(ctx, { email, isNew: !existing, ip: input.ip, inviteCode: input.inviteCode });
   // Rate limit: at most 5 open challenges per email per 15 minutes.
   const recent = await ctx.db
@@ -66,25 +67,9 @@ export async function verifyEmailChallenge(ctx: Ctx, input: { challengeId: strin
   }
   await ctx.db.update(emailChallenges).set({ consumedAt: ctx.now() }).where(eq(emailChallenges.id, ch.id));
 
-  let account = await ctx.db.query.accounts.findFirst({ where: eq(accounts.email, ch.email) });
-  if (!account) {
-    const name = (ch.meta?.name as string | undefined)?.trim() || ch.email.split("@")[1] || ch.email;
-    const invite = ch.meta?.invite as string | undefined;
-    if (ctx.cfg.SIGNUP_MODE === "closed" || (await getFlags(ctx, true)).signups_disabled) {
-      throw new AppError("signups_closed", "New accounts are not being accepted right now.", "Existing accounts can still sign in.", 403);
-    }
-    if (ctx.cfg.SIGNUP_MODE === "invite" && !invite) {
-      throw new AppError("invite_required", "New accounts need an invite code.", "Start again with the invite code.", 403);
-    }
-    account = await ctx.db.transaction(async (tx) => {
-      const [a] = await tx.insert(accounts).values({ id: newId("acct"), email: ch.email, name }).returning();
-      if (invite && ctx.cfg.SIGNUP_MODE === "invite") await consumeInvite(ctx, invite, a!.id, tx);
-      return a!;
-    });
-    await audit(ctx, account!.id, "system", "account.created", account!.id, { email: ch.email, invite: Boolean(invite) });
-  }
-  if (account!.status !== "active") throw new AppError("account_suspended", "This account is suspended.", "Contact support.", 403);
-  return account!;
+  const account = await resolveAccount(ctx, ch.email, { name: ch.meta?.name as string | undefined, invite: ch.meta?.invite as string | undefined, via: "email" });
+  if (account.status !== "active") throw new AppError("account_suspended", "This account is suspended.", "Contact support.", 403);
+  return account;
 }
 
 export async function createApiKey(ctx: Ctx, accountId: string, name: string, scopes: string[] = [...ALL_SCOPES]) {

@@ -4,6 +4,7 @@ import type { z } from "zod";
 import type { Ctx, Actor } from "../context.js";
 import { AppError } from "../lib/errors.js";
 import { requireScope, type Scope } from "../core/accounts.js";
+import { logRequest } from "../core/requestlog.js";
 
 type Shape = Record<string, z.ZodType>;
 type Infer<S extends Shape> = { [K in keyof S]: z.infer<S[K]> };
@@ -56,13 +57,21 @@ export function addTool<S extends Shape>(server: McpServer, ctx: Ctx, getActor: 
       },
     } as any,
     (async (args: Infer<S>, extra: any) => {
+      const started = Date.now();
+      let actor: Actor | undefined;
+      let result: CallToolResult;
       try {
-        const actor = getActor(extra);
+        actor = getActor(extra);
         if (def.scope) requireScope(actor, def.scope);
-        return toolResult(await def.run(args, actor));
+        result = toolResult(await def.run(args, actor));
       } catch (e) {
-        return errorResult(e, ctx);
+        result = errorResult(e, ctx);
       }
+      if (actor) {
+        const err = result.isError ? (result.structuredContent as { error?: { code?: string } } | undefined)?.error : undefined;
+        void logRequest(ctx, actor, { operation: name, ok: !result.isError, errorCode: err?.code, durationMs: Date.now() - started, request: args, response: result.structuredContent });
+      }
+      return result;
     }) as any,
   );
 }

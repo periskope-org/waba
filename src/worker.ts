@@ -2,14 +2,17 @@
 import { bootstrap } from "./bootstrap.js";
 import { startDispatcher } from "./core/webhooks.js";
 import { reprocessStale } from "./core/ingest.js";
+import { purgeRequestLog } from "./core/requestlog.js";
 
 const { ctx, close } = await bootstrap();
 const stop = startDispatcher(ctx);
 const t = setInterval(() => void reprocessStale(ctx).catch((e) => ctx.log.error({ err: e }, "reprocess failed")), 60_000);
+const p = setInterval(() => void purgeRequestLog(ctx).catch((e) => ctx.log.error({ err: e }, "request log purge failed")), 3600_000);
 ctx.log.info("webhook worker started");
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.once(sig, async () => {
     clearInterval(t);
+    clearInterval(p);
     await stop();
     await close();
     process.exit(0);

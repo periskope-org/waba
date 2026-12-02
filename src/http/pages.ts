@@ -1,21 +1,22 @@
-const esc = (s: unknown) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+import { esc, MARK, headCommon, THEME_CSS, THEME_TOGGLE, THEME_JS } from "./theme.js";
 
 function layout(title: string, service: string, body: string, extraHead = "") {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · ${esc(service)}</title>
-<style>
-:root{--bg:#f6f7f5;--card:#fff;--ink:#14201a;--muted:#5b6b62;--line:#dfe5e1;--accent:#0b7a4b;--accent-ink:#fff;--err:#b42318}
-@media (prefers-color-scheme:dark){:root{--bg:#0e1411;--card:#151d19;--ink:#e7eee9;--muted:#9aaba1;--line:#26332c;--accent:#25b877;--accent-ink:#06170e;--err:#f97066}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:grid;place-items:center;min-height:100vh;padding:16px}
-main{background:var(--card);border:1px solid var(--line);border-radius:14px;max-width:440px;width:100%;padding:28px}
-h1{font-size:20px;margin:0 0 6px}p{color:var(--muted);margin:0 0 18px}label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
-input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--ink);font-size:16px}
-button{width:100%;margin-top:18px;padding:12px;border:0;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:16px;cursor:pointer}
-button.secondary{background:transparent;color:var(--ink);border:1px solid var(--line);margin-top:10px}
-.err{color:var(--err);font-size:14px;margin-top:10px}.scopes{margin:12px 0;padding-left:18px;color:var(--ink)}.small{font-size:13px;color:var(--muted)}
-code{background:var(--bg);padding:1px 5px;border-radius:5px}ol{padding-left:18px}.ok{color:var(--accent);font-weight:600}
-</style>${extraHead}</head><body><main>${body}</main></body></html>`;
+  return `<!doctype html><html lang="en"><head>${headCommon(`${title} · ${service}`)}
+<style>${THEME_CSS}
+body{display:grid;place-items:center;min-height:100vh;padding:16px;background:radial-gradient(60% 40% at 50% 0%,var(--green-bg),transparent 70%),var(--bg)}
+main{background:var(--card);border:1px solid var(--line2);border-radius:18px;box-shadow:var(--shadow);max-width:440px;width:100%;padding:28px}
+.top{display:flex;align-items:center;justify-content:space-between;margin:0 0 22px}.top .brand .mark{width:30px;height:30px}.top .tt{margin-right:-8px}
+h1{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.25;margin:0 0 8px}p{color:var(--ink2);margin:0 0 18px}strong{color:var(--ink);font-weight:500}
+label{display:block;font-weight:500;font-size:14px;margin:16px 0 6px}
+input{width:100%;height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--bg1);color:var(--ink);font-size:16px;transition:border-color .15s}
+input:hover{border-color:var(--line3)}input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px var(--green-bg)}
+main button:not(.tt){width:100%;height:44px;margin-top:20px;padding:0 16px;border:1px solid var(--solid);border-radius:10px;background:var(--solid);color:var(--solid-ink);font-weight:500;font-size:15px;transition:background .15s,border-color .15s}
+main button:not(.tt):hover{background:var(--solid-hover)}main button:not(.tt)[disabled]{opacity:.5;cursor:default}
+main button.secondary{background:var(--btn-bg);color:var(--ink);border-color:var(--line2);margin-top:10px}main button.secondary:hover{background:var(--btn-hover);border-color:var(--line3)}
+.err{color:var(--bad);font-size:14px;margin-top:10px}.scopes{margin:12px 0 18px;padding-left:18px;color:var(--ink)}.scopes li{margin:0 0 6px}.scopes li::marker{color:var(--green)}
+.small{font-size:13px;color:var(--muted)}label .small{font-weight:400}
+code{font-size:.9em;background:var(--bg2);border:1px solid var(--line2);padding:1px 6px;border-radius:6px}ol{padding-left:18px;color:var(--ink2)}ol li{margin:0 0 6px}ol li::marker{color:var(--green)}.ok{color:var(--green-ink);font-weight:600}
+</style>${extraHead}</head><body><main><div class="top"><span class="brand">${MARK}${esc(service)}</span>${THEME_TOGGLE}</div>${body}</main><script>${THEME_JS}</script></body></html>`;
 }
 
 const SCOPE_TEXT: Record<string, string> = {

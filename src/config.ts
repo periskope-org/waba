@@ -31,6 +31,10 @@ const Env = z.object({
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default("waba.cloud <no-reply@waba.cloud>"),
 
+  /** "Continue with Google" on the console sign-in page. Off when unset. Redirect URI: <site>/login/google/callback. */
+  GOOGLE_OAUTH_CLIENT_ID: z.string().optional(),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().optional(),
+
   SERVICE_NAME: z.string().default("waba.cloud"),
 
   /** Who can create accounts: anyone, only with an invite code (create codes with the admin API), or no one. */
@@ -82,3 +86,10 @@ export const missingMetaConfig = (cfg: Config) =>
   (["META_APP_ID", "META_APP_SECRET", "META_ES_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"] as const).filter((k) => !cfg[k]);
 
 export const mcpUrl = (cfg: Config) => new URL("/mcp", cfg.PUBLIC_URL).toString();
+
+/** The website and console origin: PUBLIC_URL without a leading "mcp." (https://mcp.waba.cloud → https://waba.cloud). */
+export function siteOrigin(cfg: Config) {
+  const u = new URL(cfg.PUBLIC_URL);
+  u.hostname = u.hostname.replace(/^mcp\./, "");
+  return u.origin;
+}

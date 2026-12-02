@@ -389,3 +389,67 @@ export const auditLog = pgTable(
   },
   (t) => [index("audit_account_idx").on(t.accountId, t.createdAt)],
 );
+
+// ───────────────────────────── Console (web app) ─────────────────────────────
+
+/**
+ * People in an account (workspace). The owner is the account's email. Invited people have
+ * joinedAt = null until they first sign in. Roles: owner (one), admin (manage keys, webhooks, team),
+ * member (view everything, change nothing).
+ */
+export const members = pgTable(
+  "members",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull().references(() => accounts.id),
+    email: text("email").notNull(),
+    role: text("role", { enum: ["owner", "admin", "member"] }).notNull(),
+    invitedBy: text("invited_by"),
+    joinedAt: ts("joined_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("members_account_email").on(t.accountId, t.email), index("members_email_idx").on(t.email)],
+);
+
+/** Signed-in console sessions (cookie holds the token; we store its hash). */
+export const webSessions = pgTable(
+  "web_sessions",
+  {
+    id: text("id").primaryKey(),
+    tokenHash: text("token_hash").notNull().unique(),
+    email: text("email").notNull(),
+    /** The workspace currently open in this session. */
+    accountId: text("account_id").notNull().references(() => accounts.id),
+    via: text("via", { enum: ["email", "google"] }).notNull(),
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+    lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+    expiresAt: ts("expires_at").notNull(),
+    revokedAt: ts("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("web_sessions_email_idx").on(t.email)],
+);
+
+/**
+ * Every MCP tool call and REST call made with an account's credentials. Bodies are kept 7 days
+ * (then nulled), rows 30 days. Message text inside bodies is masked in the console unless revealed.
+ */
+export const apiRequests = pgTable(
+  "api_requests",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    accountId: text("account_id").notNull(),
+    via: text("via").notNull(),
+    credentialId: text("credential_id").notNull(),
+    /** MCP tool name, or "METHOD /path" for REST. */
+    operation: text("operation").notNull(),
+    ok: boolean("ok").notNull(),
+    errorCode: text("error_code"),
+    durationMs: integer("duration_ms").notNull(),
+    request: jsonb("request").$type<unknown>(),
+    response: jsonb("response").$type<unknown>(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("api_requests_account_time_idx").on(t.accountId, t.createdAt), index("api_requests_time_idx").on(t.createdAt)],
+);
