@@ -25,7 +25,8 @@ describe("site", () => {
     const body = await html.text();
     expect(body).toContain("WhatsApp Cloud API");
     expect(body).toContain("Contact sales");
-    expect(body).toContain("Free for hobby projects");
+    expect(body).toContain("Free to use");
+    expect(body).toContain("id=\"faq\"");
     expect(body).toContain('rel="alternate" type="text/markdown"');
 
     for (const req of [fetch(base + "/", { headers: { accept: "text/markdown" } }), fetch(base + "/index.md"), fetch(base + "/llms.txt"), fetch(base + "/?format=md")]) {

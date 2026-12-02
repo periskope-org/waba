@@ -78,6 +78,31 @@ const CLIENTS: Client[] = [
 const siteUrl = (cfg: Config, path: string) => { const u = new URL(path, cfg.PUBLIC_URL); u.hostname = u.hostname.replace(/^mcp\./, ""); return u.href; };
 export const setupPrompt = (cfg: Config) => `Read ${siteUrl(cfg, "/setup.md")} and help me set up WhatsApp with waba.cloud.`;
 
+export function loginMarkdown(cfg: Config) {
+  return `# Log in
+
+waba.cloud has no dashboard. You log in from your AI app with a code sent to your email.
+
+## Already set up
+
+1. Open the AI app where you added waba.cloud (Claude, ChatGPT, Grok, Claude Code, Codex or Cursor).
+2. Ask: **"Show my waba.cloud account."**
+3. If it asks you to sign in, enter your email, then the 6-digit code we send you.
+
+That's it. From there, ask for anything: send a message, create a template, check what was delivered.
+
+## New to waba.cloud
+
+Follow the [setup guide](${siteUrl(cfg, "/setup")}), or paste this into ChatGPT, Claude or Grok:
+
+> ${setupPrompt(cfg)}
+
+## Trouble logging in
+
+Email support@waba.cloud from the address on your account.
+`;
+}
+
 export function setupMarkdown(cfg: Config) {
   const mcp = mcpUrl(cfg);
   const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
@@ -85,7 +110,7 @@ export function setupMarkdown(cfg: Config) {
 
 Instructions for an AI assistant helping a person connect WhatsApp Business through waba.cloud. Follow the steps in order, do the work yourself where you can, and ask the person only for what you cannot do (clicks in their app, the email code, the Facebook login).
 
-waba.cloud is a free, open-source WhatsApp Cloud API exposed as a remote MCP server: \`${mcp}\`. Free for hobby projects; for enterprise, email support@waba.cloud.
+waba.cloud is a free, open-source WhatsApp Cloud API exposed as a remote MCP server: \`${mcp}\`. Free to use; for enterprise (SLAs, compliance, dedicated support), email support@waba.cloud.
 
 ## 1. Connect the MCP server
 
@@ -142,7 +167,7 @@ export function homeMarkdown(cfg: Config) {
   const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
   return `# waba.cloud
 
-WhatsApp Cloud API for developers and their AI agents. Free for hobby projects, open source, no dashboard. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
+WhatsApp Cloud API for developers and their AI agents. Free to use, open source, no dashboard. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
 
 MCP server: \`${mcp}\`
 
@@ -314,6 +339,17 @@ const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link 
 
 const SALES = "mailto:support@waba.cloud?subject=waba.cloud%20Enterprise";
 
+const FAQ: [string, string][] = [
+  ["Is waba.cloud really free?", "Yes. waba.cloud doesn't charge for anything. Meta bills WhatsApp's own conversation fees, such as marketing and utility template messages, directly to your WhatsApp Business Account. Replies within 24 hours of a customer message are free from Meta too."],
+  ["Do I need a Meta developer account?", "No. Your AI opens a Meta sign-up link for you. You log in with Facebook, pick or create a business and verify your number. waba.cloud handles the app, tokens and webhooks."],
+  ["Can I keep using the WhatsApp Business app on my number?", "Yes. With Coexistence, your existing WhatsApp Business app number also works through the API. Chats stay on your phone and the API sees new messages too. Or use a fresh number on the Cloud API alone."],
+  ["Which AI apps work with it?", "Any app that supports MCP connectors: Claude, ChatGPT, Grok, Claude Code, Codex, Cursor and VS Code. Without MCP, your code can call the same API over HTTP and receive signed webhooks."],
+  ["How do I log in? Where is the dashboard?", "There isn't one. You log in from your AI app with a code sent to your email, then ask it what you need: send a message, create a template, check delivery. <a href=\"/login\">How to log in</a>."],
+  ["Will my number get banned?", "Built-in guardrails help prevent it: opt-in records, template checks before you submit, rate limits and quality monitoring that slows sending when your number's quality drops. You still need to follow WhatsApp's Business Messaging Policy."],
+  ["Can I host it myself?", `Yes. waba.cloud is open source under Apache-2.0. The <a href="${REPO}">GitHub repo</a> has everything you need to run it on your own infrastructure.`],
+  ["What does Enterprise include?", `Uptime and support SLAs, our SOC 2 and ISO 27001 reports, help with your security questionnaires and a dedicated WhatsApp group with our team. <a href="${SALES}">Contact sales</a>.`],
+];
+
 /** The mark: WhatsApp's speech-bubble ring with the handset swapped for a cloud, the way WhatsApp Business swaps it for a "B". */
 const MARK = `<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5BF08F"/><stop offset="1" stop-color="#14A048"/></linearGradient></defs>
 <rect width="32" height="32" rx="9" fill="url(#wg)"/>
@@ -347,17 +383,17 @@ footer h4{margin:0 0 14px;font-size:13px;font-weight:500;color:var(--ink)}footer
 footer p{color:var(--muted);margin:14px 0 0;font-size:13px;max-width:280px}
 footer .legal{grid-column:1/-1;border-top:1px solid var(--line);padding-top:24px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 @media (max-width:860px){nav .mid{display:none}nav .right{margin-left:auto}footer .wrap{grid-template-columns:1fr 1fr}}
-@media (max-width:560px){.wrap{padding:0 16px}nav .right .ghost{display:none}}`;
+@media (max-width:560px){.wrap{padding:0 16px}nav .right{gap:0}}`;
 
 const nav = () => `<nav id="nav"><div class="wrap">
 <a class="brand" href="/">${MARK}waba.cloud</a>
-<div class="mid"><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/setup">Docs</a><a href="${REPO}">GitHub</a></div>
-<div class="right"><a class="btn ghost" href="${SALES}">Contact sales</a><a class="btn" href="/#start">Get started</a></div>
+<div class="mid"><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a><a href="/setup">Docs</a></div>
+<div class="right"><a class="btn" href="/login">Log in</a></div>
 </div></nav>`;
 
 const footer = () => `<footer><div class="wrap">
 <div><a class="brand" href="/">${MARK}waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p></div>
-<div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="${SALES}">Enterprise</a></div>
+<div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
 <div class="col"><h4>Developers</h4><a href="/setup">Setup guide</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
 <div class="col"><h4>Company</h4><a href="mailto:support@waba.cloud">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
 <div class="legal"><span>© 2026 Periskope. Apache-2.0.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
@@ -475,7 +511,7 @@ function homePage(cfg: Config) {
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>waba.cloud · WhatsApp Cloud API for developers</title>
-<meta name="description" content="Send and receive WhatsApp messages from your code or your AI agent. Free for hobby projects.">
+<meta name="description" content="Send and receive WhatsApp messages from your code or your AI agent. Free to use.">
 <meta name="theme-color" content="#000">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(MARK.replace('class="mark" ', 'xmlns="http://www.w3.org/2000/svg" '))}">
 <link rel="alternate" type="text/markdown" href="/index.md">
@@ -561,6 +597,14 @@ ${[0, 1, 2, 3, 4, 5].map((i) => `.ev:nth-child(${i + 1}){animation-delay:${i * 1
 .plan ul{list-style:none;padding:0;margin:0 0 28px;display:grid;gap:10px;font-size:14px;color:var(--ink2);flex:1}
 .plan li{display:flex;gap:10px}.plan li::before{content:"";flex:none;width:16px;height:16px;margin-top:3px;border-radius:50%;background:#25d36622 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2 7 10.5l4.5-5' fill='none' stroke='%237ef0a8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px no-repeat}
 .fine{text-align:center;color:var(--muted);font-size:13px;margin-top:18px}
+.faq{max-width:760px;margin:40px auto 0;border-top:1px solid var(--line)}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{list-style:none;cursor:pointer;padding:22px 40px 22px 0;font-size:16px;font-weight:500;position:relative}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"";position:absolute;right:6px;top:50%;width:10px;height:10px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:translateY(-70%) rotate(45deg);transition:transform .2s}
+.faq details[open] summary::after{transform:translateY(-30%) rotate(-135deg)}
+.faq summary:hover{color:#fff}.faq details p{margin:-6px 0 22px;color:var(--ink2);font-size:15px;line-height:1.7;max-width:680px}
+.faq a{color:var(--ink);text-decoration:underline;text-decoration-color:#25d36688;text-underline-offset:3px}
 @media (max-width:960px){.hero{grid-template-columns:1fr;min-height:0;padding-top:56px}.viz{max-width:560px;margin:0 auto}.bento{grid-template-columns:1fr 1fr}.c2,.c3,.c6{grid-column:span 2}}
 @media (max-width:680px){.bento{grid-template-columns:1fr}.card{grid-column:span 1!important}.plans{grid-template-columns:1fr}.start{padding:28px 18px}.txt{transform:none}.more{opacity:1}}
 @media (prefers-reduced-motion:reduce){.track,.ev,.pulse{animation:none!important}.ev{opacity:1}}
@@ -570,8 +614,8 @@ ${nav()}
 <div class="hero">
 <div>
 <h1><span style="white-space:nowrap">WhatsApp Cloud API</span><br>for developers</h1>
-<p class="lede">Send and receive WhatsApp messages from your code or your AI agent. <b>Free for hobby projects.</b></p>
-<div class="cta"><a class="btn light lg" href="#start">Get started</a><a class="btn lg" href="${SALES}">Contact sales</a></div>
+<p class="lede">Send and receive WhatsApp messages from your code or your AI agent. <b>Free to use.</b></p>
+<div class="cta"><a class="btn light lg" href="#start">Get started</a><a class="btn ghost lg" href="/setup">Read the docs →</a></div>
 </div>
 <div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp messages by country. Hover a country to see its volume."></canvas><div class="tip" id="tip" hidden></div>
 <div class="live"><i></i><b id="tot">25,000</b> messages / sec <em>· hover a country · illustrative</em></div></div>
@@ -594,17 +638,22 @@ ${bento(cfg)}
 </section>
 
 <section id="pricing">
-<h2>Free for hobby projects</h2>
+<h2>Free to use</h2>
 <p class="sub">waba.cloud costs nothing. Meta bills template messages directly to your WhatsApp Business Account.</p>
 <div class="plans">
-<div class="plan hl"><h3>Hobby</h3><div class="price">Free</div><p>For side projects, prototypes and small businesses.</p>
+<div class="plan hl"><h3>Free</h3><div class="price">$0</div><p>Everything waba.cloud does, for anyone.</p>
 <ul><li>Every feature and API</li><li>Cloud API and Coexistence numbers</li><li>Signed webhooks with retries</li><li>Community support on GitHub</li></ul>
 <a class="btn light lg" href="#start">Get started</a></div>
-<div class="plan"><h3>Enterprise</h3><div class="price">Custom</div><p>For teams sending at scale with security and compliance needs.</p>
-<ul><li>Higher sending limits</li><li>Uptime SLA</li><li>Security reviews and compliance support</li><li>Dedicated support channel</li></ul>
+<div class="plan"><h3>Enterprise</h3><div class="price">Custom</div><p>For companies with security, compliance and support requirements.</p>
+<ul><li>Uptime and support SLAs</li><li>SOC 2 and ISO 27001 reports</li><li>Custom security questionnaires</li><li>Dedicated WhatsApp support group</li></ul>
 <a class="btn lg" href="${SALES}">Contact sales</a></div>
 </div>
 <p class="fine">Prefer to run it yourself? It's open source under Apache-2.0.</p>
+</section>
+
+<section id="faq">
+<h2>Questions</h2>
+<div class="faq">${FAQ.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>
 </section>
 </main>
 ${footer()}
@@ -657,6 +706,7 @@ export function mountSite(app: Express, cfg: Config) {
     "/privacy": { title: "Privacy · waba.cloud", md: privacyMarkdown },
     "/terms": { title: "Terms · waba.cloud", md: termsMarkdown },
     "/setup": { title: "Setup guide · waba.cloud", md: () => setupMarkdown(cfg) },
+    "/login": { title: "Log in · waba.cloud", md: () => loginMarkdown(cfg) },
   };
   const sendMd = (res: Response, md: string) => {
     res.type("text/markdown; charset=utf-8").set("cache-control", "public, max-age=300").send(md);
