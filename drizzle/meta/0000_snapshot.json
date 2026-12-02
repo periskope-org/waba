@@ -1,5 +1,5 @@
 {
-  "id": "92bb97e2-92fc-41e6-b0e0-17cb83bbb617",
+  "id": "b0097b9c-bc9c-40b7-86e4-76a16a567cf5",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -4544,7 +4544,7 @@
         },
         "workspaces_retention_check": {
           "name": "workspaces_retention_check",
-          "value": "message_retention_days BETWEEN 1 AND 3650"
+          "value": "message_retention_days BETWEEN 1 AND 395"
         }
       },
       "isRLSEnabled": false

@@ -109,10 +109,14 @@ The hosted service enforces per-account limits (messages per minute, new convers
 You need your own Meta app with WhatsApp, Tech Provider (or Solution Partner) status, and an Embedded Signup configuration. Follow **Meta app setup** above, set the env vars in `.env.example`, and point `plugin/.mcp.json` at your host with `WABA_MCP_URL`.
 
 ## Contributing and security
-Issues and PRs are welcome. Run `npm run typecheck && npm test` before opening a PR. Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md), not in public issues.
+Issues and PRs are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md): run `npm run typecheck && npm test`, and sign the [CLA](CLA.md) on your first pull request. Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md), not in public issues.
+
+How data is stored, named, migrated and retained: [docs/data-model.md](docs/data-model.md).
 
 ## License
-[Apache-2.0](LICENSE). WhatsApp and Meta are trademarks of Meta Platforms, Inc. This project is not affiliated with or endorsed by Meta.
+[GNU AGPL-3.0](LICENSE). You can use, change and self-host it freely. If you run a modified version as a network service, you must offer your users the source of your version.
+
+WhatsApp and Meta are trademarks of Meta Platforms, Inc. This project is not affiliated with or endorsed by Meta.
 
 ## Not done yet
 - MCP Apps UI (e.g. an onboarding card rendered inline in Claude/ChatGPT)

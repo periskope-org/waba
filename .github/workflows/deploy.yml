@@ -42,6 +42,12 @@ jobs:
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build -t "$IMAGE:$TAG" .
           docker push "$IMAGE:$TAG"
+      - name: Migrate database
+        # Runs pending migrations with the new image before any service rolls. Migrations must be
+        # backward compatible with the running code (expand, deploy, then contract in a later release).
+        run: |
+          gcloud run jobs update waba-migrate --project "$PROJECT" --region "$REGION" --image "$IMAGE:$TAG" --quiet
+          gcloud run jobs execute waba-migrate --project "$PROJECT" --region "$REGION" --wait --quiet
       - name: Deploy events, then api
         run: |
           gcloud run services update waba-events --project "$PROJECT" --region "$REGION" --image "$IMAGE:$TAG" --quiet

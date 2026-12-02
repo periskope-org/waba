@@ -113,6 +113,53 @@ resource "google_cloud_run_v2_service" "svc" {
   }
 }
 
+# Applies database migrations. The deploy workflow points it at the new image and runs it to completion
+# before rolling the services, which don't migrate on boot in production (they refuse to start if behind).
+resource "google_cloud_run_v2_job" "migrate" {
+  name                = "waba-migrate"
+  location            = var.region
+  deletion_protection = false
+
+  template {
+    task_count = 1
+    template {
+      service_account = google_service_account.runtime.email
+      max_retries     = 0
+      timeout         = "600s"
+      volumes {
+        name = "cloudsql"
+        cloud_sql_instance { instances = [google_sql_database_instance.pg.connection_name] }
+      }
+      containers {
+        image   = var.image
+        command = ["node", "--enable-source-maps", "dist/db/migrate.js"]
+        resources {
+          limits = { cpu = "1", memory = "512Mi" }
+        }
+        volume_mounts {
+          name       = "cloudsql"
+          mount_path = "/cloudsql"
+        }
+        env {
+          name = "DATABASE_URL"
+          value_source {
+            secret_key_ref {
+              secret  = local.secret_env.DATABASE_URL
+              version = "latest"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [google_secret_manager_secret_iam_member.runtime, google_secret_manager_secret_version.generated, google_project_iam_member.runtime]
+
+  lifecycle {
+    ignore_changes = [template[0].template[0].containers[0].image, client, client_version]
+  }
+}
+
 # Public through the load balancer only (ingress is internal + LB).
 resource "google_cloud_run_v2_service_iam_member" "public" {
   for_each = google_cloud_run_v2_service.svc

@@ -4,7 +4,7 @@ import { startDispatcher } from "./core/webhooks.js";
 import { startBroadcaster } from "./core/broadcasts.js";
 import { scanQuality } from "./core/quality.js";
 import { reprocessStale } from "./core/ingest.js";
-import { purgeRequestLog } from "./core/requestlog.js";
+import { startRetention } from "./core/retention.js";
 
 const { ctx, close } = await bootstrap();
 const role = ctx.cfg.ROLE;
@@ -20,12 +20,9 @@ if (role === "events" || (role === "all" && ctx.cfg.RUN_WORKER_IN_PROCESS)) {
   const q = setInterval(() => void scanQuality(ctx).catch((e) => ctx.log.error({ err: e }, "quality scan failed")), 3600_000);
   stops.push(async () => clearInterval(q));
   const t = setInterval(() => void reprocessStale(ctx).catch((e) => ctx.log.error({ err: e }, "reprocess failed")), 60_000);
-  // API request log retention: bodies 7 days, rows 30 days.
-  const p = setInterval(() => void purgeRequestLog(ctx).catch((e) => ctx.log.error({ err: e }, "request log purge failed")), 3600_000);
-  stops.push(async () => {
-    clearInterval(t);
-    clearInterval(p);
-  });
+  stops.push(async () => clearInterval(t));
+  // Partitions ahead, old months dropped, message content past retention removed (core/retention.ts).
+  stops.push(startRetention(ctx));
 }
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {

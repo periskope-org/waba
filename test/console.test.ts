@@ -3,7 +3,8 @@ import type { Server } from "node:http";
 import { makeCtx, makeWorkspace, seedNumber } from "./helpers.js";
 import { buildApp } from "../src/http/app.js";
 import { schema } from "../src/db/client.js";
-import { logRequest, maskBody, purgeRequestLog } from "../src/core/requestlog.js";
+import { logRequest, maskBody } from "../src/core/requestlog.js";
+import { runRetention } from "../src/core/retention.js";
 import { membershipsFor } from "../src/core/team.js";
 import * as bc from "../src/core/broadcasts.js";
 import { eq } from "drizzle-orm";
@@ -147,7 +148,7 @@ describe("console", () => {
     expect(audit).toContain("request.revealed");
 
     t.advance(8 * 86400_000);
-    await purgeRequestLog(t.ctx);
+    await runRetention(t.ctx);
     const after = (await t.ctx.db.select().from(schema.apiRequests).where(eq(schema.apiRequests.id, row.id)))[0]!;
     expect(after.request).toBeNull();
     t.advance(-8 * 86400_000);

@@ -481,7 +481,7 @@ CREATE TABLE "workspaces" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "workspaces_status_check" CHECK (status IN ('active', 'suspended')),
-	CONSTRAINT "workspaces_retention_check" CHECK (message_retention_days BETWEEN 1 AND 3650)
+	CONSTRAINT "workspaces_retention_check" CHECK (message_retention_days BETWEEN 1 AND 395)
 );
 --> statement-breakpoint
 ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -586,19 +586,19 @@ CREATE INDEX "workspace_members_user_idx" ON "workspace_members" USING btree ("u
 --> statement-breakpoint
 -- Log tables are partitioned by month. waba_ensure_partitions creates the months around now; the
 -- retention job (core/retention.ts) calls it daily and drops months past each table's retention.
-CREATE OR REPLACE FUNCTION waba_ensure_partitions(months_ahead int DEFAULT 2) RETURNS void
+CREATE OR REPLACE FUNCTION waba_ensure_partitions(months_ahead int DEFAULT 2, ref timestamptz DEFAULT now()) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
   t text;
   m date;
-  first date := date_trunc('month', now())::date - interval '1 month';
+  first date := (date_trunc('month', ref AT TIME ZONE 'UTC') - interval '1 month')::date;
 BEGIN
   FOREACH t IN ARRAY ARRAY['meta_webhooks', 'events', 'webhook_deliveries', 'webhook_attempts', 'api_requests', 'audit_log'] LOOP
     FOR i IN 0..(months_ahead + 1) LOOP
       m := (first + make_interval(months => i))::date;
       EXECUTE format(
         'CREATE TABLE IF NOT EXISTS %I PARTITION OF %I FOR VALUES FROM (%L) TO (%L)',
-        t || '_' || to_char(m, 'YYYY_MM'), t, m, (m + interval '1 month')::date
+        t || '_' || to_char(m, 'YYYY_MM'), t, m::timestamp AT TIME ZONE 'UTC', (m + interval '1 month')::timestamp AT TIME ZONE 'UTC'
       );
     END LOOP;
   END LOOP;

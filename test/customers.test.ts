@@ -6,7 +6,8 @@ import { schema } from "../src/db/client.js";
 import { pollEvents } from "../src/core/events.js";
 import * as msg from "../src/core/messages.js";
 import * as compliance from "../src/core/compliance.js";
-import { isBsuid, normAddress as recipientKey } from "../src/core/customers.js";
+import { isBsuid, normAddress as recipientKey, resolveCustomer, identitiesOf, chatFor } from "../src/core/customers.js";
+import { eq } from "drizzle-orm";
 import { AppError } from "../src/lib/errors.js";
 
 let t: Awaited<ReturnType<typeof makeCtx>>;
@@ -133,5 +134,54 @@ describe("usernames and business-scoped user ids", () => {
     const entry = (await compliance.listSuppressions(t.ctx, actor.workspaceId, {})).entries[0];
     expect(entry).toMatchObject({ wa_id: "14155550123", reason: "erased", scope: "all" });
     expect(await compliance.activeSuppression(t.ctx, actor.workspaceId, U)).toBeDefined();
+  });
+});
+
+describe("customers", () => {
+  it("merges two people into one when a message shows both ids, keeping history, chats, consent and the list", async () => {
+    // Known separately first: a phone from an import, a user id from a username chat.
+    await msg.recordOptIn(t.ctx, actor, { wa_id: "14155550123", source: "checkout" });
+    await processMetaPayload(t.ctx, fromUsername("hi", "wamid.m1"));
+    await compliance.addSuppressions(t.ctx, actor.workspaceId, "test", { wa_ids: [U], scope: "marketing", reason: "opted_out", source: "STOP" });
+    const before = await t.ctx.db.select().from(schema.customers).where(eq(schema.customers.workspaceId, actor.workspaceId));
+    expect(before.length).toBe(2);
+
+    // A message carrying both ids links them.
+    await processMetaPayload(t.ctx, withPhone("14155550123", "it's me", "wamid.m2"));
+    const live = (await t.ctx.db.select().from(schema.customers).where(eq(schema.customers.workspaceId, actor.workspaceId))).filter((c) => !c.mergedIntoId);
+    expect(live.length).toBe(1);
+    const keep = live[0]!;
+    expect((await identitiesOf(t.ctx, keep.id)).map((i) => i.value).sort()).toEqual(["14155550123", U].sort());
+
+    // One chat on the number, holding both messages.
+    const chats = await t.ctx.db.select().from(schema.chats).where(eq(schema.chats.customerId, keep.id));
+    expect(chats.length).toBe(1);
+    const msgs = await t.ctx.db.select().from(schema.messages).where(eq(schema.messages.chatId, chats[0]!.id));
+    expect(msgs.length).toBe(2);
+
+    // Consent and the do-not-contact entry followed the merge.
+    expect(await msg.activeConsent(t.ctx, keep.id)).toBeTruthy();
+    expect(await compliance.activeSuppression(t.ctx, actor.workspaceId, "+1 415 555 0123")).toBeDefined();
+    expect((await compliance.listSuppressions(t.ctx, actor.workspaceId, {})).entries.length).toBe(1);
+  });
+
+  it("finds the same customer from any of their ids and never duplicates identities", async () => {
+    const a = await resolveCustomer(t.ctx, actor.workspaceId, { phone: "14155550123" });
+    const b = await resolveCustomer(t.ctx, actor.workspaceId, { phone: "+1 (415) 555-0123", bsuid: U });
+    const c = await resolveCustomer(t.ctx, actor.workspaceId, { bsuid: U });
+    expect(b.id).toBe(a.id);
+    expect(c.id).toBe(a.id);
+    expect((await identitiesOf(t.ctx, a.id)).length).toBe(2);
+    const pn = (await t.ctx.db.select().from(schema.phoneNumbers))[0]!.id;
+    const ch1 = await chatFor(t.ctx, actor.workspaceId, pn, a.id);
+    const ch2 = await chatFor(t.ctx, actor.workspaceId, pn, a.id);
+    expect(ch2.id).toBe(ch1.id);
+  });
+
+  it("keeps workspaces apart: the same phone is a different customer in another workspace", async () => {
+    const other = await makeWorkspace(t.ctx, "other@shop.test");
+    const a = await resolveCustomer(t.ctx, actor.workspaceId, { phone: "14155550123" });
+    const b = await resolveCustomer(t.ctx, other.workspaceId, { phone: "14155550123" });
+    expect(b.id).not.toBe(a.id);
   });
 });

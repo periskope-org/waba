@@ -61,6 +61,12 @@ const Env = z.object({
     .string()
     .default("true")
     .transform((v) => v === "true"),
+  /**
+   * Apply pending migrations when the server starts. Default: on for dev and tests (PGlite), off in
+   * production, where the deploy runs them first as a separate job (npm run db:migrate) and the server
+   * refuses to start against a database that is behind.
+   */
+  MIGRATE_ON_BOOT: z.enum(["true", "false"]).optional(),
 });
 
 export type Config = z.infer<typeof Env>;

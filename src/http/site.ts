@@ -174,7 +174,7 @@ ${COOKBOOKS.map((c) => `- [${c.title}](${siteUrl(cfg, `/cookbook/${c.name}.md`)}
 
 ## Links
 
-- Code: ${REPO} (Apache-2.0)
+- Code: ${REPO} (AGPL-3.0)
 - Support: support@waba.cloud
 - Privacy: ${new URL("/privacy", cfg.PUBLIC_URL).href}
 - Terms: ${new URL("/terms", cfg.PUBLIC_URL).href}
@@ -196,7 +196,7 @@ waba.cloud is run by Periskope. This page says what we collect when you or your 
 - **WhatsApp Business:** the access token Meta issues when you connect a number, your WhatsApp Business Account and phone number details, and templates.
 - **Messages:** messages you send and receive through the service, their delivery status, and contacts' WhatsApp IDs, profile names and opt-in or opt-out records.
 - **Events and webhooks:** the events Meta sends us, and the payloads and results of deliveries to your webhook endpoints.
-- **Operational data:** IP addresses for rate limiting, and an audit log of actions on your account.
+- **Operational data:** IP addresses for rate limiting, and an audit log of actions in your workspace.
 
 ## How we use it
 
@@ -212,7 +212,11 @@ Access tokens, PINs and webhook secrets are encrypted at rest.
 
 ## Keeping and deleting
 
-We keep data while your account is active. To delete your account and its data, email [support@waba.cloud](mailto:support@waba.cloud). Messages already delivered stay on recipients' phones and with Meta under Meta's own terms.
+- **Message content:** 90 days by default (shorter on request). After that we keep only delivery status, timestamps and pricing, for 13 months.
+- **Events, webhook deliveries, raw Meta notifications and API request logs:** 30 days. API request and response bodies: 7 days.
+- **Activity log:** 2 years.
+- **Contacts' ids, consent and opt-out records:** while your workspace exists, so opt-outs keep working. Erasing a contact (contact_erase) removes their messages and profile but keeps them on the do-not-contact list.
+- **Your workspace:** until you ask us to delete it. Email [support@waba.cloud](mailto:support@waba.cloud). Messages already delivered stay on recipients' phones and with Meta under Meta's own terms.
 
 ## Contact
 
@@ -225,7 +229,7 @@ export function termsMarkdown() {
 
 Last updated 1 December 2026.
 
-These terms cover the hosted service at waba.cloud, run by Periskope. The code is open source under Apache-2.0; these terms apply to our hosted service, not to copies you run yourself.
+These terms cover the hosted service at waba.cloud, run by Periskope. The code is open source under the GNU AGPL-3.0; these terms apply to our hosted service, not to copies you run yourself.
 
 ## Using the service
 
@@ -348,7 +352,7 @@ const FAQ: [string, string][] = [
   ["Which AI apps work with it?", "Any app that supports MCP connectors: Claude, ChatGPT, Grok, Claude Code, Codex, Cursor and VS Code. Without MCP, your code can call the same API over HTTP and receive signed webhooks."],
   ["How do I log in? Where is the dashboard?", "Log in at <a href=\"/login\">waba.cloud/login</a> with Google or a code sent to your email. The console shows each number's status, your logs, webhooks, API keys and team. Your AI agent does the work: sending messages, managing templates and connecting numbers."],
   ["Will my number get banned?", "Built-in guardrails help prevent it: opt-in records, template checks before you submit, rate limits and quality monitoring that slows sending when your number's quality drops. You still need to follow WhatsApp's Business Messaging Policy."],
-  ["Can I host it myself?", `Yes. waba.cloud is open source under Apache-2.0. The <a href="${REPO}">GitHub repo</a> has everything you need to run it on your own infrastructure.`],
+  ["Can I host it myself?", `Yes. waba.cloud is open source under the AGPL-3.0. The <a href="${REPO}">GitHub repo</a> has everything you need to run it on your own infrastructure.`],
   ["What does Enterprise include?", `Uptime and support SLAs, our SOC 2 and ISO 27001 reports, help with your security questionnaires and a dedicated WhatsApp group with our team. <a href="${SALES}">Contact sales</a>.`],
 ];
 
@@ -422,7 +426,7 @@ const footer = () => `<footer><div class="wrap">
 <div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
 <div class="col"><h4>Developers</h4><a href="/setup">Setup guide</a><a href="/cookbook">Cookbooks</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
 <div class="col"><h4>Company</h4><a href="mailto:support@waba.cloud">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
-<div class="legal"><span>© 2026 Periskope. Apache-2.0.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
+<div class="legal"><span>© 2026 Periskope. AGPL-3.0.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
 </div></footer>`;
 
 const NAV_JS = `${THEME_JS}
@@ -534,7 +538,7 @@ ${card("c5", `<div class="gauge"><svg viewBox="0 0 120 70"><path d="M10 62a50 50
 ${card("c6", `<div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> git clone github.com/periskope-org/waba
 <span class="p">$</span> docker compose up
 <span class="ok">✓</span> waba ready on :8080
-<span class="ok">✓</span> Apache-2.0 · no lock-in</pre></div>`, `<path d="M9 18c-4 1-4-2-6-2m12 4v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>`, "Open source", "Use the hosted service for free, or run the same code on your own cloud.", REPO)}
+<span class="ok">✓</span> AGPL-3.0 · no lock-in</pre></div>`, `<path d="M9 18c-4 1-4-2-6-2m12 4v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>`, "Open source", "Use the hosted service for free, or run the same code on your own cloud.", REPO)}
 </div>`;
 }
 
@@ -679,7 +683,7 @@ ${bento(cfg)}
 <ul><li>Uptime and support SLAs</li><li>SOC 2 and ISO 27001 reports</li><li>Custom security questionnaires</li><li>Dedicated WhatsApp support group</li></ul>
 <a class="btn lg" href="${SALES}">Contact sales</a></div>
 </div>
-<p class="fine">Prefer to run it yourself? It's open source under Apache-2.0.</p>
+<p class="fine">Prefer to run it yourself? It's open source under the AGPL-3.0.</p>
 </section>
 
 <section id="faq">

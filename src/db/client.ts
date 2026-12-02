@@ -3,9 +3,11 @@ import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { migrate as migratePg } from "drizzle-orm/node-postgres/migrator";
 import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import * as schema from "./schema.js";
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -16,7 +18,26 @@ const migrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url)
 export interface DbHandle {
   db: Db;
   migrate(): Promise<void>;
+  /** Migrations in drizzle/ not yet applied to this database. */
+  pending(): Promise<string[]>;
   close(): Promise<void>;
+}
+
+/** Migration tags in the journal, in order. */
+export function migrationTags(): string[] {
+  const j = JSON.parse(readFileSync(`${migrationsFolder}/meta/_journal.json`, "utf8")) as { entries: Array<{ tag: string }> };
+  return j.entries.map((e) => e.tag);
+}
+
+async function pendingFor(db: Db): Promise<string[]> {
+  const tags = migrationTags();
+  try {
+    const res = await db.execute<{ n: number }>(sql`select count(*)::int as n from drizzle.__drizzle_migrations`);
+    const rows = (res as { rows?: { n: number }[] }).rows ?? (res as unknown as { n: number }[]);
+    return tags.slice(Number(rows[0]?.n ?? 0));
+  } catch {
+    return tags; // never migrated
+  }
 }
 
 /** Postgres when DATABASE_URL is set; otherwise embedded PGlite (in-memory, or on disk at PGLITE_DIR). */
@@ -37,6 +58,7 @@ export function openDb(opts: { databaseUrl?: string; pgliteDir?: string }): DbHa
           c.release();
         }
       },
+      pending: () => pendingFor(db),
       close: () => pool.end(),
     };
   }
@@ -45,6 +67,7 @@ export function openDb(opts: { databaseUrl?: string; pgliteDir?: string }): DbHa
   return {
     db,
     migrate: () => migratePglite(db as never, { migrationsFolder }),
+    pending: () => pendingFor(db),
     close: () => client.close(),
   };
 }

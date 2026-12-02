@@ -10,7 +10,15 @@ import type { Ctx } from "./context.js";
 export async function bootstrap(cfg: Config = loadConfig()) {
   const log = pino({ level: cfg.NODE_ENV === "production" ? "info" : "debug", redact: ["req.headers.authorization", "*.access_token", "*.api_key"] });
   const handle = openDb({ databaseUrl: cfg.DATABASE_URL, pgliteDir: cfg.PGLITE_DIR });
-  await handle.migrate();
+  const migrateOnBoot = cfg.MIGRATE_ON_BOOT ? cfg.MIGRATE_ON_BOOT === "true" : !(cfg.NODE_ENV === "production" && cfg.DATABASE_URL);
+  if (migrateOnBoot) await handle.migrate();
+  else {
+    const pending = await handle.pending();
+    if (pending.length) {
+      await handle.close();
+      throw new Error(`Database is behind by ${pending.length} migration(s) (${pending.join(", ")}). Run the migrate job first (npm run db:migrate).`);
+    }
+  }
   const ctx: Ctx = {
     cfg,
     db: handle.db,

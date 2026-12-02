@@ -54,13 +54,13 @@ export const workspaces = pgTable(
     restrictions: jsonb("restrictions").$type<Partial<Record<"sending" | "marketing" | "templates", { reason: string; until: string | null; by: string; at: string }>>>().notNull().default({}),
     /** Guided setup: interview answers and steps the human confirmed or skipped. See core/setup.ts. */
     setup: jsonb("setup").$type<SetupState>().notNull().default({}),
-    /** Message content (payloads) is cleared after this many days; metadata stays 13 months. */
+    /** Message content (payloads) is cleared after this many days (1-395); the rows go after 395 days. */
     messageRetentionDays: integer("message_retention_days").notNull().default(90),
     createdBy: text("created_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [oneOf("workspaces_status_check", "status", WORKSPACE_STATUS), check("workspaces_retention_check", sql`message_retention_days BETWEEN 1 AND 3650`)],
+  (t) => [oneOf("workspaces_status_check", "status", WORKSPACE_STATUS), check("workspaces_retention_check", sql`message_retention_days BETWEEN 1 AND 395`)],
 );
 
 export interface SetupState {

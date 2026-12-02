@@ -3,8 +3,6 @@ import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 
 const { apiRequests } = schema;
-export const BODY_RETENTION_MS = 7 * 86400_000;
-export const ROW_RETENTION_MS = 30 * 86400_000;
 const MAX_BODY_CHARS = 16_000;
 
 function cap(v: unknown): unknown {
@@ -52,14 +50,6 @@ export async function getRequest(ctx: Ctx, workspaceId: string, id: number) {
 }
 
 /** Bodies older than 7 days are dropped; rows older than 30 days are deleted. */
-export async function purgeRequestLog(ctx: Ctx) {
-  const now = ctx.now().getTime();
-  await ctx.db
-    .update(apiRequests)
-    .set({ request: null, response: null })
-    .where(and(lt(apiRequests.createdAt, new Date(now - BODY_RETENTION_MS)), sql`(${apiRequests.request} is not null or ${apiRequests.response} is not null)`));
-  await ctx.db.delete(apiRequests).where(lt(apiRequests.createdAt, new Date(now - ROW_RETENTION_MS)));
-}
 
 const MASK_KEYS = new Set(["text", "body", "caption", "content", "message", "footer", "header", "title", "description", "preview"]);
 
