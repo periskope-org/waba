@@ -87,7 +87,7 @@ const publicEndpoint = (e: typeof webhookEndpoints.$inferSelect) => ({
   url: e.url,
   description: e.description,
   event_types: e.eventTypes.length ? e.eventTypes : ["*"],
-  phone_number_ids: e.phoneNumberIds,
+  phone_number_ids: e.metaPhoneNumberIds,
   status: e.status,
   disabled_reason: e.disabledReason,
   consecutive_failures: e.consecutiveFailures,
@@ -97,8 +97,8 @@ const publicEndpoint = (e: typeof webhookEndpoints.$inferSelect) => ({
 
 export async function createEndpoint(
   ctx: Ctx,
-  accountId: string,
-  input: { url: string; eventTypes?: string[]; phoneNumberIds?: string[]; description?: string },
+  workspaceId: string,
+  input: { url: string; eventTypes?: string[]; phoneNumberIds?: string[]; description?: string; createdBy?: string },
 ) {
   await assertDeliverableUrl(ctx, input.url);
   const eventTypes = (input.eventTypes ?? []).filter((t) => t !== "*");
@@ -106,43 +106,44 @@ export async function createEndpoint(
   const count = await ctx.db
     .select({ n: sql<number>`count(*)::int` })
     .from(webhookEndpoints)
-    .where(and(eq(webhookEndpoints.accountId, accountId), isNull(webhookEndpoints.deletedAt)));
+    .where(and(eq(webhookEndpoints.workspaceId, workspaceId), isNull(webhookEndpoints.deletedAt)));
   if ((count[0]?.n ?? 0) >= 20) throw new AppError("limit_reached", "An account can have at most 20 webhook endpoints.", "Delete an unused endpoint first.");
   const secret = newWebhookSecret();
   const [row] = await ctx.db
     .insert(webhookEndpoints)
     .values({
-      id: newId("we"),
-      accountId,
+      id: newId("whk"),
+      workspaceId,
       url: input.url,
       description: input.description,
       eventTypes,
-      phoneNumberIds: input.phoneNumberIds ?? [],
+      metaPhoneNumberIds: input.phoneNumberIds ?? [],
+      createdBy: input.createdBy,
       secretSealed: ctx.sealer.seal(secret),
     })
     .returning();
   return { ...publicEndpoint(row!), secret };
 }
 
-async function loadEndpoint(ctx: Ctx, accountId: string, id: string) {
+async function loadEndpoint(ctx: Ctx, workspaceId: string, id: string) {
   const ep = await ctx.db.query.webhookEndpoints.findFirst({
-    where: and(eq(webhookEndpoints.id, id), eq(webhookEndpoints.accountId, accountId), isNull(webhookEndpoints.deletedAt)),
+    where: and(eq(webhookEndpoints.id, id), eq(webhookEndpoints.workspaceId, workspaceId), isNull(webhookEndpoints.deletedAt)),
   });
   if (!ep) throw new AppError("not_found", `Webhook endpoint ${id} not found`, "Call webhook_list to see endpoints.", 404);
   return ep;
 }
 
-export async function listEndpoints(ctx: Ctx, accountId: string) {
+export async function listEndpoints(ctx: Ctx, workspaceId: string) {
   const rows = await ctx.db
     .select()
     .from(webhookEndpoints)
-    .where(and(eq(webhookEndpoints.accountId, accountId), isNull(webhookEndpoints.deletedAt)))
+    .where(and(eq(webhookEndpoints.workspaceId, workspaceId), isNull(webhookEndpoints.deletedAt)))
     .orderBy(desc(webhookEndpoints.createdAt));
   return rows.map(publicEndpoint);
 }
 
-export async function getEndpoint(ctx: Ctx, accountId: string, id: string) {
-  const ep = await loadEndpoint(ctx, accountId, id);
+export async function getEndpoint(ctx: Ctx, workspaceId: string, id: string) {
+  const ep = await loadEndpoint(ctx, workspaceId, id);
   const stats = await ctx.db
     .select({ status: webhookDeliveries.status, n: sql<number>`count(*)::int` })
     .from(webhookDeliveries)
@@ -153,11 +154,11 @@ export async function getEndpoint(ctx: Ctx, accountId: string, id: string) {
 
 export async function updateEndpoint(
   ctx: Ctx,
-  accountId: string,
+  workspaceId: string,
   id: string,
   patch: { url?: string; eventTypes?: string[]; phoneNumberIds?: string[]; description?: string; status?: "active" | "paused" },
 ) {
-  const ep = await loadEndpoint(ctx, accountId, id);
+  const ep = await loadEndpoint(ctx, workspaceId, id);
   if (patch.url) await assertDeliverableUrl(ctx, patch.url);
   if (patch.eventTypes) validateEventTypes(patch.eventTypes.filter((t) => t !== "*"));
   const reenabling = patch.status === "active" && ep.status !== "active";
@@ -166,7 +167,7 @@ export async function updateEndpoint(
     .set({
       url: patch.url ?? ep.url,
       eventTypes: patch.eventTypes ? patch.eventTypes.filter((t) => t !== "*") : ep.eventTypes,
-      phoneNumberIds: patch.phoneNumberIds ?? ep.phoneNumberIds,
+      metaPhoneNumberIds: patch.phoneNumberIds ?? ep.metaPhoneNumberIds,
       description: patch.description ?? ep.description,
       status: patch.status ?? ep.status,
       ...(reenabling ? { disabledReason: null, consecutiveFailures: 0 } : {}),
@@ -177,8 +178,8 @@ export async function updateEndpoint(
   return publicEndpoint(row!);
 }
 
-export async function deleteEndpoint(ctx: Ctx, accountId: string, id: string) {
-  await loadEndpoint(ctx, accountId, id);
+export async function deleteEndpoint(ctx: Ctx, workspaceId: string, id: string) {
+  await loadEndpoint(ctx, workspaceId, id);
   await ctx.db.transaction(async (tx) => {
     await tx.update(webhookEndpoints).set({ deletedAt: ctx.now(), status: "disabled", disabledReason: "deleted" }).where(eq(webhookEndpoints.id, id));
     await tx
@@ -190,8 +191,8 @@ export async function deleteEndpoint(ctx: Ctx, accountId: string, id: string) {
 }
 
 /** New secret now; the old one keeps signing (as a second signature) for 24h so receivers can roll over. */
-export async function rotateSecret(ctx: Ctx, accountId: string, id: string) {
-  const ep = await loadEndpoint(ctx, accountId, id);
+export async function rotateSecret(ctx: Ctx, workspaceId: string, id: string) {
+  const ep = await loadEndpoint(ctx, workspaceId, id);
   const secret = newWebhookSecret();
   await ctx.db
     .update(webhookEndpoints)
@@ -206,10 +207,10 @@ export async function rotateSecret(ctx: Ctx, accountId: string, id: string) {
 }
 
 /** Send a webhook.test event to one endpoint right now and report what the receiver said. */
-export async function testEndpoint(ctx: Ctx, accountId: string, id: string) {
-  await loadEndpoint(ctx, accountId, id);
+export async function testEndpoint(ctx: Ctx, workspaceId: string, id: string) {
+  await loadEndpoint(ctx, workspaceId, id);
   const ev = await emitEvent(ctx, {
-    accountId,
+    workspaceId,
     type: "webhook.test",
     data: { message: "This is a test event. If you can read this, your endpoint works." },
     onlyEndpointId: id,
@@ -225,12 +226,12 @@ export async function testEndpoint(ctx: Ctx, accountId: string, id: string) {
 
 export async function listDeliveries(
   ctx: Ctx,
-  accountId: string,
+  workspaceId: string,
   q: { endpointId?: string; status?: "pending" | "succeeded" | "failed" | "cancelled"; eventId?: string; limit?: number },
 ) {
   let eventSeq: number | undefined;
   if (q.eventId) {
-    const ev = await ctx.db.query.events.findFirst({ where: and(eq(events.accountId, accountId), eq(events.id, q.eventId)) });
+    const ev = await ctx.db.query.events.findFirst({ where: and(eq(events.workspaceId, workspaceId), eq(events.id, q.eventId)) });
     if (!ev) return [];
     eventSeq = ev.seq;
   }
@@ -240,7 +241,7 @@ export async function listDeliveries(
     .innerJoin(events, eq(events.seq, webhookDeliveries.eventSeq))
     .where(
       and(
-        eq(webhookDeliveries.accountId, accountId),
+        eq(webhookDeliveries.workspaceId, workspaceId),
         q.endpointId ? eq(webhookDeliveries.endpointId, q.endpointId) : sql`true`,
         q.status ? eq(webhookDeliveries.status, q.status) : sql`true`,
         eventSeq !== undefined ? eq(webhookDeliveries.eventSeq, eventSeq) : sql`true`,
@@ -264,9 +265,9 @@ export async function listDeliveries(
   }));
 }
 
-export async function getDeliveryAttempts(ctx: Ctx, accountId: string, deliveryId: string) {
+export async function getDeliveryAttempts(ctx: Ctx, workspaceId: string, deliveryId: string) {
   const d = await ctx.db.query.webhookDeliveries.findFirst({
-    where: and(eq(webhookDeliveries.id, deliveryId), eq(webhookDeliveries.accountId, accountId)),
+    where: and(eq(webhookDeliveries.id, deliveryId), eq(webhookDeliveries.workspaceId, workspaceId)),
   });
   if (!d) throw new AppError("not_found", `Delivery ${deliveryId} not found`, "Call webhook_deliveries to list deliveries.", 404);
   const attempts = await ctx.db.select().from(webhookAttempts).where(eq(webhookAttempts.deliveryId, deliveryId)).orderBy(desc(webhookAttempts.attemptedAt));
@@ -285,17 +286,17 @@ export async function getDeliveryAttempts(ctx: Ctx, accountId: string, deliveryI
  */
 export async function replay(
   ctx: Ctx,
-  accountId: string,
+  workspaceId: string,
   input: { endpointId: string; eventIds?: string[]; since?: string; until?: string; onlyFailed?: boolean },
 ) {
-  const ep = await loadEndpoint(ctx, accountId, input.endpointId);
+  const ep = await loadEndpoint(ctx, workspaceId, input.endpointId);
   if (ep.status === "disabled") throw new AppError("endpoint_disabled", "This endpoint is disabled.", "Re-enable it with webhook_update status=active first.");
   let seqs: number[];
   if (input.eventIds?.length) {
     const rows = await ctx.db
       .select({ seq: events.seq })
       .from(events)
-      .where(and(eq(events.accountId, accountId), inArray(events.id, input.eventIds)));
+      .where(and(eq(events.workspaceId, workspaceId), inArray(events.id, input.eventIds)));
     seqs = rows.map((r) => r.seq);
   } else {
     const since = input.since ? new Date(input.since) : new Date(ctx.now().getTime() - 3 * 86400_000);
@@ -317,7 +318,7 @@ export async function replay(
       const rows = await ctx.db
         .select({ seq: events.seq, type: events.type })
         .from(events)
-        .where(and(eq(events.accountId, accountId), gte(events.createdAt, since), lte(events.createdAt, until)));
+        .where(and(eq(events.workspaceId, workspaceId), gte(events.createdAt, since), lte(events.createdAt, until)));
       const { typeMatches } = await import("./events.js");
       seqs = rows.filter((r) => r.type !== "webhook.test" && typeMatches(ep.eventTypes, r.type)).map((r) => r.seq);
     }
@@ -325,7 +326,7 @@ export async function replay(
   if (seqs.length > 5000) throw new AppError("too_many", `That would replay ${seqs.length} events.`, "Narrow the time window (max 5000 per replay).");
   if (seqs.length) {
     await ctx.db.insert(webhookDeliveries).values(
-      seqs.map((seq) => ({ id: newId("dlv"), accountId, endpointId: ep.id, eventSeq: seq, isReplay: true, nextAttemptAt: ctx.now() })),
+      seqs.map((seq) => ({ id: newId("dlv"), workspaceId, endpointId: ep.id, eventSeq: seq, isReplay: true, nextAttemptAt: ctx.now() })),
     );
   }
   return { endpoint_id: ep.id, queued: seqs.length };

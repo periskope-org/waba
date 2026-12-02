@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createHmac } from "node:crypto";
-import { makeCtx, makeAccount, seedNumber } from "./helpers.js";
+import { makeCtx, makeWorkspace, seedNumber } from "./helpers.js";
 import type { Actor } from "../src/context.js";
 import { processMetaPayload, verifyMetaSignature } from "../src/core/ingest.js";
 import { pollEvents } from "../src/core/events.js";
@@ -13,7 +13,7 @@ let t: Awaited<ReturnType<typeof makeCtx>>;
 let actor: Actor;
 beforeEach(async () => {
   t = await makeCtx();
-  actor = await makeAccount(t.ctx);
+  actor = await makeWorkspace(t.ctx);
 });
 afterEach(() => t.close());
 
@@ -60,19 +60,19 @@ describe("Meta webhook ingest", () => {
   });
 
   it("turns inbound messages into events, contacts and an open service window", async () => {
-    await seedNumber(t.ctx, actor.accountId);
+    await seedNumber(t.ctx, actor.workspaceId);
     await processMetaPayload(t.ctx, inbound("14155550123", "hi there"));
     await processMetaPayload(t.ctx, inbound("14155550123", "hi there")); // Meta retry → no duplicate
-    const { events } = await pollEvents(t.ctx, actor.accountId, {});
+    const { events } = await pollEvents(t.ctx, actor.workspaceId, {});
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ type: "message.received", phone_number_id: "222", data: { from: "14155550123", profile_name: "Jo", type: "text" } });
     t.advance(0);
-    const c = await msg.contactInfo(t.ctx, actor.accountId, "222", "+1 415 555 0123");
+    const c = await msg.contactInfo(t.ctx, actor.workspaceId, "222", "+1 415 555 0123");
     expect(c.profile_name).toBe("Jo");
   });
 
   it("maps statuses, template reviews and offboarding", async () => {
-    await seedNumber(t.ctx, actor.accountId);
+    await seedNumber(t.ctx, actor.workspaceId);
     await processMetaPayload(t.ctx, {
       object: "whatsapp_business_account",
       entry: [
@@ -86,28 +86,28 @@ describe("Meta webhook ingest", () => {
         },
       ],
     });
-    const types = (await pollEvents(t.ctx, actor.accountId, {})).events.map((e) => e.type);
-    expect(types).toEqual(["message.delivered", "template.status_updated", "waba.disconnected"]);
-    await expect(waba.wabaFor(t.ctx, actor.accountId, "111")).rejects.toThrow(/disconnected/);
+    const types = (await pollEvents(t.ctx, actor.workspaceId, {})).events.map((e) => e.type);
+    expect(types).toEqual(["message.delivered", "template.status_updated", "whatsapp_account.disconnected"]);
+    await expect(waba.wabaFor(t.ctx, actor.workspaceId, "111")).rejects.toThrow(/disconnected/);
   });
 
   it("records coexistence echoes and STOP opt-outs", async () => {
-    await seedNumber(t.ctx, actor.accountId, { mode: "coexistence" });
+    await seedNumber(t.ctx, actor.workspaceId, { mode: "coexistence" });
     await processMetaPayload(t.ctx, {
       object: "whatsapp_business_account",
       entry: [{ id: "111", changes: [{ field: "smb_message_echoes", value: { metadata: { phone_number_id: "222" }, message_echoes: [{ from: "15550100000", to: "14155550123", id: "wamid.e1", timestamp: "1796119200", type: "text", text: { body: "sent from app" } }] } }] }],
     });
     await processMetaPayload(t.ctx, inbound("14155550123", "STOP", "wamid.stop"));
-    const evs = (await pollEvents(t.ctx, actor.accountId, {})).events;
+    const evs = (await pollEvents(t.ctx, actor.workspaceId, {})).events;
     expect(evs.map((e) => e.type)).toEqual(["message.echo", "message.received", "contact.opted_out"]);
-    const c = await msg.contactInfo(t.ctx, actor.accountId, "222", "14155550123");
+    const c = await msg.contactInfo(t.ctx, actor.workspaceId, "222", "14155550123");
     expect(c.do_not_contact).toMatchObject({ reason: "opted_out", scope: "marketing" });
   });
 });
 
 describe("sending guardrails", () => {
   beforeEach(async () => {
-    await seedNumber(t.ctx, actor.accountId);
+    await seedNumber(t.ctx, actor.workspaceId);
     t.meta.on("POST", /^\/222\/messages$/, () => ({ messages: [{ id: "wamid.out" + Math.random() }] }));
   });
 
@@ -163,7 +163,7 @@ describe("sending guardrails", () => {
       expect((e as AppError).code).toBe("meta_132001");
       expect((e as AppError).hint).toMatch(/template_list/);
     }
-    const [m] = await msg.listMessages(t.ctx, actor.accountId, {});
+    const [m] = await msg.listMessages(t.ctx, actor.workspaceId, {});
     expect(m!.status).toBe("failed");
   });
 });
@@ -184,19 +184,19 @@ describe("onboarding", () => {
     const s = await waba.startOnboarding(t.ctx, actor, { mode: "cloud_api" });
     const token = new URL(s.url).pathname.split("/").pop()!;
     await waba.completeOnboarding(t.ctx, token, { code: "c0de", event: "FINISH", wabaId: "555", phoneNumberId: "666", businessId: "777" });
-    const st = await waba.getOnboarding(t.ctx, actor.accountId, s.onboarding_id);
+    const st = await waba.getOnboarding(t.ctx, actor.workspaceId, s.onboarding_id);
     expect(st.status).toBe("completed");
     expect(st.steps.map((x) => x.step)).toEqual(["token_exchanged", "waba_saved", "app_subscribed", "phone_saved", "phone_registered"]);
     expect(t.meta.called("GET", /^\/oauth\/access_token$/)[0]!.query.get("code")).toBe("c0de");
     const pin = t.meta.called("POST", /^\/666\/register$/)[0]!.body.pin;
     expect(pin).toMatch(/^\d{6}$/);
     expect((await waba.revealPin(t.ctx, actor, "666")).pin).toBe(pin);
-    const [p] = await waba.listPhones(t.ctx, actor.accountId);
+    const [p] = await waba.listPhones(t.ctx, actor.workspaceId);
     expect(p).toMatchObject({ phone_number_id: "666", mode: "cloud_api", registered: true, waba_id: "555" });
-    expect((await pollEvents(t.ctx, actor.accountId, {})).events.map((e) => e.type)).toEqual(["onboarding.completed"]);
+    expect((await pollEvents(t.ctx, actor.workspaceId, {})).events.map((e) => e.type)).toEqual(["onboarding.completed"]);
     // Business token is stored encrypted, never in plain text.
     const { schema } = await import("../src/db/client.js");
-    const [w] = await t.ctx.db.select().from(schema.wabas);
+    const [w] = await t.ctx.db.select().from(schema.whatsappAccounts);
     expect(w!.accessTokenSealed).not.toContain("biz-token-xyz");
   });
 
@@ -207,7 +207,7 @@ describe("onboarding", () => {
     await waba.completeOnboarding(t.ctx, token, { code: "c0de", event: "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", wabaId: "555", phoneNumberId: "666" });
     expect(t.meta.called("POST", /^\/666\/register$/)).toHaveLength(0);
     expect(t.meta.called("POST", /^\/666\/smb_app_data$/).map((c) => c.body.sync_type)).toEqual(["smb_app_state_sync", "history"]);
-    const [p] = await waba.listPhones(t.ctx, actor.accountId);
+    const [p] = await waba.listPhones(t.ctx, actor.workspaceId);
     expect(p!.mode).toBe("coexistence");
     expect(await code(waba.registerPhone(t.ctx, actor, "666"))).toBe("not_applicable");
     expect(await code(waba.updateProfile(t.ctx, actor, "666", { about: "x" }))).toBe("not_supported_in_coexistence");
@@ -220,11 +220,11 @@ describe("onboarding", () => {
     await waba.completeOnboarding(t.ctx, tok1, { code: "a", event: "FINISH", wabaId: "555", phoneNumberId: "666" });
     expect(await code(waba.completeOnboarding(t.ctx, tok1, { code: "a", event: "FINISH", wabaId: "555", phoneNumberId: "666" }))).toBe("invalid_state");
 
-    const other = await makeAccount(t.ctx, "intruder@evil.test");
+    const other = await makeWorkspace(t.ctx, "intruder@evil.test");
     const s2 = await waba.startOnboarding(t.ctx, other, { mode: "cloud_api" });
     const tok2 = new URL(s2.url).pathname.split("/").pop()!;
     expect(await code(waba.completeOnboarding(t.ctx, tok2, { code: "b", event: "FINISH", wabaId: "555", phoneNumberId: "666" }))).toBe("waba_taken");
-    expect((await waba.getOnboarding(t.ctx, other.accountId, s2.onboarding_id)).status).toBe("failed");
+    expect((await waba.getOnboarding(t.ctx, other.workspaceId, s2.onboarding_id)).status).toBe("failed");
   });
 });
 

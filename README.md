@@ -89,7 +89,7 @@ waba.cloud runs on Google Cloud: Cloud Run (`waba-api` and `waba-events`, one im
 | claude.ai / Cowork | Settings → Connectors → Add custom connector → `${PUBLIC_URL}/mcp` |
 | ChatGPT / Codex | Plugin from `plugin/` (`.codex-plugin/plugin.json`), or in `~/.codex/config.toml`: `[mcp_servers.whatsapp] url = "${PUBLIC_URL}/mcp"` then `codex mcp login whatsapp` |
 | OpenAI Responses API | `{"type":"mcp","server_label":"whatsapp","server_url":"${PUBLIC_URL}/mcp","authorization":"<api key>"}` |
-| Any headless agent | Call `account_signup` / `account_verify` on `${PUBLIC_URL}/mcp/signup` (or `POST /v1/signup`, `/v1/signup/verify`) → API key → `Authorization: Bearer wk_live_…` on `/mcp` |
+| Any headless agent | Call `signup_start` / `signup_verify` on `${PUBLIC_URL}/mcp/signup` (or `POST /v1/signup`, `/v1/signup/verify`) → API key → `Authorization: Bearer wk_live_…` on `/mcp` |
 
 ## Webhooks for customers
 Payload: `{ id, cursor, type, created_at, account_id, waba_id, phone_number_id, data }`.
@@ -103,7 +103,7 @@ Headers:
 Delivery is at least once and not strictly ordered. Retries: 10s, 1m, 5m, 30m, 2h, 5h, 10h, 24h, 24h.
 
 ## Abuse controls
-The hosted service enforces per-account limits (messages per minute, new conversations per day, templates per day), restricts marketing automatically when recipients fail or opt out at high rates, and gives operators kill switches through an admin API. Agents see limits, usage and any restriction in `account_get`. Details and the admin API: [docs/operations.md](docs/operations.md).
+The hosted service enforces per-account limits (messages per minute, new conversations per day, templates per day), restricts marketing automatically when recipients fail or opt out at high rates, and gives operators kill switches through an admin API. Agents see limits, usage and any restriction in `workspace_get`. Details and the admin API: [docs/operations.md](docs/operations.md).
 
 ## Self-hosting
 You need your own Meta app with WhatsApp, Tech Provider (or Solution Partner) status, and an Embedded Signup configuration. Follow **Meta app setup** above, set the env vars in `.env.example`, and point `plugin/.mcp.json` at your host with `WABA_MCP_URL`.

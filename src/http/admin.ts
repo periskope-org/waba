@@ -3,16 +3,16 @@
  * Every call needs `Authorization: Bearer <ADMIN_TOKEN>` and is written to the audit log.
  */
 import express, { type Request, type Response, type NextFunction } from "express";
-import { desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Ctx } from "../context.js";
 import { schema } from "../db/client.js";
 import { AppError } from "../lib/errors.js";
 import { safeEqual } from "../lib/crypto.js";
-import { audit } from "../core/accounts.js";
+import { audit } from "../core/access.js";
 import * as safety from "../core/safety.js";
 
-const { accounts, phoneNumbers, wabas, auditLog } = schema;
+const { workspaces, workspaceMembers, users, phoneNumbers, whatsappAccounts, auditLog } = schema;
 
 const Scope = z.enum(safety.SCOPES);
 const Restrict = z.object({ scope: Scope, reason: z.string().min(3).max(500), hours: z.number().positive().max(24 * 365).nullable().default(null) });
@@ -67,41 +67,43 @@ export function adminRouter(ctx: Ctx) {
     h(async (req) => {
       const q = String(req.query.q ?? "").trim();
       const rows = await ctx.db
-        .select({ id: accounts.id, email: accounts.email, name: accounts.name, status: accounts.status, created_at: accounts.createdAt })
-        .from(accounts)
-        .where(q ? or(ilike(accounts.email, `%${q}%`), ilike(accounts.name, `%${q}%`), eq(accounts.id, q)) : sql`true`)
-        .orderBy(desc(accounts.createdAt))
+        .select({ id: workspaces.id, owner_email: users.email, name: workspaces.name, status: workspaces.status, created_at: workspaces.createdAt })
+        .from(workspaces)
+        .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.role, "owner")))
+        .leftJoin(users, eq(users.id, workspaceMembers.userId))
+        .where(q ? or(ilike(users.email, `%${q}%`), ilike(workspaces.name, `%${q}%`), eq(workspaces.id, q)) : sql`true`)
+        .orderBy(desc(workspaces.createdAt))
         .limit(100);
-      return { accounts: rows };
+      return { workspaces: rows };
     }),
   );
 
   r.get(
     "/accounts/:id",
     h(async (req) => {
-      const a = await ctx.db.query.accounts.findFirst({ where: eq(accounts.id, id(req)) });
+      const a = await ctx.db.query.workspaces.findFirst({ where: eq(workspaces.id, id(req)) });
       if (!a) throw new AppError("not_found", "Account not found", undefined, 404);
-      const ws = await ctx.db.select({ waba_id: wabas.wabaId, name: wabas.name, status: wabas.status }).from(wabas).where(eq(wabas.accountId, a.id));
+      const ws = await ctx.db.select({ waba_id: whatsappAccounts.metaWabaId, name: whatsappAccounts.name, status: whatsappAccounts.status }).from(whatsappAccounts).where(eq(whatsappAccounts.workspaceId, a.id));
       const phones = await ctx.db
         .select({
-          phone_number_id: phoneNumbers.phoneNumberId,
+          phone_number_id: phoneNumbers.metaPhoneNumberId,
           display: phoneNumbers.displayPhoneNumber,
           mode: phoneNumbers.mode,
-          quality: phoneNumbers.qualityRating,
-          messaging_limit: phoneNumbers.messagingLimit,
-          paused: phoneNumbers.sendingPausedReason,
+          quality: phoneNumbers.metaQualityRating,
+          messaging_limit: phoneNumbers.metaMessagingLimit,
+          paused: phoneNumbers.marketingPausedReason,
         })
         .from(phoneNumbers)
-        .where(eq(phoneNumbers.accountId, a.id));
+        .where(eq(phoneNumbers.workspaceId, a.id));
       const log = await ctx.db
         .select({ at: auditLog.createdAt, actor: auditLog.actor, action: auditLog.action, target: auditLog.target, detail: auditLog.detail })
         .from(auditLog)
-        .where(eq(auditLog.accountId, a.id))
+        .where(eq(auditLog.workspaceId, a.id))
         .orderBy(desc(auditLog.createdAt))
         .limit(50);
       return {
-        account: { id: a.id, email: a.email, name: a.name, status: a.status, suspended_reason: a.suspendedReason, policy: a.policy, created_at: a.createdAt },
-        wabas: ws,
+        workspace: { id: a.id, owner_email: await safety.ownerEmail(ctx, a.id), name: a.name, status: a.status, suspended_reason: a.suspendedReason, policy: a.policy, created_at: a.createdAt },
+        whatsapp_accounts: ws,
         phone_numbers: phones,
         ...(await safety.safetySummary(ctx, a.id)),
         recent_audit: log,
@@ -144,14 +146,14 @@ export function adminRouter(ctx: Ctx) {
     "/accounts/:id/policy",
     h(async (req) => {
       const patch = Policy.parse(req.body);
-      const a = await ctx.db.query.accounts.findFirst({ where: eq(accounts.id, id(req)) });
+      const a = await ctx.db.query.workspaces.findFirst({ where: eq(workspaces.id, id(req)) });
       if (!a) throw new AppError("not_found", "Account not found", undefined, 404);
       const policy: Record<string, unknown> = { ...a.policy };
       for (const [k, v] of Object.entries(patch)) {
         if (v === null) delete policy[k];
         else policy[k] = v;
       }
-      await ctx.db.update(accounts).set({ policy }).where(eq(accounts.id, a.id));
+      await ctx.db.update(workspaces).set({ policy }).where(eq(workspaces.id, a.id));
       await audit(ctx, a.id, by, "account.policy_updated", a.id, patch);
       return { policy, ...(await safety.safetySummary(ctx, a.id)) };
     }),

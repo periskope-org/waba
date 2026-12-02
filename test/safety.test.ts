@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { Server } from "node:http";
 import { eq } from "drizzle-orm";
-import { makeCtx, makeAccount, seedNumber } from "./helpers.js";
+import { makeCtx, makeWorkspace, seedNumber } from "./helpers.js";
 import type { Actor } from "../src/context.js";
 import { schema } from "../src/db/client.js";
 import * as msg from "../src/core/messages.js";
 import * as tpl from "../src/core/templates.js";
 import * as waba from "../src/core/waba.js";
-import * as accounts from "../src/core/accounts.js";
+import * as access from "../src/core/access.js";
 import * as safety from "../src/core/safety.js";
 import { processMetaPayload } from "../src/core/ingest.js";
 import { pollEvents } from "../src/core/events.js";
@@ -32,8 +32,8 @@ async function code(e: Promise<unknown>) {
 let wamidN = 0;
 async function setup(over: Record<string, string> = {}) {
   t = await makeCtx(over);
-  actor = await makeAccount(t.ctx);
-  await seedNumber(t.ctx, actor.accountId);
+  actor = await makeWorkspace(t.ctx);
+  await seedNumber(t.ctx, actor.workspaceId);
   t.meta.on("POST", /^\/222\/messages$/, () => ({ messages: [{ id: `wamid.out${++wamidN}` }] }));
   t.meta.on("GET", /^\/111\/message_templates$/, (r) =>
     r.query.get("name") === "promo"
@@ -112,10 +112,10 @@ describe("sending limits", () => {
 
   it("raises the daily cap once Meta trusts a number", async () => {
     await setup({ LIMIT_NEW_CONVERSATIONS_PER_DAY: "1", LIMIT_NEW_CONVERSATIONS_PER_DAY_TRUSTED: "3" });
-    const before = await safety.safetySummary(t.ctx, actor.accountId);
+    const before = await safety.safetySummary(t.ctx, actor.workspaceId);
     expect(before.limits).toMatchObject({ new_conversations_per_day: 1, trusted: false });
-    await t.ctx.db.update(schema.phoneNumbers).set({ messagingLimit: "TIER_1K" }).where(eq(schema.phoneNumbers.phoneNumberId, "222"));
-    const after = await safety.safetySummary(t.ctx, actor.accountId);
+    await t.ctx.db.update(schema.phoneNumbers).set({ metaMessagingLimit: "TIER_1K" }).where(eq(schema.phoneNumbers.metaPhoneNumberId, "222"));
+    const after = await safety.safetySummary(t.ctx, actor.workspaceId);
     expect(after.limits).toMatchObject({ new_conversations_per_day: 3, trusted: true });
     for (const n of nums(3)) await util(n);
     expect(await code(util(nums(1, 3)[0]!))).toBe("daily_limit_reached");
@@ -139,14 +139,14 @@ describe("automatic restrictions", () => {
     const sent = [];
     for (const n of to) sent.push(await util(n));
     await processMetaPayload(t.ctx, statusFailed(sent[0]!.wamid!, to[0]!, 131049));
-    expect(Object.keys((await safety.safetySummary(t.ctx, actor.accountId)).restrictions)).toEqual([]); // 25%: at the line
+    expect(Object.keys((await safety.safetySummary(t.ctx, actor.workspaceId)).restrictions)).toEqual([]); // 25%: at the line
     await processMetaPayload(t.ctx, statusFailed(sent[1]!.wamid!, to[1]!, 131026));
 
-    const s = await safety.safetySummary(t.ctx, actor.accountId);
+    const s = await safety.safetySummary(t.ctx, actor.workspaceId);
     expect(s.restrictions.marketing?.reason).toMatch(/50% of the 4 people/);
     expect(await code(promo(to[2]!))).toBe("marketing_restricted");
     expect((await util(to[2]!)).status).toBe("accepted"); // utility still flows
-    const evs = (await pollEvents(t.ctx, actor.accountId, {})).events.filter((e) => e.type === "account.restricted");
+    const evs = (await pollEvents(t.ctx, actor.workspaceId, {})).events.filter((e) => e.type === "workspace.restricted");
     expect(evs).toHaveLength(1);
     expect(evs[0]!.data).toMatchObject({ scope: "marketing", by: "automatic" });
     expect((t.ctx.mailer as any).sent.at(-1)).toMatchObject({ to: "ops@waba.test" });
@@ -179,21 +179,21 @@ describe("automatic restrictions", () => {
         },
       ],
     });
-    expect((await safety.safetySummary(t.ctx, actor.accountId)).restrictions.marketing?.reason).toMatch(/opted out/);
+    expect((await safety.safetySummary(t.ctx, actor.workspaceId)).restrictions.marketing?.reason).toMatch(/opted out/);
   });
 
   it("stops all sending for review after repeated restrictions", async () => {
     await setup();
     safety.HEALTH.maxTemplateRejectionsPerDay = 1;
-    await safety.restrict(t.ctx, actor.accountId, "marketing", "first", { hours: 1, by: "system" });
+    await safety.restrict(t.ctx, actor.workspaceId, "marketing", "first", { hours: 1, by: "system" });
     t.advance(2 * 3600_000);
-    await safety.restrict(t.ctx, actor.accountId, "marketing", "second", { hours: 1, by: "system" });
+    await safety.restrict(t.ctx, actor.workspaceId, "marketing", "second", { hours: 1, by: "system" });
     t.advance(2 * 3600_000);
     await processMetaPayload(t.ctx, {
       object: "whatsapp_business_account",
       entry: [{ id: "111", changes: [{ field: "message_template_status_update", value: { event: "REJECTED", message_template_id: 9, message_template_name: "x", message_template_language: "en_US", reason: "SPAM" } }] }],
     });
-    const s = await safety.safetySummary(t.ctx, actor.accountId);
+    const s = await safety.safetySummary(t.ctx, actor.workspaceId);
     expect(s.restrictions.templates).toBeTruthy();
     expect(s.restrictions.sending).toMatchObject({ until: null });
     let err: AppError | undefined;
@@ -204,8 +204,8 @@ describe("automatic restrictions", () => {
 
   it("does not alert twice for the same active restriction", async () => {
     await setup();
-    expect(await safety.restrict(t.ctx, actor.accountId, "templates", "a", { hours: 24, by: "system" })).toBe(true);
-    expect(await safety.restrict(t.ctx, actor.accountId, "templates", "b", { hours: 24, by: "system" })).toBe(false);
+    expect(await safety.restrict(t.ctx, actor.workspaceId, "templates", "a", { hours: 24, by: "system" })).toBe(true);
+    expect(await safety.restrict(t.ctx, actor.workspaceId, "templates", "b", { hours: 24, by: "system" })).toBe(false);
   });
 });
 
@@ -223,26 +223,26 @@ describe("kill switches", () => {
 describe("signup gates", () => {
   it("invite mode needs a single-use code", async () => {
     t = await makeCtx({ SIGNUP_MODE: "invite" });
-    expect(await code(accounts.startEmailChallenge(t.ctx, { email: "a@acme.test", purpose: "signup" }))).toBe("invite_required");
+    expect(await code(access.startEmailChallenge(t.ctx, { email: "a@acme.test", purpose: "signup" }))).toBe("invite_required");
     const [inv] = await safety.createInvites(t.ctx, 1);
-    const ch = await accounts.startEmailChallenge(t.ctx, { email: "a@acme.test", purpose: "signup", inviteCode: inv });
+    const ch = await access.startEmailChallenge(t.ctx, { email: "a@acme.test", purpose: "signup", inviteCode: inv });
     const otp = (t.mailer.sent.at(-1)!.subject.match(/(\d{6})/) ?? [])[1]!;
-    const acct = await accounts.verifyEmailChallenge(t.ctx, { challengeId: ch.challengeId, code: otp });
+    const acct = await access.verifyEmailChallenge(t.ctx, { challengeId: ch.challengeId, code: otp });
     expect(acct.email).toBe("a@acme.test");
-    expect(await code(accounts.startEmailChallenge(t.ctx, { email: "b@acme.test", purpose: "signup", inviteCode: inv }))).toBe("invite_invalid");
-    // Existing accounts sign in without one.
-    expect(await code(accounts.startEmailChallenge(t.ctx, { email: "a@acme.test", purpose: "login" }))).toBe("no_error");
+    expect(await code(access.startEmailChallenge(t.ctx, { email: "b@acme.test", purpose: "signup", inviteCode: inv }))).toBe("invite_invalid");
+    // Existing workspaces sign in without one.
+    expect(await code(access.startEmailChallenge(t.ctx, { email: "a@acme.test", purpose: "login" }))).toBe("no_error");
   });
 
   it("blocks disposable email, closed signups and too many codes from one IP", async () => {
     t = await makeCtx({ LIMIT_SIGNUPS_PER_IP_PER_HOUR: "2" });
-    expect(await code(accounts.startEmailChallenge(t.ctx, { email: "x@mailinator.com", purpose: "signup" }))).toBe("email_not_allowed");
-    await accounts.startEmailChallenge(t.ctx, { email: "a@acme.test", purpose: "signup", ip: "203.0.113.9" });
-    await accounts.startEmailChallenge(t.ctx, { email: "b@acme.test", purpose: "signup", ip: "203.0.113.9" });
-    expect(await code(accounts.startEmailChallenge(t.ctx, { email: "c@acme.test", purpose: "signup", ip: "203.0.113.9" }))).toBe("rate_limited");
-    expect(await code(accounts.startEmailChallenge(t.ctx, { email: "c@acme.test", purpose: "signup", ip: "203.0.113.10" }))).toBe("no_error");
+    expect(await code(access.startEmailChallenge(t.ctx, { email: "x@mailinator.com", purpose: "signup" }))).toBe("email_not_allowed");
+    await access.startEmailChallenge(t.ctx, { email: "a@acme.test", purpose: "signup", ip: "203.0.113.9" });
+    await access.startEmailChallenge(t.ctx, { email: "b@acme.test", purpose: "signup", ip: "203.0.113.9" });
+    expect(await code(access.startEmailChallenge(t.ctx, { email: "c@acme.test", purpose: "signup", ip: "203.0.113.9" }))).toBe("rate_limited");
+    expect(await code(access.startEmailChallenge(t.ctx, { email: "c@acme.test", purpose: "signup", ip: "203.0.113.10" }))).toBe("no_error");
     await safety.setFlags(t.ctx, { signups_disabled: true }, "test");
-    expect(await code(accounts.startEmailChallenge(t.ctx, { email: "d@acme.test", purpose: "signup" }))).toBe("signups_closed");
+    expect(await code(access.startEmailChallenge(t.ctx, { email: "d@acme.test", purpose: "signup" }))).toBe("signups_closed");
   });
 });
 
@@ -266,7 +266,7 @@ describe("admin API", () => {
   });
 
   it("restricts, clears, suspends and sets limits", async () => {
-    const id = actor.accountId;
+    const id = actor.workspaceId;
     let r = await call("POST", `/accounts/${id}/restrict`, { scope: "sending", reason: "manual review" });
     expect((await r.json()).restrictions.sending).toMatchObject({ reason: "manual review", until: null, by: "operator" });
     expect(await code(util(nums(1)[0]!))).toBe("sending_restricted");
@@ -276,15 +276,15 @@ describe("admin API", () => {
     r = await call("PATCH", `/accounts/${id}/policy`, { new_conversations_per_day: 7, trusted: true });
     expect((await r.json()).limits).toMatchObject({ new_conversations_per_day: 7, trusted: true });
 
-    const key = await accounts.createApiKey(t.ctx, id, "k");
-    expect(await accounts.verifyApiKey(t.ctx, key.apiKey)).not.toBeNull();
+    const key = await access.createApiKey(t.ctx, id, "k");
+    expect(await access.verifyApiKey(t.ctx, key.apiKey)).not.toBeNull();
     await call("POST", `/accounts/${id}/suspend`, { reason: "spam reports" });
-    expect(await accounts.verifyApiKey(t.ctx, key.apiKey)).toBeNull();
+    expect(await access.verifyApiKey(t.ctx, key.apiKey)).toBeNull();
     const detail = await (await call("GET", `/accounts/${id}`)).json();
-    expect(detail.account).toMatchObject({ status: "suspended", suspended_reason: "spam reports" });
+    expect(detail.workspace).toMatchObject({ status: "suspended", suspended_reason: "spam reports" });
     expect((await (await call("GET", "/health")).json()).needs_attention[0].id).toBe(id);
     await call("POST", `/accounts/${id}/unsuspend`);
-    expect(await accounts.verifyApiKey(t.ctx, key.apiKey)).not.toBeNull();
+    expect(await access.verifyApiKey(t.ctx, key.apiKey)).not.toBeNull();
   });
 
   it("issues invites and flips flags", async () => {

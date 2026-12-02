@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { eq } from "drizzle-orm";
-import { makeCtx, makeAccount, seedNumber } from "./helpers.js";
+import { makeCtx, makeWorkspace, seedNumber } from "./helpers.js";
 import type { Actor } from "../src/context.js";
 import { processMetaPayload } from "../src/core/ingest.js";
 import { pollEvents } from "../src/core/events.js";
@@ -13,9 +13,8 @@ let actor: Actor;
 const PHONE = "14155550123";
 beforeEach(async () => {
   t = await makeCtx();
-  actor = await makeAccount(t.ctx);
-  await seedNumber(t.ctx, actor.accountId);
-  await t.ctx.db.update(schema.wabas).set({ businessId: "999" }).where(eq(schema.wabas.wabaId, "111"));
+  actor = await makeWorkspace(t.ctx);
+  await seedNumber(t.ctx, actor.workspaceId, { businessId: "999" });
   t.meta.on("GET", /^\/111\/message_templates$/, (r) => ({
     data: [{ id: "tpl", name: r.query.get("name"), language: "en_US", category: r.query.get("name") === "promo" ? "MARKETING" : "UTILITY", status: "APPROVED", components: [] }],
   }));
@@ -32,7 +31,7 @@ const send = (name: string, extra: Partial<msg.SendInput> = {}) => msg.sendMessa
 describe("Marketing Messages API", () => {
   it("onboards a WABA and then routes only marketing templates through it", async () => {
     t.meta.on("GET", /^\/111$/, () => ({ marketing_messages_onboarding_status: "ELIGIBLE", disable_marketing_messages_on_cloud_api: false }));
-    expect(await mm.marketingStatus(t.ctx, actor.accountId, "111")).toMatchObject({ status: "ELIGIBLE", marketing_templates_sent_via: "cloud_api" });
+    expect(await mm.marketingStatus(t.ctx, actor.workspaceId, "111")).toMatchObject({ status: "ELIGIBLE", marketing_templates_sent_via: "cloud_api" });
     await send("promo");
     expect(t.meta.called("POST", /^\/222\/messages$/).length).toBe(1);
 
@@ -40,7 +39,7 @@ describe("Marketing Messages API", () => {
     expect(await mm.requestOnboarding(t.ctx, actor, "111")).toMatchObject({ status: "REQUEST_SENT" });
 
     await processMetaPayload(t.ctx, wrap("account_update", { event: "MM_LITE_TERMS_SIGNED", waba_info: { waba_id: "111", owner_business_id: "999" } }));
-    expect((await pollEvents(t.ctx, actor.accountId, { types: ["waba.marketing_messages_onboarded"] })).events.length).toBe(1);
+    expect((await pollEvents(t.ctx, actor.workspaceId, { types: ["whatsapp_account.marketing_messages_onboarded"] })).events.length).toBe(1);
 
     const out = await send("promo", { message_activity_sharing: true });
     expect(out).toMatchObject({ sent_via: "marketing_messages_api" });
@@ -69,7 +68,7 @@ describe("Marketing Messages API", () => {
         user_actions: [{ action_type: "marketing_messages_link_click", from: PHONE, timestamp: nowTs(), context: { id: "wamid.mm1" }, marketing_messages_link_click_data: { click_component: "CTA_BUTTON", click_id: "c1", tracking_token: "tt" } }],
       }),
     );
-    const ev = (await pollEvents(t.ctx, actor.accountId, { types: ["message.link_clicked"] })).events[0]!;
+    const ev = (await pollEvents(t.ctx, actor.workspaceId, { types: ["message.link_clicked"] })).events[0]!;
     expect(ev.data).toMatchObject({ from: PHONE, wamid: "wamid.mm1", click: { click_id: "c1" } });
   });
 });

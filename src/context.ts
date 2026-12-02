@@ -20,9 +20,11 @@ export interface Ctx {
 
 /** Who is calling: resolved from an OAuth access token or an API key. */
 export interface Actor {
-  accountId: string;
+  workspaceId: string;
   via: "oauth" | "api_key" | "broadcast";
   /** OAuth client id or API key id. */
   credentialId: string;
   scopes: string[];
+  /** The person behind an OAuth grant (API keys belong to the workspace, not a person). */
+  userId?: string;
 }

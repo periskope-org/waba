@@ -5,7 +5,7 @@ import { newId } from "../lib/ids.js";
 import { checkTemplateCreate } from "./safety.js";
 import { AppError } from "../lib/errors.js";
 import { wabaFor } from "./waba.js";
-import { audit, actorLabel } from "./accounts.js";
+import { audit, actorLabel } from "./access.js";
 
 const { templates } = schema;
 
@@ -169,34 +169,34 @@ const publicTemplate = (t: Record<string, any>) => ({
   components: t.components,
 });
 
-async function cache(ctx: Ctx, accountId: string, wabaRef: string, t: Record<string, any>) {
+async function cache(ctx: Ctx, workspaceId: string, whatsappAccountId: string, t: Record<string, any>) {
   const values = {
     name: t.name,
     language: t.language,
     category: t.category,
-    status: t.status,
+    metaStatus: t.status,
     rejectedReason: t.rejected_reason ?? null,
-    qualityScore: t.quality_score?.score ?? null,
+    metaQualityScore: t.quality_score?.score ?? null,
     components: t.components ?? [],
     updatedAt: ctx.now(),
   };
   await ctx.db
     .insert(templates)
-    .values({ id: newId("tpl"), accountId, wabaRef, templateId: t.id, ...values })
-    .onConflictDoUpdate({ target: templates.templateId, set: values });
+    .values({ id: newId("tpl"), workspaceId, whatsappAccountId, metaTemplateId: t.id, ...values })
+    .onConflictDoUpdate({ target: [templates.whatsappAccountId, templates.metaTemplateId], set: values });
 }
 
-export async function listTemplates(ctx: Ctx, accountId: string, wabaId: string, q: { status?: string; name?: string; limit?: number; after?: string }) {
-  const { waba, token } = await wabaFor(ctx, accountId, wabaId);
+export async function listTemplates(ctx: Ctx, workspaceId: string, wabaId: string, q: { status?: string; name?: string; limit?: number; after?: string }) {
+  const { waba, token } = await wabaFor(ctx, workspaceId, wabaId);
   const res = await ctx.graph.listTemplates(wabaId, token, { status: q.status, name: q.name, limit: q.limit ?? 50, after: q.after });
-  for (const t of res.data) await cache(ctx, accountId, waba.id, t);
+  for (const t of res.data) await cache(ctx, workspaceId, waba.id, t);
   return { templates: res.data.map(publicTemplate), next_cursor: res.paging?.next ? res.paging?.cursors?.after ?? null : null };
 }
 
-export async function getTemplate(ctx: Ctx, accountId: string, wabaId: string, templateId: string) {
-  const { waba, token } = await wabaFor(ctx, accountId, wabaId);
+export async function getTemplate(ctx: Ctx, workspaceId: string, wabaId: string, templateId: string) {
+  const { waba, token } = await wabaFor(ctx, workspaceId, wabaId);
   const t = await ctx.graph.getTemplate(templateId, token);
-  await cache(ctx, accountId, waba.id, { ...t, id: templateId });
+  await cache(ctx, workspaceId, waba.id, { ...t, id: templateId });
   return publicTemplate({ ...t, id: templateId });
 }
 
@@ -220,15 +220,15 @@ export async function createTemplate(ctx: Ctx, actor: Actor, wabaId: string, spe
     }
     return { dry_run: true, issues, payload: { name: spec.name, language: spec.language, category: spec.category, components } };
   }
-  await checkTemplateCreate(ctx, actor.accountId);
-  const { waba, token } = await wabaFor(ctx, actor.accountId, wabaId);
+  await checkTemplateCreate(ctx, actor.workspaceId);
+  const { waba, token } = await wabaFor(ctx, actor.workspaceId, wabaId);
   const body: Record<string, unknown> = { name: spec.name, language: spec.language, category: spec.category, components };
   if (spec.parameter_format) body.parameter_format = spec.parameter_format.toUpperCase();
   else if (vars(spec.body?.text ?? "").some((v) => !/^\d+$/.test(v))) body.parameter_format = "NAMED";
   if (spec.allow_category_change) body.allow_category_change = true;
   const res = await ctx.graph.createTemplate(wabaId, token, body);
-  await cache(ctx, actor.accountId, waba.id, { id: res.id, name: spec.name, language: spec.language, category: res.category, status: res.status, components });
-  await audit(ctx, actor.accountId, actorLabel(actor), "template.created", res.id, { name: spec.name });
+  await cache(ctx, actor.workspaceId, waba.id, { id: res.id, name: spec.name, language: spec.language, category: res.category, status: res.status, components });
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "template.created", res.id, { name: spec.name });
   return {
     id: res.id,
     status: res.status,
@@ -242,7 +242,7 @@ export async function createTemplate(ctx: Ctx, actor: Actor, wabaId: string, spe
 }
 
 export async function editTemplate(ctx: Ctx, actor: Actor, wabaId: string, templateId: string, patch: { category?: Category; spec?: Omit<TemplateSpec, "name" | "language" | "category"> }) {
-  const { token } = await wabaFor(ctx, actor.accountId, wabaId);
+  const { token } = await wabaFor(ctx, actor.workspaceId, wabaId);
   const current = await ctx.graph.getTemplate(templateId, token);
   if (!["APPROVED", "REJECTED", "PAUSED"].includes(current.status)) {
     throw new AppError("not_editable", `Templates in status ${current.status} cannot be edited.`, "Only APPROVED, REJECTED or PAUSED templates can be edited.");
@@ -259,7 +259,7 @@ export async function editTemplate(ctx: Ctx, actor: Actor, wabaId: string, templ
     body.components = buildComponents(full);
   }
   await ctx.graph.editTemplate(templateId, token, body);
-  await audit(ctx, actor.accountId, actorLabel(actor), "template.edited", templateId);
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "template.edited", templateId);
   return {
     id: templateId,
     submitted: true,
@@ -268,24 +268,24 @@ export async function editTemplate(ctx: Ctx, actor: Actor, wabaId: string, templ
 }
 
 export async function deleteTemplate(ctx: Ctx, actor: Actor, wabaId: string, input: { name: string; templateId?: string }) {
-  const { token } = await wabaFor(ctx, actor.accountId, wabaId);
+  const { token } = await wabaFor(ctx, actor.workspaceId, wabaId);
   await ctx.graph.deleteTemplate(wabaId, token, input.name, input.templateId);
-  if (input.templateId) await ctx.db.delete(templates).where(eq(templates.templateId, input.templateId));
-  else await ctx.db.delete(templates).where(and(eq(templates.accountId, actor.accountId), eq(templates.name, input.name)));
-  await audit(ctx, actor.accountId, actorLabel(actor), "template.deleted", input.templateId ?? input.name);
+  if (input.templateId) await ctx.db.delete(templates).where(eq(templates.metaTemplateId, input.templateId));
+  else await ctx.db.delete(templates).where(and(eq(templates.workspaceId, actor.workspaceId), eq(templates.name, input.name)));
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "template.deleted", input.templateId ?? input.name);
   return { deleted: true, note: "The name cannot be reused for 30 days if the template was approved." };
 }
 
 /** Cached lookup used by message_send guardrails. Refreshes from Meta on a miss. */
-export async function findTemplate(ctx: Ctx, accountId: string, wabaRef: string, wabaId: string, token: string, name: string, language: string) {
+export async function findTemplate(ctx: Ctx, workspaceId: string, whatsappAccountId: string, wabaId: string, token: string, name: string, language: string) {
   let t = await ctx.db.query.templates.findFirst({
-    where: and(eq(templates.wabaRef, wabaRef), eq(templates.name, name), eq(templates.language, language)),
+    where: and(eq(templates.whatsappAccountId, whatsappAccountId), eq(templates.name, name), eq(templates.language, language)),
   });
   if (!t) {
     const res = await ctx.graph.listTemplates(wabaId, token, { name, limit: 50 });
-    for (const row of res.data) await cache(ctx, accountId, wabaRef, row);
+    for (const row of res.data) await cache(ctx, workspaceId, whatsappAccountId, row);
     t = await ctx.db.query.templates.findFirst({
-      where: and(eq(templates.wabaRef, wabaRef), eq(templates.name, name), eq(templates.language, language)),
+      where: and(eq(templates.whatsappAccountId, whatsappAccountId), eq(templates.name, name), eq(templates.language, language)),
     });
   }
   return t ?? null;

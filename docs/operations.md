@@ -24,7 +24,7 @@ Replies inside the 24h window are never capped by the daily limit, and repeat me
 | Templates rejected by Meta | 5 or more | Creating templates, 24h |
 | Automatic restrictions in 7 days | 3 | All sending, until an operator clears it |
 
-Each restriction emits an `account.restricted` event to the customer, shows in `account_get`, and emails `OPERATOR_EMAIL`.
+Each restriction emits an `workspace.restricted` event to the customer, shows in `workspace_get`, and emails `OPERATOR_EMAIL`.
 
 ## Admin API
 

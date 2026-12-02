@@ -5,50 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1796115949589,
-      "tag": "0000_init",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1796128150792,
-      "tag": "0001_safety",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1796205256584,
-      "tag": "0002_console",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1796220858610,
-      "tag": "0003_compliance_setup",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1796222816528,
-      "tag": "0004_broadcasts",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1796224262847,
-      "tag": "0005_bsuid",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1796224524886,
-      "tag": "0006_marketing_messages",
+      "when": 1796230901051,
+      "tag": "0000_baseline",
       "breakpoints": true
     }
   ]

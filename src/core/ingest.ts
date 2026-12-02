@@ -1,5 +1,5 @@
 import { evaluateHealth } from "./safety.js";
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { and, eq, gt, isNull, lt } from "drizzle-orm";
 import type { Ctx } from "../context.js";
 import { schema } from "../db/client.js";
 import { hmacSha256Hex, safeEqual } from "../lib/crypto.js";
@@ -7,11 +7,13 @@ import { newId, sha256 } from "../lib/ids.js";
 import { handleInboundKeyword, handleMarketingStopped } from "./compliance.js";
 import { recordRecipientStatus } from "./broadcasts.js";
 import { emitEvent, type EventType } from "./events.js";
-import { upsertContact } from "./messages.js";
-import { bsuidChanged, linkIdentity } from "./identity.js";
+import { bsuidChanged, chatFor, resolveCustomer, type SeenIds } from "./customers.js";
 import { markOnboarded } from "./marketing.js";
+import { markDisconnected } from "./waba.js";
 
-const { metaWebhookLog, wabas, phoneNumbers, messages, templates } = schema;
+const { metaWebhooks, whatsappAccounts, phoneNumbers, messages, templates, chats } = schema;
+type WhatsappAccount = typeof whatsappAccounts.$inferSelect;
+type PhoneRow = typeof phoneNumbers.$inferSelect;
 
 export function verifyMetaSignature(appSecret: string, rawBody: Buffer, header: string | undefined): boolean {
   if (!appSecret || !header?.startsWith("sha256=")) return false;
@@ -20,33 +22,47 @@ export function verifyMetaSignature(appSecret: string, rawBody: Buffer, header: 
 
 /** Store first, process after: Meta wants a fast 200 and retries for 7 days if we don't answer. */
 export async function recordMetaWebhook(ctx: Ctx, rawBody: Buffer): Promise<number | null> {
-  const body = JSON.parse(rawBody.toString("utf8"));
+  const text = rawBody.toString("utf8");
+  const body = JSON.parse(text);
+  const bodyHash = sha256(text);
+  // Meta retries identical bodies; skip ones seen this week (downstream is idempotent anyway).
+  const seen = await ctx.db
+    .select({ id: metaWebhooks.id })
+    .from(metaWebhooks)
+    .where(and(eq(metaWebhooks.bodyHash, bodyHash), gt(metaWebhooks.receivedAt, new Date(ctx.now().getTime() - 7 * 86400_000))))
+    .limit(1);
+  if (seen.length) return null;
+  const metaWabaId = body?.entry?.[0]?.id ? String(body.entry[0].id) : null;
+  const waba = metaWabaId ? await connectedWaba(ctx, metaWabaId) : undefined;
   const rows = await ctx.db
-    .insert(metaWebhookLog)
-    .values({ bodyHash: sha256(rawBody.toString("utf8")), body })
-    .onConflictDoNothing()
-    .returning({ id: metaWebhookLog.id });
+    .insert(metaWebhooks)
+    .values({ bodyHash, body, metaWabaId, workspaceId: waba?.workspaceId ?? null, receivedAt: ctx.now() })
+    .returning({ id: metaWebhooks.id });
   return rows[0]?.id ?? null;
 }
 
+async function connectedWaba(ctx: Ctx, metaWabaId: string) {
+  return ctx.db.query.whatsappAccounts.findFirst({ where: and(eq(whatsappAccounts.metaWabaId, metaWabaId), eq(whatsappAccounts.status, "connected")) });
+}
+
 export async function processLogged(ctx: Ctx, logId: number) {
-  const row = await ctx.db.query.metaWebhookLog.findFirst({ where: eq(metaWebhookLog.id, logId) });
+  const row = await ctx.db.query.metaWebhooks.findFirst({ where: eq(metaWebhooks.id, logId) });
   if (!row || row.processedAt) return;
   try {
     await processMetaPayload(ctx, row.body);
-    await ctx.db.update(metaWebhookLog).set({ processedAt: ctx.now(), error: null }).where(eq(metaWebhookLog.id, logId));
+    await ctx.db.update(metaWebhooks).set({ processedAt: ctx.now(), error: null }).where(eq(metaWebhooks.id, logId));
   } catch (e) {
     ctx.log.error({ err: e, logId }, "meta webhook processing failed");
-    await ctx.db.update(metaWebhookLog).set({ error: (e as Error).message }).where(eq(metaWebhookLog.id, logId));
+    await ctx.db.update(metaWebhooks).set({ error: (e as Error).message }).where(eq(metaWebhooks.id, logId));
   }
 }
 
 /** Safety net: re-process anything that was stored but never finished (crash, deploy). */
 export async function reprocessStale(ctx: Ctx) {
   const stale = await ctx.db
-    .select({ id: metaWebhookLog.id })
-    .from(metaWebhookLog)
-    .where(and(isNull(metaWebhookLog.processedAt), lt(metaWebhookLog.receivedAt, new Date(ctx.now().getTime() - 60_000))))
+    .select({ id: metaWebhooks.id })
+    .from(metaWebhooks)
+    .where(and(isNull(metaWebhooks.processedAt), lt(metaWebhooks.receivedAt, new Date(ctx.now().getTime() - 60_000))))
     .limit(100);
   for (const r of stale) await processLogged(ctx, r.id);
   return stale.length;
@@ -57,10 +73,10 @@ type Change = { field: string; value: Record<string, any> };
 export async function processMetaPayload(ctx: Ctx, body: Record<string, any>) {
   if (body.object !== "whatsapp_business_account") return;
   for (const entry of body.entry ?? []) {
-    const wabaId = String(entry.id);
-    const waba = await ctx.db.query.wabas.findFirst({ where: eq(wabas.wabaId, wabaId) });
+    const metaWabaId = String(entry.id);
+    const waba = await connectedWaba(ctx, metaWabaId);
     if (!waba) {
-      ctx.log.warn({ wabaId }, "webhook for unknown WABA; ignoring");
+      ctx.log.warn({ metaWabaId }, "webhook for unknown WABA; ignoring");
       continue;
     }
     for (const change of (entry.changes ?? []) as Change[]) {
@@ -69,11 +85,21 @@ export async function processMetaPayload(ctx: Ctx, body: Record<string, any>) {
   }
 }
 
-async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, value }: Change) {
-  const accountId = waba.accountId;
+const STATUS_RANK: Record<string, number> = { queued: 0, accepted: 1, sent: 2, delivered: 3, read: 4, played: 5 };
+
+async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: Change) {
+  const workspaceId = waba.workspaceId;
   const pnId: string | undefined = value?.metadata?.phone_number_id;
-  const emit = (type: EventType, data: Record<string, unknown>, dedupeKey: string, phoneNumberId = pnId) =>
-    emitEvent(ctx, { accountId, type, wabaId: waba.wabaId, phoneNumberId, data, dedupeKey });
+  const phone: PhoneRow | undefined = pnId
+    ? await ctx.db.query.phoneNumbers.findFirst({ where: and(eq(phoneNumbers.metaPhoneNumberId, pnId), eq(phoneNumbers.whatsappAccountId, waba.id)) })
+    : undefined;
+  const emit = (type: EventType, data: Record<string, unknown>, dedupeKey: string, metaPhoneNumberId: string | undefined = pnId, customerId?: string) =>
+    emitEvent(ctx, { workspaceId, type, metaWabaId: waba.metaWabaId, metaPhoneNumberId, customerId, data, dedupeKey });
+  const person = (ids: SeenIds) => resolveCustomer(ctx, workspaceId, { metaBusinessId: waba.metaBusinessId, ...ids });
+  const needPhone = () => {
+    if (!phone) throw new Error(`webhook for unknown phone number ${pnId} on WABA ${waba.metaWabaId}`);
+    return phone;
+  };
 
   switch (field) {
     case "messages": {
@@ -86,105 +112,136 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
       }
       for (const m of value.messages ?? []) {
         const userId: string | undefined = m.from_user_id;
-        const person = people.get(userId ?? "") ?? people.get(m.from ?? "") ?? {};
+        const p = people.get(userId ?? "") ?? people.get(m.from ?? "") ?? {};
         if (m.type === "system" && (m.system?.type === "user_changed_number" || m.system?.type === "user_changed_user_id")) {
           const next = m.system.user_id ?? userId;
           const previous = m.system.previous_user_id;
           if (previous && next && previous !== next) {
-            await bsuidChanged(ctx, accountId, previous, next);
-            await emit("contact.identity_changed", { previous_user_id: previous, user_id: next, reason: m.system.type, wa_id: m.from ?? null }, `idc:${m.id}`);
+            const c = await bsuidChanged(ctx, workspaceId, previous, next, waba.metaBusinessId);
+            await emit("contact.identity_changed", { previous_user_id: previous, user_id: next, reason: m.system.type, wa_id: m.from ?? null, customer_id: c.id }, `idc:${m.id}`, pnId, c.id);
           }
         }
-        const from = (await linkIdentity(ctx, accountId, pnId!, { waId: m.from, userId, username: person.username }))!;
+        const pn = needPhone();
+        const customer = await person({ phone: m.from, bsuid: userId, parentBsuid: m.from_parent_user_id, profileName: p.name, username: p.username });
+        const from: string = m.from ?? userId;
         if (m.type === "contacts" && m.origin === "contact_request" && m.from && userId) {
-          await emit("contact.phone_shared", { wa_id: from, user_id: userId, username: person.username ?? null }, `ps:${m.id}`);
+          await emit("contact.phone_shared", { wa_id: m.from, user_id: userId, username: p.username ?? null, customer_id: customer.id }, `ps:${m.id}`, pnId, customer.id);
         }
         const at = new Date(Number(m.timestamp) * 1000);
-        await upsertContact(ctx, accountId, pnId!, from, { profileName: person.name, lastInboundAt: at, ...(userId ? { userId } : {}), ...(person.username ? { username: person.username } : {}) });
+        const chat = await chatFor(ctx, workspaceId, pn.id, customer.id);
+        const later = (d: Date | null) => (!d || at > d ? at : d);
+        await ctx.db.update(chats).set({ lastInboundAt: later(chat.lastInboundAt), lastMessageAt: later(chat.lastMessageAt), updatedAt: ctx.now() }).where(eq(chats.id, chat.id));
         await ctx.db
           .insert(messages)
-          .values({ id: newId("msg"), accountId, phoneNumberId: pnId!, waId: from, userId: userId ?? null, direction: "in", wamid: m.id, type: m.type, payload: m, status: "received", createdAt: at })
+          .values({ id: newId("msg"), workspaceId, chatId: chat.id, customerId: customer.id, phoneNumberId: pn.id, address: from, direction: "in", wamid: m.id, type: m.type, payload: m, status: "received", createdAt: at })
           .onConflictDoNothing();
         await emit(
           "message.received",
           {
             wamid: m.id,
             from,
+            customer_id: customer.id,
             user_id: userId ?? null,
-            username: person.username ?? null,
-            profile_name: person.name ?? null,
+            username: p.username ?? null,
+            profile_name: p.name ?? null,
             type: m.type,
             timestamp: at.toISOString(),
             message: m,
             reply_window_expires_at: new Date(at.getTime() + 24 * 3600_000).toISOString(),
           },
           `in:${m.id}`,
+          pnId,
+          customer.id,
         );
         // "STOP"-style opt-outs: record them so marketing is blocked automatically.
         const text: string = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? "";
-        if (text && (await handleInboundKeyword(ctx, { accountId, wabaId: waba.wabaId, phoneNumberId: pnId!, waId: from, text, wamid: m.id })) === "stop") {
-          await evaluateHealth(ctx, accountId);
+        if (text && (await handleInboundKeyword(ctx, { workspaceId, metaWabaId: waba.metaWabaId, metaPhoneNumberId: pnId!, customerId: customer.id, address: from, text, wamid: m.id })) === "stop") {
+          await evaluateHealth(ctx, workspaceId);
         }
       }
       // Marketing Messages API click tracking.
       for (const a of value.user_actions ?? []) {
         if (a.action_type !== "marketing_messages_link_click" && a.action_type !== "landing_page_view") continue;
-        const key = await linkIdentity(ctx, accountId, pnId!, { waId: a.from ?? a.wa_id, userId: a.from_user_id ?? a.user_id });
+        const phoneId = a.from ?? a.wa_id;
+        const bsuid = a.from_user_id ?? a.user_id;
+        const c = phoneId || bsuid ? await person({ phone: phoneId, bsuid }) : null;
         const click = a.marketing_messages_link_click_data ?? a.landing_page_view_data ?? null;
         await emit(
           "message.link_clicked",
-          { wamid: a.context?.id ?? a.message_id ?? null, from: key, action: a.action_type, click, timestamp: a.timestamp ? new Date(Number(a.timestamp) * 1000).toISOString() : null },
+          { wamid: a.context?.id ?? a.message_id ?? null, from: phoneId ?? bsuid ?? null, customer_id: c?.id ?? null, action: a.action_type, click, timestamp: a.timestamp ? new Date(Number(a.timestamp) * 1000).toISOString() : null },
           `click:${click?.click_id ?? sha256(JSON.stringify(a)).slice(0, 32)}`,
+          pnId,
+          c?.id,
         );
       }
       // Sent/delivered/read statuses carry the person's ids together: link them.
-      const statusKey = new Map<string, string>();
-      for (const s of value.statuses ?? []) {
-        const c = (s.contacts ?? value.contacts ?? []).find((x: { user_id?: string; wa_id?: string }) => x.user_id === s.recipient_user_id || (s.recipient_id && x.wa_id === s.recipient_id));
-        const key = await linkIdentity(ctx, accountId, pnId!, { waId: s.recipient_id ?? c?.wa_id, userId: s.recipient_user_id ?? c?.user_id, username: c?.profile?.username });
-        if (key) statusKey.set(s.id, key);
-      }
-      for (const s of value.statuses ?? []) {
-        const status: string = s.status;
-        const update: Record<string, unknown> = { status, updatedAt: ctx.now() };
-        if (s.pricing) update.pricing = s.pricing;
-        if (s.errors) update.error = { errors: s.errors };
-        await ctx.db.update(messages).set(update).where(eq(messages.wamid, s.id));
-        await recordRecipientStatus(ctx, s.id, status, s.errors);
+      for (const st of value.statuses ?? []) {
+        const c = (st.contacts ?? value.contacts ?? []).find((x: { user_id?: string; wa_id?: string }) => x.user_id === st.recipient_user_id || (st.recipient_id && x.wa_id === st.recipient_id));
+        const phoneId = st.recipient_id ?? c?.wa_id;
+        const bsuid = st.recipient_user_id ?? c?.user_id;
+        const customer = phoneId || bsuid ? await person({ phone: phoneId, bsuid, parentBsuid: st.recipient_parent_user_id ?? c?.parent_user_id, username: c?.profile?.username }) : null;
+        const status: string = st.status;
+        const at = new Date(Number(st.timestamp) * 1000);
+        const row = await ctx.db.query.messages.findFirst({ where: eq(messages.wamid, st.id) });
+        if (row) {
+          const update: Partial<typeof messages.$inferInsert> = { updatedAt: ctx.now() };
+          // Forward only: a late "delivered" never overwrites "read". "failed" always wins.
+          if (status === "failed" || (STATUS_RANK[status] ?? 0) >= (STATUS_RANK[row.status] ?? 0)) update.status = status;
+          if (status === "sent" && !row.sentAt) update.sentAt = at;
+          if (status === "delivered" && !row.deliveredAt) update.deliveredAt = at;
+          if (status === "read" && !row.readAt) update.readAt = at;
+          if (status === "failed" && !row.failedAt) update.failedAt = at;
+          if (st.pricing) {
+            update.pricing = st.pricing;
+            update.pricingCategory = st.pricing.category ?? null;
+            update.billable = typeof st.pricing.billable === "boolean" ? st.pricing.billable : null;
+          }
+          if (st.errors) update.error = { errors: st.errors };
+          await ctx.db.update(messages).set(update).where(eq(messages.id, row.id));
+        }
+        await recordRecipientStatus(ctx, st.id, status, st.errors);
         const type = (`message.${status}` as EventType) in EVENT_SET ? (`message.${status}` as EventType) : "meta.unhandled";
+        const recipient = phoneId ?? bsuid ?? null;
         await emit(
           type,
           {
-            wamid: s.id,
+            wamid: st.id,
             status,
-            recipient: statusKey.get(s.id) ?? s.recipient_id ?? s.recipient_user_id,
-            recipient_user_id: s.recipient_user_id ?? null,
-            timestamp: new Date(Number(s.timestamp) * 1000).toISOString(),
-            pricing: s.pricing ?? null,
-            errors: s.errors ?? null,
-            biz_opaque_callback_data: s.biz_opaque_callback_data ?? null,
+            recipient,
+            customer_id: customer?.id ?? row?.customerId ?? null,
+            recipient_user_id: bsuid ?? null,
+            timestamp: at.toISOString(),
+            pricing: st.pricing ?? null,
+            errors: st.errors ?? null,
+            biz_opaque_callback_data: st.biz_opaque_callback_data ?? null,
           },
-          `st:${s.id}:${status}`,
+          `st:${st.id}:${status}`,
+          pnId,
+          customer?.id ?? row?.customerId ?? undefined,
         );
-      }
-      for (const s of value.statuses ?? []) {
         // 131050: the person turned off marketing from this business in WhatsApp. Keep them off our sends too.
-        if (s.status === "failed" && (s.errors ?? []).some((e: { code?: number }) => Number(e.code) === 131050) && (s.recipient_id ?? s.recipient_user_id)) {
-          await handleMarketingStopped(ctx, { accountId, wabaId: waba.wabaId, phoneNumberId: pnId!, waId: statusKey.get(s.id) ?? String(s.recipient_id ?? s.recipient_user_id), wamid: s.id });
+        const customerId = customer?.id ?? row?.customerId;
+        if (status === "failed" && customerId && recipient && (st.errors ?? []).some((e: { code?: number }) => Number(e.code) === 131050)) {
+          await handleMarketingStopped(ctx, { workspaceId, metaWabaId: waba.metaWabaId, metaPhoneNumberId: pnId!, customerId, address: recipient, wamid: st.id });
         }
       }
-      if ((value.statuses ?? []).some((s: { status: string }) => s.status === "failed")) await evaluateHealth(ctx, accountId);
+      if ((value.statuses ?? []).some((s: { status: string }) => s.status === "failed")) await evaluateHealth(ctx, workspaceId);
       return;
     }
 
     case "smb_message_echoes": {
       for (const m of value.message_echoes ?? []) {
-        const to = (await linkIdentity(ctx, accountId, pnId!, { waId: m.to, userId: m.to_user_id }))!;
+        const pn = needPhone();
+        const customer = await person({ phone: m.to, bsuid: m.to_user_id });
+        const to: string = m.to ?? m.to_user_id;
+        const at = new Date(Number(m.timestamp) * 1000);
+        const chat = await chatFor(ctx, workspaceId, pn.id, customer.id);
         await ctx.db
           .insert(messages)
-          .values({ id: newId("msg"), accountId, phoneNumberId: pnId!, waId: to, direction: "echo", wamid: m.id, type: m.type, payload: m, status: "sent" })
+          .values({ id: newId("msg"), workspaceId, chatId: chat.id, customerId: customer.id, phoneNumberId: pn.id, address: to, direction: "echo", wamid: m.id, type: m.type, payload: m, status: "sent", sentAt: at, createdAt: at })
           .onConflictDoNothing();
-        await emit("message.echo", { wamid: m.id, to, type: m.type, timestamp: new Date(Number(m.timestamp) * 1000).toISOString(), message: m }, `echo:${m.id}`);
+        await ctx.db.update(chats).set({ lastMessageAt: at, updatedAt: ctx.now() }).where(and(eq(chats.id, chat.id)));
+        await emit("message.echo", { wamid: m.id, to, customer_id: customer.id, type: m.type, timestamp: at.toISOString(), message: m }, `echo:${m.id}`, pnId, customer.id);
       }
       return;
     }
@@ -194,15 +251,21 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
         const threads = h.threads ?? [];
         let count = 0;
         for (const t of threads) {
+          const pn = needPhone();
+          const threadId = String(t.id);
+          const customer = await person(/^[A-Z]{2}\./.test(threadId) ? { bsuid: threadId } : { phone: threadId });
+          const chat = await chatFor(ctx, workspaceId, pn.id, customer.id);
           for (const m of t.messages ?? []) {
             const fromBusiness = m.from && m.from === value.metadata?.display_phone_number?.replace(/\D/g, "");
             await ctx.db
               .insert(messages)
               .values({
                 id: newId("msg"),
-                accountId,
-                phoneNumberId: pnId!,
-                waId: String(t.id),
+                workspaceId,
+                chatId: chat.id,
+                customerId: customer.id,
+                phoneNumberId: pn.id,
+                address: threadId,
                 direction: fromBusiness ? "echo" : "in",
                 wamid: m.id,
                 type: m.type,
@@ -228,10 +291,9 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
       let added = 0;
       for (const s of value.state_sync ?? []) {
         if (s.type !== "contact" || !s.contact) continue;
-        const waId = await linkIdentity(ctx, accountId, pnId!, { waId: s.contact.phone_number, userId: s.contact.user_id });
-        if (!waId) continue;
+        if (!s.contact.phone_number && !s.contact.user_id) continue;
         if (s.action === "add") {
-          await upsertContact(ctx, accountId, pnId!, waId, { profileName: s.contact.full_name ?? s.contact.first_name });
+          await person({ phone: s.contact.phone_number, bsuid: s.contact.user_id, profileName: s.contact.full_name ?? s.contact.first_name });
           added++;
         }
       }
@@ -243,8 +305,8 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
     case "message_template_status_update": {
       await ctx.db
         .update(templates)
-        .set({ status: value.event, rejectedReason: value.reason && value.reason !== "NONE" ? value.reason : null, updatedAt: ctx.now() })
-        .where(eq(templates.templateId, String(value.message_template_id)));
+        .set({ metaStatus: value.event, rejectedReason: value.reason && value.reason !== "NONE" ? value.reason : null, updatedAt: ctx.now() })
+        .where(and(eq(templates.whatsappAccountId, waba.id), eq(templates.metaTemplateId, String(value.message_template_id))));
       await emit(
         "template.status_updated",
         {
@@ -259,13 +321,13 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
         `tpl:${value.message_template_id}:${value.event}:${sha256(JSON.stringify(value)).slice(0, 12)}`,
         undefined,
       );
-      if (value.event === "REJECTED") await evaluateHealth(ctx, accountId);
+      if (value.event === "REJECTED") await evaluateHealth(ctx, workspaceId);
       return;
     }
 
     case "template_category_update": {
       if (value.new_category) {
-        await ctx.db.update(templates).set({ category: value.new_category, updatedAt: ctx.now() }).where(eq(templates.templateId, String(value.message_template_id)));
+        await ctx.db.update(templates).set({ category: value.new_category, updatedAt: ctx.now() }).where(and(eq(templates.whatsappAccountId, waba.id), eq(templates.metaTemplateId, String(value.message_template_id))));
       }
       await emit("template.category_updated", { ...value, template_id: String(value.message_template_id) }, `tplcat:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
       return;
@@ -274,15 +336,15 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
     case "message_template_quality_update": {
       await ctx.db
         .update(templates)
-        .set({ qualityScore: value.new_quality_score, updatedAt: ctx.now() })
-        .where(eq(templates.templateId, String(value.message_template_id)));
+        .set({ metaQualityScore: value.new_quality_score, updatedAt: ctx.now() })
+        .where(and(eq(templates.whatsappAccountId, waba.id), eq(templates.metaTemplateId, String(value.message_template_id))));
       await emit("template.quality_updated", { ...value, template_id: String(value.message_template_id) }, `tplq:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
       return;
     }
 
     case "phone_number_quality_update": {
       const display = String(value.display_phone_number ?? "").replace(/\D/g, "");
-      const all = await ctx.db.select().from(phoneNumbers).where(eq(phoneNumbers.wabaRef, waba.id));
+      const all = await ctx.db.select().from(phoneNumbers).where(eq(phoneNumbers.whatsappAccountId, waba.id));
       const pn = all.find((p) => (p.displayPhoneNumber ?? "").replace(/\D/g, "") === display);
       if (pn) {
         const flagged = value.event === "FLAGGED";
@@ -290,14 +352,14 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
         await ctx.db
           .update(phoneNumbers)
           .set({
-            ...(value.current_limit ? { messagingLimit: value.current_limit } : {}),
-            ...(flagged ? { sendingPausedReason: "Quality flagged by Meta (RED). Marketing paused until it recovers.", qualityRating: "RED" } : {}),
-            ...(unflagged ? { sendingPausedReason: null } : {}),
+            ...(value.current_limit ? { metaMessagingLimit: value.current_limit } : {}),
+            ...(flagged ? { marketingPausedReason: "Quality flagged by Meta (RED). Marketing paused until it recovers.", metaQualityRating: "RED" } : {}),
+            ...(unflagged ? { marketingPausedReason: null } : {}),
             updatedAt: ctx.now(),
           })
           .where(eq(phoneNumbers.id, pn.id));
       }
-      await emit("phone_number.quality_updated", { ...value }, `pnq:${sha256(JSON.stringify(value)).slice(0, 32)}`, pn?.phoneNumberId);
+      await emit("phone_number.quality_updated", { ...value }, `pnq:${sha256(JSON.stringify(value)).slice(0, 32)}`, pn?.metaPhoneNumberId);
       return;
     }
 
@@ -309,28 +371,28 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
     case "account_update": {
       const ev: string = value.event;
       if (ev === "PARTNER_REMOVED" || ev === "ACCOUNT_OFFBOARDED") {
-        await ctx.db.update(wabas).set({ status: "disconnected", updatedAt: ctx.now() }).where(eq(wabas.id, waba.id));
-        await emit("waba.disconnected", { reason: ev, ...value }, `acct:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
+        await markDisconnected(ctx, waba.id);
+        await emit("whatsapp_account.disconnected", { reason: ev, ...value }, `acct:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
       } else {
-        if (ev === "ACCOUNT_RECONNECTED") await ctx.db.update(wabas).set({ status: "connected", updatedAt: ctx.now() }).where(eq(wabas.id, waba.id));
+        if (ev === "ACCOUNT_RECONNECTED") await ctx.db.update(whatsappAccounts).set({ status: "connected", disconnectedAt: null, updatedAt: ctx.now() }).where(eq(whatsappAccounts.id, waba.id));
         if (ev === "MM_LITE_TERMS_SIGNED") {
-          const target = String(value.waba_info?.waba_id ?? value.waba_id ?? waba.wabaId);
-          const w = target === waba.wabaId ? waba : await ctx.db.query.wabas.findFirst({ where: eq(wabas.wabaId, target) });
-          if (w && w.accountId === accountId) await markOnboarded(ctx, w);
+          const target = String(value.waba_info?.waba_id ?? value.waba_id ?? waba.metaWabaId);
+          const w = target === waba.metaWabaId ? waba : await connectedWaba(ctx, target);
+          if (w && w.workspaceId === workspaceId) await markOnboarded(ctx, w);
         }
-        await emit("waba.updated", { ...value }, `acct:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
+        await emit("whatsapp_account.updated", { ...value }, `acct:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
       }
       return;
     }
 
     case "account_review_update":
-      await ctx.db.update(wabas).set({ reviewStatus: value.decision, updatedAt: ctx.now() }).where(eq(wabas.id, waba.id));
-      await emit("waba.updated", { review: value }, `rev:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
+      await ctx.db.update(whatsappAccounts).set({ metaReviewStatus: value.decision, updatedAt: ctx.now() }).where(eq(whatsappAccounts.id, waba.id));
+      await emit("whatsapp_account.updated", { review: value }, `rev:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
       return;
 
     case "account_alerts":
     case "business_capability_update":
-      await emit("account.alert", { field, ...value }, `alert:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
+      await emit("whatsapp_account.alert", { field, ...value }, `alert:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
       return;
 
     default:
@@ -341,7 +403,7 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
 const EVENT_SET: Record<string, true> = { "message.sent": true, "message.delivered": true, "message.read": true, "message.failed": true };
 
 async function mergeCoex(ctx: Ctx, phoneNumberId: string, patch: Record<string, unknown>) {
-  const p = await ctx.db.query.phoneNumbers.findFirst({ where: eq(phoneNumbers.phoneNumberId, phoneNumberId) });
+  const p = await ctx.db.query.phoneNumbers.findFirst({ where: eq(phoneNumbers.metaPhoneNumberId, phoneNumberId) });
   if (!p) return;
   const cur = (p.coexSync ?? {}) as Record<string, any>;
   const merged = { ...cur };

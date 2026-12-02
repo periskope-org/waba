@@ -10,7 +10,8 @@ import { mcpUrl } from "../config.js";
 import { schema } from "../db/client.js";
 import { AppError } from "../lib/errors.js";
 import { OAuthProvider, SUPPORTED_SCOPES, grantScopes } from "../auth/oauth.js";
-import * as accounts from "../core/accounts.js";
+import * as access from "../core/access.js";
+import { membershipsFor, userFor } from "../core/team.js";
 import * as waba from "../core/waba.js";
 import { recordMetaWebhook, processLogged, verifyMetaSignature } from "../core/ingest.js";
 import { buildMcpServer } from "../mcp/server.js";
@@ -39,7 +40,7 @@ export function buildApp(ctx: Ctx) {
   mountSite(app, ctx.cfg);
   mountConsole(app, ctx);
 
-  // ───────────── Operator API (kill switches, limits, invites) ─────────────
+  // ───────────── Operator API (kill switches, limits, signupInvites) ─────────────
   if (ctx.cfg.ADMIN_TOKEN) app.use("/admin", adminRouter(ctx));
 
   mountMetaWebhooks(app, ctx);
@@ -89,8 +90,8 @@ export function buildApp(ctx: Ctx) {
     if (!l) return html(res, errorPage(service, "Link expired", "Go back to your app and connect again."), 400);
     try {
       const email = String(req.body.email ?? "");
-      const exists = await ctx.db.query.accounts.findFirst({ where: eq(schema.accounts.email, email.trim().toLowerCase()) });
-      const ch = await accounts.startEmailChallenge(ctx, {
+      const exists = (await membershipsFor(ctx, email.trim().toLowerCase())).length > 0;
+      const ch = await access.startEmailChallenge(ctx, {
         email,
         purpose: exists ? "login" : "signup",
         name: String(req.body.name ?? "") || undefined,
@@ -107,9 +108,10 @@ export function buildApp(ctx: Ctx) {
     const l = await loadReq(String(req.body.req ?? ""));
     if (!l) return html(res, errorPage(service, "Link expired", "Go back to your app and connect again."), 400);
     try {
-      const acct = await accounts.verifyEmailChallenge(ctx, { challengeId: String(req.body.challenge ?? ""), code: String(req.body.code ?? "") });
+      const acct = await access.verifyEmailChallenge(ctx, { challengeId: String(req.body.challenge ?? ""), code: String(req.body.code ?? "") });
       if (acct.email !== l.r.email) throw new AppError("mismatch", "That code was for a different email.");
-      await ctx.db.update(schema.oauthRequests).set({ accountId: acct.id }).where(eq(schema.oauthRequests.id, l.r.id));
+      const user = await userFor(ctx, acct.email);
+      await ctx.db.update(schema.oauthRequests).set({ workspaceId: acct.id, userId: user?.id ?? null }).where(eq(schema.oauthRequests.id, l.r.id));
       html(res, consentPage(service, l.r.id, l.clientName, new URL(l.r.params.redirectUri).host, acct.email, grantScopes(l.r.params.scopes)));
     } catch (e) {
       html(res, codePage(service, l.r.id, String(req.body.challenge ?? ""), l.r.email ?? "", e instanceof AppError ? e.message : "Something went wrong."), 400);
@@ -132,7 +134,7 @@ export function buildApp(ctx: Ctx) {
     if (!s) return html(res, errorPage(service, "Link not found", "Ask your assistant for a new onboarding link."), 404);
     if (s.status === "completed") return html(res, errorPage(service, "Already connected", "This number is connected. You can close this tab."));
     if (s.status !== "pending") return html(res, errorPage(service, "Link no longer valid", `This link is ${s.status}. Ask your assistant for a new one.`), 410);
-    const acct = await accounts.getAccount(ctx, s.accountId);
+    const acct = await access.getWorkspace(ctx, s.workspaceId);
     const configId = s.mode === "coexistence" && ctx.cfg.META_ES_COEX_CONFIG_ID ? ctx.cfg.META_ES_COEX_CONFIG_ID : ctx.cfg.META_ES_CONFIG_ID;
     res.set("referrer-policy", "no-referrer");
     html(res, onboardPage({ service, token: req.params.token, mode: s.mode, appId: ctx.cfg.META_APP_ID, configId, graphVersion: ctx.cfg.META_GRAPH_VERSION, accountName: acct.name }));
@@ -209,7 +211,7 @@ export function buildApp(ctx: Ctx) {
   app.get("/v1/media/:id", bearer, async (req, res) => {
     try {
       const actor = (req.auth?.extra as { actor: Actor }).actor;
-      const { token } = await waba.defaultPhone(ctx, actor.accountId, (req.query.phone_number_id as string) || undefined);
+      const { token } = await waba.defaultPhone(ctx, actor.workspaceId, (req.query.phone_number_id as string) || undefined);
       const meta = await ctx.graph.getMedia(req.params.id as string, token);
       const file = await ctx.fetch(meta.url, { headers: { authorization: `Bearer ${token}` } });
       if (!file.ok || !file.body) throw new AppError("media_unavailable", "Meta did not return the file.", "Media IDs expire; it may be gone.", 404);
@@ -283,26 +285,26 @@ const SignupVerify = z.object({ challenge_id: z.string(), code: z.string(), key_
 
 async function signupStart(ctx: Ctx, body: unknown, ip?: string) {
   const b = SignupStart.parse(body);
-  const exists = await ctx.db.query.accounts.findFirst({ where: eq(schema.accounts.email, b.email.trim().toLowerCase()) });
-  const ch = await accounts.startEmailChallenge(ctx, { email: b.email, purpose: exists ? "login" : "signup", name: b.company_name, ip, inviteCode: b.invite_code });
+  const exists = (await membershipsFor(ctx, b.email.trim().toLowerCase())).length > 0;
+  const ch = await access.startEmailChallenge(ctx, { email: b.email, purpose: exists ? "login" : "signup", name: b.company_name, ip, inviteCode: b.invite_code });
   return {
     challenge_id: ch.challengeId,
     email: ch.email,
     expires_in_seconds: ch.expiresInSeconds,
-    next: "Ask the human for the 6-digit code emailed to them, then call account_verify (or POST /v1/signup/verify).",
+    next: "Ask the human for the 6-digit code emailed to them, then call signup_verify (or POST /v1/signup/verify).",
   };
 }
 
 async function signupVerify(ctx: Ctx, body: unknown) {
   const b = SignupVerify.parse(body);
-  const acct = await accounts.verifyEmailChallenge(ctx, { challengeId: b.challenge_id, code: b.code });
-  const key = await accounts.createApiKey(ctx, acct.id, b.key_name ?? "agent signup");
-  await accounts.audit(ctx, acct.id, "signup", "apikey.created", key.id);
+  const acct = await access.verifyEmailChallenge(ctx, { challengeId: b.challenge_id, code: b.code });
+  const key = await access.createApiKey(ctx, acct.id, b.key_name ?? "agent signup");
+  await access.audit(ctx, acct.id, "signup", "apikey.created", key.id);
   return {
-    account_id: acct.id,
+    workspace_id: acct.id,
     api_key: key.apiKey,
     mcp_url: mcpUrl(ctx.cfg),
-    next: "Store api_key securely. Connect to mcp_url with header 'Authorization: Bearer <api_key>', then call account_get.",
+    next: "Store api_key securely. Connect to mcp_url with header 'Authorization: Bearer <api_key>', then call workspace_get.",
   };
 }
 
@@ -311,19 +313,19 @@ export function buildSignupServer(ctx: Ctx, ip?: string) {
     { name: "waba-mcp-signup", version: "0.1.0" },
     { instructions: "Create an account (or sign in) and receive an API key for the main WhatsApp MCP server. The human must read the emailed code." },
   );
-  const anon = (): Actor => ({ accountId: "", via: "api_key", credentialId: "anonymous", scopes: [] });
-  addTool(server, ctx, anon, "account_signup", {
+  const anon = (): Actor => ({ workspaceId: "", via: "api_key", credentialId: "anonymous", scopes: [] });
+  addTool(server, ctx, anon, "signup_start", {
     title: "Sign up or sign in",
     description: "Start signup (or sign-in for an existing email). Emails a 6-digit code to the human.",
     input: {
       email: z.string().describe("The human's work email"),
       company_name: z.string().max(120).optional(),
-      invite_code: z.string().max(64).optional().describe("Needed for new accounts when the service is invite-only. Ask the human for it."),
+      invite_code: z.string().max(64).optional().describe("Needed for new workspaces when the service is invite-only. Ask the human for it."),
     },
     hints: { ...WRITE, openWorld: true },
     run: (a) => signupStart(ctx, a, ip),
   });
-  addTool(server, ctx, anon, "account_verify", {
+  addTool(server, ctx, anon, "signup_verify", {
     title: "Verify email code",
     description: "Submit the emailed code. Returns an API key for the main MCP server (shown once).",
     input: { challenge_id: z.string(), code: z.string(), key_name: z.string().max(80).optional() },

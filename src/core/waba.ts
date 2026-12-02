@@ -1,4 +1,4 @@
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, ne } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId, newOtp, newSecret, sha256 } from "../lib/ids.js";
@@ -6,9 +6,9 @@ import { checkOnboarding } from "./safety.js";
 import { AppError } from "../lib/errors.js";
 import { MetaApiError } from "../meta/graph.js";
 import { emitEvent } from "./events.js";
-import { audit, actorLabel } from "./accounts.js";
+import { audit, actorLabel } from "./access.js";
 
-const { onboardingSessions, wabas, phoneNumbers } = schema;
+const { onboardingSessions, whatsappAccounts, phoneNumbers } = schema;
 const ONBOARDING_TTL_MS = 24 * 3600_000;
 
 export type Mode = "cloud_api" | "coexistence";
@@ -32,13 +32,13 @@ export async function startOnboarding(ctx: Ctx, actor: Actor, input: { mode: Mod
     .insert(onboardingSessions)
     .values({
       id: newId("onb"),
-      accountId: actor.accountId,
+      workspaceId: actor.workspaceId,
       tokenHash: sha256(token),
       mode: input.mode,
       expiresAt: new Date(ctx.now().getTime() + ONBOARDING_TTL_MS),
     })
     .returning();
-  await audit(ctx, actor.accountId, actorLabel(actor), "onboarding.started", s!.id, { mode: input.mode });
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "onboarding.started", s!.id, { mode: input.mode });
   return {
     onboarding_id: s!.id,
     mode: s!.mode,
@@ -66,16 +66,16 @@ const publicSession = (s: typeof onboardingSessions.$inferSelect) => ({
   onboarding_id: s.id,
   mode: s.mode,
   status: s.status,
-  waba_id: s.wabaId,
-  phone_number_id: s.phoneNumberId,
+  waba_id: s.metaWabaId,
+  phone_number_id: s.metaPhoneNumberId,
   steps: s.steps,
   error: s.error,
   expires_at: s.expiresAt.toISOString(),
   completed_at: s.completedAt?.toISOString() ?? null,
 });
 
-export async function getOnboarding(ctx: Ctx, accountId: string, id: string) {
-  const s = await ctx.db.query.onboardingSessions.findFirst({ where: and(eq(onboardingSessions.id, id), eq(onboardingSessions.accountId, accountId)) });
+export async function getOnboarding(ctx: Ctx, workspaceId: string, id: string) {
+  const s = await ctx.db.query.onboardingSessions.findFirst({ where: and(eq(onboardingSessions.id, id), eq(onboardingSessions.workspaceId, workspaceId)) });
   if (!s) throw new AppError("not_found", `Onboarding ${id} not found`, "Call onboarding_start to create one.", 404);
   if (s.status === "pending" && s.expiresAt < ctx.now()) {
     await ctx.db.update(onboardingSessions).set({ status: "expired" }).where(eq(onboardingSessions.id, id));
@@ -135,7 +135,7 @@ export async function completeOnboarding(
   };
   await ctx.db
     .update(onboardingSessions)
-    .set({ status: "in_progress", wabaId: input.wabaId, phoneNumberId: input.phoneNumberId, businessId: input.businessId })
+    .set({ status: "in_progress", metaWabaId: input.wabaId, metaPhoneNumberId: input.phoneNumberId, metaBusinessId: input.businessId })
     .where(eq(onboardingSessions.id, s.id));
 
   const mode: Mode = input.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" ? "coexistence" : "cloud_api";
@@ -143,30 +143,42 @@ export async function completeOnboarding(
     const { access_token } = await ctx.graph.exchangeCode(input.code);
     await step("token_exchanged", true);
 
-    const existing = await ctx.db.query.wabas.findFirst({ where: eq(wabas.wabaId, input.wabaId) });
-    if (existing && existing.accountId !== s.accountId) {
-      throw new AppError("waba_taken", "This WhatsApp Business Account is already connected to a different account on our service.");
-    }
+    // A WABA is connected to one workspace at a time. Reconnecting in the same workspace reuses its row;
+    // after a disconnect, another workspace may connect it and gets a new row (history stays with the old one).
+    const connectedElsewhere = await ctx.db.query.whatsappAccounts.findFirst({
+      where: and(eq(whatsappAccounts.metaWabaId, input.wabaId), eq(whatsappAccounts.status, "connected"), ne(whatsappAccounts.workspaceId, s.workspaceId)),
+    });
+    if (connectedElsewhere) throw new AppError("waba_taken", "This WhatsApp Business Account is connected to a different workspace on our service.", "Disconnect it there first.");
+    const existing = await ctx.db.query.whatsappAccounts.findFirst({ where: and(eq(whatsappAccounts.metaWabaId, input.wabaId), eq(whatsappAccounts.workspaceId, s.workspaceId)) });
     const info = await ctx.graph.getWaba(input.wabaId, access_token).catch(() => ({}) as Record<string, any>);
     const wabaRow = existing
       ? (
           await ctx.db
-            .update(wabas)
-            .set({ accessTokenSealed: ctx.sealer.seal(access_token), status: "connected", name: info.name ?? existing.name, raw: info, updatedAt: ctx.now() })
-            .where(eq(wabas.id, existing.id))
+            .update(whatsappAccounts)
+            .set({
+              accessTokenSealed: ctx.sealer.seal(access_token),
+              status: "connected",
+              connectedAt: existing.status === "connected" ? existing.connectedAt : ctx.now(),
+              disconnectedAt: null,
+              metaBusinessId: input.businessId ?? existing.metaBusinessId,
+              name: info.name ?? existing.name,
+              raw: info,
+              updatedAt: ctx.now(),
+            })
+            .where(eq(whatsappAccounts.id, existing.id))
             .returning()
         )[0]!
       : (
           await ctx.db
-            .insert(wabas)
+            .insert(whatsappAccounts)
             .values({
-              id: newId("waba"),
-              accountId: s.accountId,
-              wabaId: input.wabaId,
-              businessId: input.businessId,
+              id: newId("wab"),
+              workspaceId: s.workspaceId,
+              metaWabaId: input.wabaId,
+              metaBusinessId: input.businessId,
               name: info.name,
               accessTokenSealed: ctx.sealer.seal(access_token),
-              reviewStatus: info.account_review_status,
+              metaReviewStatus: info.account_review_status,
               raw: info,
             })
             .returning()
@@ -177,7 +189,7 @@ export async function completeOnboarding(
     await step("app_subscribed", true);
 
     const pn = await ctx.graph.getPhoneNumber(input.phoneNumberId, access_token);
-    const pnRow = await upsertPhone(ctx, s.accountId, wabaRow.id, pn, mode);
+    const pnRow = await upsertPhone(ctx, s.workspaceId, wabaRow.id, pn, mode);
     await step("phone_saved", true, pn.display_phone_number);
 
     const warnings: string[] = [];
@@ -213,12 +225,12 @@ export async function completeOnboarding(
       .update(onboardingSessions)
       .set({ status: "completed", completedAt: ctx.now(), error: warnings.join(" ") || null, steps })
       .where(eq(onboardingSessions.id, s.id));
-    await audit(ctx, s.accountId, "onboarding", "onboarding.completed", s.id, { waba_id: input.wabaId, phone_number_id: input.phoneNumberId, mode });
+    await audit(ctx, s.workspaceId, "onboarding", "onboarding.completed", s.id, { waba_id: input.wabaId, phone_number_id: input.phoneNumberId, mode });
     await emitEvent(ctx, {
-      accountId: s.accountId,
+      workspaceId: s.workspaceId,
       type: "onboarding.completed",
-      wabaId: input.wabaId,
-      phoneNumberId: input.phoneNumberId,
+      metaWabaId: input.wabaId,
+      metaPhoneNumberId: input.phoneNumberId,
       dedupeKey: `onboarding:${s.id}`,
       data: { onboarding_id: s.id, mode, display_phone_number: pn.display_phone_number, verified_name: pn.verified_name, warnings },
     });
@@ -228,10 +240,10 @@ export async function completeOnboarding(
     steps.push({ at: ctx.now().toISOString(), step: "failed", ok: false, detail: msg });
     await ctx.db.update(onboardingSessions).set({ status: "failed", error: msg, steps }).where(eq(onboardingSessions.id, s.id));
     await emitEvent(ctx, {
-      accountId: s.accountId,
+      workspaceId: s.workspaceId,
       type: "onboarding.failed",
-      wabaId: input.wabaId,
-      phoneNumberId: input.phoneNumberId,
+      metaWabaId: input.wabaId,
+      metaPhoneNumberId: input.phoneNumberId,
       dedupeKey: `onboarding_failed:${s.id}`,
       data: { onboarding_id: s.id, error: msg },
     });
@@ -239,22 +251,24 @@ export async function completeOnboarding(
   }
 }
 
-async function upsertPhone(ctx: Ctx, accountId: string, wabaRef: string, pn: Record<string, any>, mode?: Mode) {
+async function upsertPhone(ctx: Ctx, workspaceId: string, whatsappAccountId: string, pn: Record<string, any>, mode?: Mode) {
   const values = {
     displayPhoneNumber: pn.display_phone_number,
     verifiedName: pn.verified_name,
-    status: pn.status,
-    qualityRating: pn.quality_rating,
-    messagingLimit: pn.whatsapp_business_manager_messaging_limit ?? null,
-    nameStatus: pn.name_status,
+    metaStatus: pn.status,
+    metaQualityRating: pn.quality_rating,
+    metaMessagingLimit: pn.whatsapp_business_manager_messaging_limit ?? null,
+    metaNameStatus: pn.name_status,
     raw: pn,
     updatedAt: ctx.now(),
   };
-  const existing = await ctx.db.query.phoneNumbers.findFirst({ where: eq(phoneNumbers.phoneNumberId, pn.id) });
+  // Same number under the same WABA row: update (and reconnect) it. Otherwise it's a new row.
+  const existing = await ctx.db.query.phoneNumbers.findFirst({ where: and(eq(phoneNumbers.metaPhoneNumberId, pn.id), eq(phoneNumbers.whatsappAccountId, whatsappAccountId)) });
   if (existing) {
+    const reconnect = existing.status !== "connected" ? { status: "connected" as const, connectedAt: ctx.now(), disconnectedAt: null } : {};
     const [row] = await ctx.db
       .update(phoneNumbers)
-      .set({ ...values, ...(mode ? { mode } : {}), accountId, wabaRef })
+      .set({ ...values, ...reconnect, ...(mode ? { mode } : {}) })
       .where(eq(phoneNumbers.id, existing.id))
       .returning();
     return row!;
@@ -262,126 +276,136 @@ async function upsertPhone(ctx: Ctx, accountId: string, wabaRef: string, pn: Rec
   const inferred: Mode = mode ?? (pn.is_on_biz_app ? "coexistence" : "cloud_api");
   const [row] = await ctx.db
     .insert(phoneNumbers)
-    .values({ id: newId("pn"), accountId, wabaRef, phoneNumberId: pn.id, mode: inferred, ...values })
+    .values({ id: newId("pn"), workspaceId, whatsappAccountId, metaPhoneNumberId: pn.id, mode: inferred, ...values })
     .returning();
   return row!;
 }
 
 // ───────────────────────────── Tokens & lookups ─────────────────────────────
 
-export async function wabaFor(ctx: Ctx, accountId: string, wabaId: string) {
-  const w = await ctx.db.query.wabas.findFirst({ where: and(eq(wabas.wabaId, wabaId), eq(wabas.accountId, accountId)) });
-  if (!w) throw new AppError("not_found", `WABA ${wabaId} is not connected to this account`, "Call waba_list to see connected WABAs.", 404);
-  if (w.status !== "connected") throw new AppError("waba_disconnected", `WABA ${wabaId} is disconnected.`, "Call onboarding_start to reconnect it.", 409);
+export async function wabaFor(ctx: Ctx, workspaceId: string, wabaId: string) {
+  const rows = await ctx.db.select().from(whatsappAccounts).where(and(eq(whatsappAccounts.metaWabaId, wabaId), eq(whatsappAccounts.workspaceId, workspaceId)));
+  const w = rows.find((r) => r.status === "connected") ?? rows[0];
+  if (!w) throw new AppError("not_found", `WABA ${wabaId} is not connected to this workspace`, "Call whatsapp_account_list to see connected WABAs.", 404);
+  if (w.status !== "connected") throw new AppError("whatsapp_account_disconnected", `WABA ${wabaId} is disconnected.`, "Call onboarding_start to reconnect it.", 409);
   return { waba: w, token: ctx.sealer.open(w.accessTokenSealed) };
 }
 
-export async function phoneFor(ctx: Ctx, accountId: string, phoneNumberId: string) {
-  const p = await ctx.db.query.phoneNumbers.findFirst({ where: and(eq(phoneNumbers.phoneNumberId, phoneNumberId), eq(phoneNumbers.accountId, accountId)) });
-  if (!p) throw new AppError("not_found", `Phone number ${phoneNumberId} is not on this account`, "Call phone_list to get phone_number_id values.", 404);
-  const w = await ctx.db.query.wabas.findFirst({ where: eq(wabas.id, p.wabaRef) });
-  if (!w || w.status !== "connected") throw new AppError("waba_disconnected", "This number's WABA is disconnected.", "Call onboarding_start to reconnect.", 409);
+export async function phoneFor(ctx: Ctx, workspaceId: string, phoneNumberId: string) {
+  const p = await ctx.db.query.phoneNumbers.findFirst({
+    where: and(eq(phoneNumbers.metaPhoneNumberId, phoneNumberId), eq(phoneNumbers.workspaceId, workspaceId), eq(phoneNumbers.status, "connected")),
+  });
+  if (!p) throw new AppError("not_found", `Phone number ${phoneNumberId} is not connected to this workspace`, "Call phone_list to get phone_number_id values.", 404);
+  const w = await ctx.db.query.whatsappAccounts.findFirst({ where: eq(whatsappAccounts.id, p.whatsappAccountId) });
+  if (!w || w.status !== "connected") throw new AppError("whatsapp_account_disconnected", "This number's WABA is disconnected.", "Call onboarding_start to reconnect.", 409);
   return { phone: p, waba: w, token: ctx.sealer.open(w.accessTokenSealed) };
 }
 
 /** Resolve which number to use when the agent did not say. Fails clearly when it's ambiguous. */
-export async function defaultPhone(ctx: Ctx, accountId: string, phoneNumberId?: string) {
-  if (phoneNumberId) return phoneFor(ctx, accountId, phoneNumberId);
-  const all = await ctx.db.select().from(phoneNumbers).where(eq(phoneNumbers.accountId, accountId));
-  if (all.length === 1) return phoneFor(ctx, accountId, all[0]!.phoneNumberId);
-  if (!all.length) throw new AppError("no_numbers", "This account has no WhatsApp numbers yet.", "Call onboarding_start to connect one.", 409);
-  throw new AppError("ambiguous_number", "This account has several numbers.", `Pass phone_number_id (one of: ${all.map((p) => p.phoneNumberId).join(", ")}).`);
+export async function defaultPhone(ctx: Ctx, workspaceId: string, phoneNumberId?: string) {
+  if (phoneNumberId) return phoneFor(ctx, workspaceId, phoneNumberId);
+  const all = await ctx.db.select().from(phoneNumbers).where(and(eq(phoneNumbers.workspaceId, workspaceId), eq(phoneNumbers.status, "connected")));
+  if (all.length === 1) return phoneFor(ctx, workspaceId, all[0]!.metaPhoneNumberId);
+  if (!all.length) throw new AppError("no_numbers", "This workspace has no WhatsApp numbers yet.", "Call onboarding_start to connect one.", 409);
+  throw new AppError("ambiguous_number", "This workspace has several numbers.", `Pass phone_number_id (one of: ${all.map((p) => p.metaPhoneNumberId).join(", ")}).`);
 }
 
 // ───────────────────────────── WABAs ─────────────────────────────
 
-export async function listWabas(ctx: Ctx, accountId: string) {
-  const ws = await ctx.db.select().from(wabas).where(eq(wabas.accountId, accountId)).orderBy(desc(wabas.createdAt));
-  const pns = await ctx.db.select().from(phoneNumbers).where(eq(phoneNumbers.accountId, accountId));
+export async function listWabas(ctx: Ctx, workspaceId: string) {
+  const ws = await ctx.db.select().from(whatsappAccounts).where(eq(whatsappAccounts.workspaceId, workspaceId)).orderBy(desc(whatsappAccounts.createdAt));
+  const pns = await ctx.db.select().from(phoneNumbers).where(eq(phoneNumbers.workspaceId, workspaceId));
   return ws.map((w) => ({
-    waba_id: w.wabaId,
+    waba_id: w.metaWabaId,
     name: w.name,
-    business_id: w.businessId,
+    business_id: w.metaBusinessId,
     status: w.status,
-    review_status: w.reviewStatus,
+    review_status: w.metaReviewStatus,
     marketing_messages_api: w.marketingMessages?.status ?? "UNKNOWN",
-    phone_numbers: pns.filter((p) => p.wabaRef === w.id).map(publicPhone),
+    phone_numbers: pns.filter((p) => p.whatsappAccountId === w.id).map(publicPhone),
     connected_at: w.createdAt.toISOString(),
   }));
 }
 
-export async function getWaba(ctx: Ctx, accountId: string, wabaId: string) {
-  const { waba, token } = await wabaFor(ctx, accountId, wabaId);
+export async function getWaba(ctx: Ctx, workspaceId: string, wabaId: string) {
+  const { waba, token } = await wabaFor(ctx, workspaceId, wabaId);
   const info = await ctx.graph.getWaba(wabaId, token);
-  await ctx.db.update(wabas).set({ name: info.name ?? waba.name, reviewStatus: info.account_review_status, raw: info, updatedAt: ctx.now() }).where(eq(wabas.id, waba.id));
+  await ctx.db.update(whatsappAccounts).set({ name: info.name ?? waba.name, metaReviewStatus: info.account_review_status, raw: info, updatedAt: ctx.now() }).where(eq(whatsappAccounts.id, waba.id));
   return { waba_id: wabaId, ...info };
 }
 
+/** A WABA and its numbers stop being ours to manage (customer disconnect, or Meta says partner removed). */
+export async function markDisconnected(ctx: Ctx, whatsappAccountId: string) {
+  const now = ctx.now();
+  await ctx.db.update(whatsappAccounts).set({ status: "disconnected", disconnectedAt: now, updatedAt: now }).where(eq(whatsappAccounts.id, whatsappAccountId));
+  await ctx.db.update(phoneNumbers).set({ status: "disconnected", disconnectedAt: now, updatedAt: now }).where(and(eq(phoneNumbers.whatsappAccountId, whatsappAccountId), eq(phoneNumbers.status, "connected")));
+}
+
 export async function disconnectWaba(ctx: Ctx, actor: Actor, wabaId: string) {
-  const { waba, token } = await wabaFor(ctx, actor.accountId, wabaId);
+  const { waba, token } = await wabaFor(ctx, actor.workspaceId, wabaId);
   try {
     await ctx.graph.unsubscribeApp(wabaId, token);
   } catch (e) {
     if (!(e instanceof MetaApiError)) throw e; // token already revoked is fine
   }
-  await ctx.db.update(wabas).set({ status: "disconnected", updatedAt: ctx.now() }).where(eq(wabas.id, waba.id));
-  await audit(ctx, actor.accountId, actorLabel(actor), "waba.disconnected", wabaId);
-  await emitEvent(ctx, { accountId: actor.accountId, type: "waba.disconnected", wabaId, data: { reason: "disconnected_by_customer" } });
+  await markDisconnected(ctx, waba.id);
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "whatsapp_account.disconnected", wabaId);
+  await emitEvent(ctx, { workspaceId: actor.workspaceId, type: "whatsapp_account.disconnected", metaWabaId: wabaId, data: { reason: "disconnected_by_customer" } });
   return { waba_id: wabaId, status: "disconnected" };
 }
 
 // ───────────────────────────── Phone numbers ─────────────────────────────
 
 export const publicPhone = (p: typeof phoneNumbers.$inferSelect) => ({
-  phone_number_id: p.phoneNumberId,
+  phone_number_id: p.metaPhoneNumberId,
   display_phone_number: p.displayPhoneNumber,
   verified_name: p.verifiedName,
   mode: p.mode,
   status: p.status,
-  quality_rating: p.qualityRating,
-  messaging_limit: p.messagingLimit,
-  name_status: p.nameStatus,
-  sending_paused_reason: p.sendingPausedReason,
+  quality_rating: p.metaQualityRating,
+  messaging_limit: p.metaMessagingLimit,
+  name_status: p.metaNameStatus,
+  sending_paused_reason: p.marketingPausedReason,
   registered: !!p.pinSealed || p.mode === "coexistence",
   coexistence_sync: p.coexSync ?? undefined,
   updated_at: p.updatedAt.toISOString(),
 });
 
-export async function listPhones(ctx: Ctx, accountId: string, opts: { refresh?: boolean } = {}) {
+export async function listPhones(ctx: Ctx, workspaceId: string, opts: { refresh?: boolean } = {}) {
   if (opts.refresh) {
-    const ws = await ctx.db.select().from(wabas).where(and(eq(wabas.accountId, accountId), eq(wabas.status, "connected")));
+    const ws = await ctx.db.select().from(whatsappAccounts).where(and(eq(whatsappAccounts.workspaceId, workspaceId), eq(whatsappAccounts.status, "connected")));
     for (const w of ws) {
-      const res = await ctx.graph.listPhoneNumbers(w.wabaId, ctx.sealer.open(w.accessTokenSealed));
-      for (const pn of res.data) await upsertPhone(ctx, accountId, w.id, pn);
+      const res = await ctx.graph.listPhoneNumbers(w.metaWabaId, ctx.sealer.open(w.accessTokenSealed));
+      for (const pn of res.data) await upsertPhone(ctx, workspaceId, w.id, pn);
     }
   }
-  const rows = await ctx.db.select().from(phoneNumbers).where(eq(phoneNumbers.accountId, accountId)).orderBy(desc(phoneNumbers.createdAt));
-  const ws = await ctx.db.select().from(wabas).where(eq(wabas.accountId, accountId));
-  return rows.map((p) => ({ ...publicPhone(p), waba_id: ws.find((w) => w.id === p.wabaRef)?.wabaId }));
+  const rows = await ctx.db.select().from(phoneNumbers).where(eq(phoneNumbers.workspaceId, workspaceId)).orderBy(desc(phoneNumbers.createdAt));
+  const ws = await ctx.db.select().from(whatsappAccounts).where(eq(whatsappAccounts.workspaceId, workspaceId));
+  return rows.map((p) => ({ ...publicPhone(p), waba_id: ws.find((w) => w.id === p.whatsappAccountId)?.metaWabaId }));
 }
 
-export async function getPhone(ctx: Ctx, accountId: string, phoneNumberId: string) {
-  const { phone, waba, token } = await phoneFor(ctx, accountId, phoneNumberId);
+export async function getPhone(ctx: Ctx, workspaceId: string, phoneNumberId: string) {
+  const { phone, waba, token } = await phoneFor(ctx, workspaceId, phoneNumberId);
   const pn = await ctx.graph.getPhoneNumber(phoneNumberId, token);
-  const row = await upsertPhone(ctx, accountId, phone.wabaRef, pn);
-  return { ...publicPhone(row), waba_id: waba.wabaId, throughput: pn.throughput, code_verification_status: pn.code_verification_status, platform_type: pn.platform_type };
+  const row = await upsertPhone(ctx, workspaceId, phone.whatsappAccountId, pn);
+  return { ...publicPhone(row), waba_id: waba.metaWabaId, throughput: pn.throughput, code_verification_status: pn.code_verification_status, platform_type: pn.platform_type };
 }
 
 export async function requestCode(ctx: Ctx, actor: Actor, phoneNumberId: string, method: "SMS" | "VOICE", language = "en_US") {
-  const { token } = await phoneFor(ctx, actor.accountId, phoneNumberId);
+  const { token } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
   await ctx.graph.requestCode(phoneNumberId, token, method, language);
   return { sent: true, method, next: "Ask the human for the code they received, then call phone_verify_code." };
 }
 
 export async function verifyCode(ctx: Ctx, actor: Actor, phoneNumberId: string, code: string) {
-  const { token } = await phoneFor(ctx, actor.accountId, phoneNumberId);
+  const { token } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
   await ctx.graph.verifyCode(phoneNumberId, token, code.replace(/\D/g, ""));
-  await audit(ctx, actor.accountId, actorLabel(actor), "phone.verified", phoneNumberId);
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "phone.verified", phoneNumberId);
   return { verified: true, next: "Call phone_register to activate the number on Cloud API." };
 }
 
 export async function registerPhone(ctx: Ctx, actor: Actor, phoneNumberId: string, pin?: string) {
-  const { phone, token } = await phoneFor(ctx, actor.accountId, phoneNumberId);
+  const { phone, token } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
   if (phone.mode === "coexistence") {
     throw new AppError("not_applicable", "Coexistence numbers must not be registered; they stay on the WhatsApp Business app.", "Nothing to do; the number is already live.");
   }
@@ -389,44 +413,44 @@ export async function registerPhone(ctx: Ctx, actor: Actor, phoneNumberId: strin
   if (!/^\d{6}$/.test(usePin)) throw new AppError("invalid_pin", "PIN must be 6 digits.");
   await ctx.graph.register(phoneNumberId, token, usePin);
   await ctx.db.update(phoneNumbers).set({ pinSealed: ctx.sealer.seal(usePin), updatedAt: ctx.now() }).where(eq(phoneNumbers.id, phone.id));
-  await audit(ctx, actor.accountId, actorLabel(actor), "phone.registered", phoneNumberId);
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "phone.registered", phoneNumberId);
   return { registered: true, two_step_pin_set: true, note: "We store the two-step verification PIN encrypted; you can retrieve it with phone_get_pin if the human needs it." };
 }
 
 export async function revealPin(ctx: Ctx, actor: Actor, phoneNumberId: string) {
-  const { phone } = await phoneFor(ctx, actor.accountId, phoneNumberId);
+  const { phone } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
   if (!phone.pinSealed) throw new AppError("no_pin", "No PIN stored for this number.", "Register the number with phone_register first.");
-  await audit(ctx, actor.accountId, actorLabel(actor), "phone.pin_revealed", phoneNumberId);
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "phone.pin_revealed", phoneNumberId);
   return { pin: ctx.sealer.open(phone.pinSealed) };
 }
 
 export async function deregisterPhone(ctx: Ctx, actor: Actor, phoneNumberId: string) {
-  const { phone, token } = await phoneFor(ctx, actor.accountId, phoneNumberId);
+  const { phone, token } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
   await ctx.graph.deregister(phoneNumberId, token);
-  await ctx.db.update(phoneNumbers).set({ status: "DEREGISTERED", updatedAt: ctx.now() }).where(eq(phoneNumbers.id, phone.id));
-  await audit(ctx, actor.accountId, actorLabel(actor), "phone.deregistered", phoneNumberId);
+  await ctx.db.update(phoneNumbers).set({ metaStatus: "DEREGISTERED", updatedAt: ctx.now() }).where(eq(phoneNumbers.id, phone.id));
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "phone.deregistered", phoneNumberId);
   return { deregistered: true };
 }
 
-export async function getProfile(ctx: Ctx, accountId: string, phoneNumberId: string) {
-  const { token } = await phoneFor(ctx, accountId, phoneNumberId);
+export async function getProfile(ctx: Ctx, workspaceId: string, phoneNumberId: string) {
+  const { token } = await phoneFor(ctx, workspaceId, phoneNumberId);
   const r = await ctx.graph.getProfile(phoneNumberId, token);
   return r.data[0] ?? {};
 }
 
 export async function updateProfile(ctx: Ctx, actor: Actor, phoneNumberId: string, profile: Record<string, unknown>) {
-  const { phone, token } = await phoneFor(ctx, actor.accountId, phoneNumberId);
+  const { phone, token } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
   if (phone.mode === "coexistence") {
     throw new AppError("not_supported_in_coexistence", "Business profile edits are not available for coexistence numbers.", "Ask the human to edit the profile in the WhatsApp Business app.");
   }
   await ctx.graph.updateProfile(phoneNumberId, token, profile);
-  await audit(ctx, actor.accountId, actorLabel(actor), "phone.profile_updated", phoneNumberId, profile);
-  return getProfile(ctx, actor.accountId, phoneNumberId);
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "phone.profile_updated", phoneNumberId, profile);
+  return getProfile(ctx, actor.workspaceId, phoneNumberId);
 }
 
 /** Coexistence: (re)request contact/history sync. Meta allows each once, within 24h of onboarding. */
 export async function coexSync(ctx: Ctx, actor: Actor, phoneNumberId: string, which: Array<"contacts" | "history">) {
-  const { phone, token } = await phoneFor(ctx, actor.accountId, phoneNumberId);
+  const { phone, token } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
   if (phone.mode !== "coexistence") throw new AppError("not_applicable", "Only coexistence numbers have app sync.");
   const sync = { ...(phone.coexSync ?? {}) } as Record<string, any>;
   if (sync.deadline && new Date(sync.deadline) < ctx.now()) {

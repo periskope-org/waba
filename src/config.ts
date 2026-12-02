@@ -37,11 +37,11 @@ const Env = z.object({
 
   SERVICE_NAME: z.string().default("waba.cloud"),
 
-  /** Who can create accounts: anyone, only with an invite code (create codes with the admin API), or no one. */
+  /** Who can create workspaces: anyone, only with an invite code (create codes with the admin API), or no one. */
   SIGNUP_MODE: z.enum(["open", "invite", "closed"]).default("open"),
   /** Express `trust proxy`: how many proxies sit in front of the app (for the client IP used in rate limits). */
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
-  /** Bearer token for the /admin API (kill switches, limits, invites). Admin API is off when unset. */
+  /** Bearer token for the /admin API (kill switches, limits, signupInvites). Admin API is off when unset. */
   ADMIN_TOKEN: z.string().optional(),
   /** Gets an email whenever an account is restricted automatically. */
   OPERATOR_EMAIL: z.string().optional(),

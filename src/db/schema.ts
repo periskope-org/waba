@@ -1,41 +1,67 @@
+/**
+ * Data model. Conventions (see docs/data-model.md):
+ *  - Tables plural, snake_case. Ids are prefixed and time-sortable (`msg_01j…`), see lib/ids.ts.
+ *  - `<thing>_id` always points at one of our rows (with a foreign key). Meta's ids are `meta_*`
+ *    (except `wamid`, the WhatsApp message id everyone knows).
+ *  - Every tenant row has `workspace_id`. Timestamps are `*_at` (timestamptz). `*_by` columns hold
+ *    an actor label ("web:usr_…", "api_key:key_…", "oauth:…", "customer", "system").
+ *  - Statuses are lowercase text with a CHECK constraint. Meta's own values are stored as Meta sends them,
+ *    in `meta_*` columns.
+ *  - jsonb only for raw Meta payloads and small typed settings, never for things we filter or report on.
+ *  - Log tables (meta_webhooks, events, api_requests, webhook_deliveries, webhook_attempts, audit_log) are
+ *    partitioned by month and have no foreign keys; retention drops whole partitions (core/retention.ts).
+ */
 import { sql } from "drizzle-orm";
-import {
-  pgTable,
-  text,
-  timestamp,
-  integer,
-  jsonb,
-  bigserial,
-  bigint,
-  boolean,
-  uniqueIndex,
-  index,
-} from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, integer, jsonb, bigint, boolean, uniqueIndex, index, primaryKey, check } from "drizzle-orm/pg-core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
+const updatedAt = () => ts("updated_at").notNull().defaultNow();
+/** CHECK (col IN (...)): statuses are enforced by the database, not only by TypeScript. */
+const oneOf = (name: string, col: string, values: readonly string[]) => check(name, sql.raw(`${col} IN (${values.map((v) => `'${v}'`).join(", ")})`));
 
-// ───────────────────────────── Accounts & auth ─────────────────────────────
+// ───────────────────────────── Users & workspaces ─────────────────────────────
 
-export const accounts = pgTable("accounts", {
+/** A person who signs in (email code or Google). Belongs to workspaces through workspace_members. */
+export const users = pgTable("users", {
   id: text("id").primaryKey(),
+  /** Lowercased. */
   email: text("email").notNull().unique(),
-  name: text("name").notNull(),
-  status: text("status", { enum: ["active", "suspended"] }).notNull().default("active"),
-  /** Per-account sending policy overrides (daily cap, require_opt_in_for_marketing, …). */
-  policy: jsonb("policy").$type<Record<string, unknown>>().notNull().default({}),
-  /** Why the account was suspended (status = suspended). Shown to the operator, not the agent. */
-  suspendedReason: text("suspended_reason"),
-  /**
-   * Active restrictions, set automatically by the safety checks or by an operator.
-   * scope: sending (all outbound), marketing (marketing templates), templates (creating templates).
-   * `until` null = until an operator clears it.
-   */
-  restrictions: jsonb("restrictions").$type<Partial<Record<"sending" | "marketing" | "templates", { reason: string; until: string | null; by: string; at: string }>>>().notNull().default({}),
-  /** Guided setup: the answers from the setup interview and steps the human confirmed or skipped. See core/setup.ts. */
-  setup: jsonb("setup").$type<SetupState>().notNull().default({}),
+  name: text("name"),
+  googleSub: text("google_sub").unique(),
+  lastLoginAt: ts("last_login_at"),
   createdAt: createdAt(),
+  updatedAt: updatedAt(),
 });
+
+export const WORKSPACE_STATUS = ["active", "suspended"] as const;
+
+/** The tenant: a business using the service. Owns WhatsApp accounts, customers, keys and the do-not-contact list. */
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    status: text("status", { enum: WORKSPACE_STATUS }).notNull().default("active"),
+    /** Why it was suspended. Shown to the operator, not the agent. */
+    suspendedReason: text("suspended_reason"),
+    /** Sending policy overrides (daily cap, require_opt_in_for_marketing, …). */
+    policy: jsonb("policy").$type<Record<string, unknown>>().notNull().default({}),
+    /**
+     * Active restrictions, set by the safety checks or an operator. sending (all outbound), marketing,
+     * templates (creating templates). `until` null = until an operator clears it.
+     */
+    restrictions: jsonb("restrictions").$type<Partial<Record<"sending" | "marketing" | "templates", { reason: string; until: string | null; by: string; at: string }>>>().notNull().default({}),
+    /** Guided setup: interview answers and steps the human confirmed or skipped. See core/setup.ts. */
+    setup: jsonb("setup").$type<SetupState>().notNull().default({}),
+    /** Message content (payloads) is cleared after this many days; metadata stays 13 months. */
+    messageRetentionDays: integer("message_retention_days").notNull().default(90),
+    createdBy: text("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [oneOf("workspaces_status_check", "status", WORKSPACE_STATUS), check("workspaces_retention_check", sql`message_retention_days BETWEEN 1 AND 3650`)],
+);
 
 export interface SetupState {
   profile?: {
@@ -51,140 +77,203 @@ export interface SetupState {
   steps?: Record<string, { status: "done" | "skipped"; at: string; by: string; note?: string }>;
 }
 
+export const ROLES = ["owner", "admin", "member"] as const;
+
+/** owner (one per workspace), admin (manages keys, webhooks, team), member (sees everything, changes nothing). */
+export const workspaceMembers = pgTable(
+  "workspace_members",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    userId: text("user_id").notNull().references(() => users.id),
+    role: text("role", { enum: ROLES }).notNull(),
+    invitedBy: text("invited_by"),
+    /** Null until the invited person first signs in. */
+    joinedAt: ts("joined_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("workspace_members_workspace_user_key").on(t.workspaceId, t.userId),
+    uniqueIndex("workspace_members_one_owner_key").on(t.workspaceId).where(sql`role = 'owner'`),
+    index("workspace_members_user_idx").on(t.userId),
+    oneOf("workspace_members_role_check", "role", ROLES),
+  ],
+);
+
+export const SESSION_VIA = ["email", "google"] as const;
+
+/** Signed-in console sessions. The cookie holds the token; we store its hash. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    tokenHash: text("token_hash").notNull().unique(),
+    userId: text("user_id").notNull().references(() => users.id),
+    /** The workspace open in this session. */
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    via: text("via", { enum: SESSION_VIA }).notNull(),
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+    lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+    expiresAt: ts("expires_at").notNull(),
+    revokedAt: ts("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId), oneOf("sessions_via_check", "via", SESSION_VIA)],
+);
+
+export const LOGIN_PURPOSE = ["signup", "login"] as const;
+
+/** One-time email codes for signup and login (an agent can start one; the human reads the email). */
+export const loginCodes = pgTable(
+  "login_codes",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    purpose: text("purpose", { enum: LOGIN_PURPOSE }).notNull(),
+    codeHash: text("code_hash").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
+    expiresAt: ts("expires_at").notNull(),
+    consumedAt: ts("consumed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("login_codes_email_idx").on(t.email, t.createdAt), oneOf("login_codes_purpose_check", "purpose", LOGIN_PURPOSE)],
+);
+
 /** Invite codes for SIGNUP_MODE=invite. */
-export const invites = pgTable("invites", {
+export const signupInvites = pgTable("signup_invites", {
   id: text("id").primaryKey(),
   codeHash: text("code_hash").notNull().unique(),
   note: text("note"),
-  usedByAccountId: text("used_by_account_id"),
+  usedByWorkspaceId: text("used_by_workspace_id").references(() => workspaces.id),
   usedAt: ts("used_at"),
   expiresAt: ts("expires_at"),
   createdAt: createdAt(),
 });
 
-/** Service-wide switches (kill switches) the operator flips at runtime. */
+/** Service-wide switches the operator flips at runtime (kill switches). */
 export const systemFlags = pgTable("system_flags", {
   key: text("key").primaryKey(),
   value: jsonb("value").$type<unknown>().notNull(),
-  updatedAt: ts("updated_at").notNull().defaultNow(),
+  updatedAt: updatedAt(),
 });
 
-/** One-time email codes for signup and login (agents trigger them; the human reads the email). */
-export const emailChallenges = pgTable("email_challenges", {
-  id: text("id").primaryKey(),
-  email: text("email").notNull(),
-  purpose: text("purpose", { enum: ["signup", "login"] }).notNull(),
-  codeHash: text("code_hash").notNull(),
-  attempts: integer("attempts").notNull().default(0),
-  meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
-  expiresAt: ts("expires_at").notNull(),
-  consumedAt: ts("consumed_at"),
-  createdAt: createdAt(),
-});
+// ───────────────────────────── Agent access ─────────────────────────────
 
 export const apiKeys = pgTable(
   "api_keys",
   {
     id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
     name: text("name").notNull(),
-    /** First chars of the key, shown to humans so they can tell keys apart. */
+    /** First characters of the key, so humans can tell keys apart. */
     prefix: text("prefix").notNull(),
-    hash: text("hash").notNull().unique(),
+    keyHash: text("key_hash").notNull().unique(),
     scopes: text("scopes").array().notNull().default(sql`'{}'::text[]`),
+    createdBy: text("created_by"),
     lastUsedAt: ts("last_used_at"),
     revokedAt: ts("revoked_at"),
     createdAt: createdAt(),
   },
-  (t) => [index("api_keys_account_idx").on(t.accountId)],
+  (t) => [index("api_keys_workspace_idx").on(t.workspaceId)],
 );
 
-export const oauthClients = pgTable("oauth_clients", {
-  clientId: text("client_id").primaryKey(),
-  /** Full RFC 7591 client information (or a cached CIMD document). */
-  info: jsonb("info").$type<Record<string, unknown>>().notNull(),
-  source: text("source", { enum: ["dcr", "cimd"] }).notNull(),
-  fetchedAt: ts("fetched_at"),
-  createdAt: createdAt(),
-});
+export const OAUTH_CLIENT_SOURCE = ["dcr", "cimd"] as const;
 
-/** An in-flight /authorize request, while the human signs in on our pages. */
+export const oauthClients = pgTable(
+  "oauth_clients",
+  {
+    clientId: text("client_id").primaryKey(),
+    /** RFC 7591 client information, or a cached Client ID Metadata Document. */
+    info: jsonb("info").$type<Record<string, unknown>>().notNull(),
+    source: text("source", { enum: OAUTH_CLIENT_SOURCE }).notNull(),
+    fetchedAt: ts("fetched_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [oneOf("oauth_clients_source_check", "source", OAUTH_CLIENT_SOURCE)],
+);
+
+/** An /authorize request in flight while the human signs in on our pages. */
 export const oauthRequests = pgTable("oauth_requests", {
   id: text("id").primaryKey(),
-  clientId: text("client_id").notNull(),
-  params: jsonb("params").$type<{
-    redirectUri: string;
-    codeChallenge: string;
-    state?: string;
-    scopes?: string[];
-    resource?: string;
-  }>().notNull(),
+  clientId: text("client_id").notNull().references(() => oauthClients.clientId),
+  params: jsonb("params")
+    .$type<{ redirectUri: string; codeChallenge: string; state?: string; scopes?: string[]; resource?: string }>()
+    .notNull(),
   email: text("email"),
-  accountId: text("account_id"),
+  userId: text("user_id").references(() => users.id),
+  workspaceId: text("workspace_id").references(() => workspaces.id),
   expiresAt: ts("expires_at").notNull(),
   createdAt: createdAt(),
 });
 
 export const oauthCodes = pgTable("oauth_codes", {
   codeHash: text("code_hash").primaryKey(),
-  clientId: text("client_id").notNull(),
-  accountId: text("account_id").notNull().references(() => accounts.id),
+  clientId: text("client_id").notNull().references(() => oauthClients.clientId),
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+  /** The person who approved the app. */
+  userId: text("user_id").references(() => users.id),
   codeChallenge: text("code_challenge").notNull(),
   redirectUri: text("redirect_uri").notNull(),
   scopes: text("scopes").array().notNull(),
   resource: text("resource"),
   expiresAt: ts("expires_at").notNull(),
   usedAt: ts("used_at"),
+  createdAt: createdAt(),
 });
+
+export const TOKEN_KIND = ["access", "refresh"] as const;
 
 export const oauthTokens = pgTable(
   "oauth_tokens",
   {
     tokenHash: text("token_hash").primaryKey(),
-    kind: text("kind", { enum: ["access", "refresh"] }).notNull(),
-    clientId: text("client_id").notNull(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
+    kind: text("kind", { enum: TOKEN_KIND }).notNull(),
+    clientId: text("client_id").notNull().references(() => oauthClients.clientId),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    userId: text("user_id").references(() => users.id),
     scopes: text("scopes").array().notNull(),
     resource: text("resource"),
-    /** Refresh-token family, so reuse of a rotated refresh token revokes the whole family. */
+    /** Refresh-token family: reusing a rotated refresh token revokes the whole family. */
     familyId: text("family_id").notNull(),
     expiresAt: ts("expires_at").notNull(),
     revokedAt: ts("revoked_at"),
     createdAt: createdAt(),
   },
-  (t) => [index("oauth_tokens_family_idx").on(t.familyId)],
+  (t) => [index("oauth_tokens_family_idx").on(t.familyId), index("oauth_tokens_workspace_idx").on(t.workspaceId), oneOf("oauth_tokens_kind_check", "kind", TOKEN_KIND)],
 );
 
 // ───────────────────────────── WhatsApp assets ─────────────────────────────
+
+export const NUMBER_MODE = ["cloud_api", "coexistence"] as const;
+export const ONBOARDING_STATUS = ["pending", "in_progress", "completed", "failed", "cancelled", "expired"] as const;
 
 export const onboardingSessions = pgTable(
   "onboarding_sessions",
   {
     id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    /** sha256 of the token embedded in the hosted onboarding link. */
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    /** sha256 of the token in the hosted onboarding link. */
     tokenHash: text("token_hash").notNull().unique(),
-    mode: text("mode", { enum: ["cloud_api", "coexistence"] }).notNull(),
-    status: text("status", {
-      enum: ["pending", "in_progress", "completed", "failed", "cancelled", "expired"],
-    })
-      .notNull()
-      .default("pending"),
-    wabaId: text("waba_id"),
-    phoneNumberId: text("phone_number_id"),
-    businessId: text("business_id"),
-    /** Ordered log of what happened, surfaced to the agent by onboarding_status. */
+    mode: text("mode", { enum: NUMBER_MODE }).notNull(),
+    status: text("status", { enum: ONBOARDING_STATUS }).notNull().default("pending"),
+    metaBusinessId: text("meta_business_id"),
+    metaWabaId: text("meta_waba_id"),
+    metaPhoneNumberId: text("meta_phone_number_id"),
+    /** Ordered log of what happened, shown to the agent by onboarding_status. */
     steps: jsonb("steps").$type<Array<{ at: string; step: string; ok: boolean; detail?: string }>>().notNull().default([]),
     error: text("error"),
+    createdBy: text("created_by"),
     expiresAt: ts("expires_at").notNull(),
     completedAt: ts("completed_at"),
     createdAt: createdAt(),
   },
-  (t) => [index("onboarding_account_idx").on(t.accountId)],
+  (t) => [index("onboarding_sessions_workspace_idx").on(t.workspaceId), oneOf("onboarding_sessions_mode_check", "mode", NUMBER_MODE), oneOf("onboarding_sessions_status_check", "status", ONBOARDING_STATUS)],
 );
 
 export type MarketingMessagesState = {
-  /** From Meta: ONBOARDED, ELIGIBLE, or our own REQUEST_SENT / NOT_STARTED / UNKNOWN. */
+  /** From Meta: ONBOARDED, ELIGIBLE; or ours: REQUEST_SENT / NOT_STARTED / UNKNOWN. */
   status: "ONBOARDED" | "ELIGIBLE" | "REQUEST_SENT" | "NOT_STARTED" | "UNKNOWN";
   /** Meta's disable_marketing_messages_on_cloud_api: /messages refuses marketing templates. */
   cloud_api_marketing_disabled?: boolean;
@@ -194,319 +283,187 @@ export type MarketingMessagesState = {
   onboarded_at?: string;
 };
 
-export const wabas = pgTable(
-  "wabas",
+export const CONNECTION_STATUS = ["connected", "disconnected"] as const;
+
+/** A WhatsApp Business Account (WABA) at Meta: holds numbers and templates, billing and Meta's review. */
+export const whatsappAccounts = pgTable(
+  "whatsapp_accounts",
   {
     id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    wabaId: text("waba_id").notNull().unique(),
-    businessId: text("business_id"),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    metaWabaId: text("meta_waba_id").notNull(),
+    /** The Meta business portfolio that owns the WABA. Business-scoped user ids are scoped to it. */
+    metaBusinessId: text("meta_business_id"),
     name: text("name"),
-    /** Business Integration System User token from Embedded Signup, sealed. */
+    status: text("status", { enum: CONNECTION_STATUS }).notNull().default("connected"),
+    /** Business Integration System User token from Embedded Signup, sealed (AES-256-GCM). */
     accessTokenSealed: text("access_token_sealed").notNull(),
-    status: text("status", { enum: ["connected", "disconnected"] }).notNull().default("connected"),
-    reviewStatus: text("review_status"),
-    /** Marketing Messages API: onboarding status and whether Cloud API marketing is turned off for this WABA. */
+    metaReviewStatus: text("meta_review_status"),
     marketingMessages: jsonb("marketing_messages").$type<MarketingMessagesState>(),
     raw: jsonb("raw").$type<Record<string, unknown>>().notNull().default({}),
+    connectedAt: ts("connected_at").notNull().defaultNow(),
+    disconnectedAt: ts("disconnected_at"),
     createdAt: createdAt(),
-    updatedAt: ts("updated_at").notNull().defaultNow(),
+    updatedAt: updatedAt(),
   },
-  (t) => [index("wabas_account_idx").on(t.accountId)],
+  (t) => [
+    // A WABA can move between workspaces over time, but be connected to only one at once.
+    uniqueIndex("whatsapp_accounts_meta_waba_id_connected_key").on(t.metaWabaId).where(sql`status = 'connected'`),
+    index("whatsapp_accounts_workspace_idx").on(t.workspaceId),
+    index("whatsapp_accounts_meta_waba_id_idx").on(t.metaWabaId),
+    oneOf("whatsapp_accounts_status_check", "status", CONNECTION_STATUS),
+  ],
 );
 
+/** One WhatsApp number in a WABA: sends and receives, has its own quality rating and limits. */
 export const phoneNumbers = pgTable(
   "phone_numbers",
   {
     id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    wabaRef: text("waba_ref").notNull().references(() => wabas.id),
-    phoneNumberId: text("phone_number_id").notNull().unique(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    whatsappAccountId: text("whatsapp_account_id").notNull().references(() => whatsappAccounts.id),
+    metaPhoneNumberId: text("meta_phone_number_id").notNull(),
     displayPhoneNumber: text("display_phone_number"),
     verifiedName: text("verified_name"),
-    mode: text("mode", { enum: ["cloud_api", "coexistence"] }).notNull(),
-    status: text("status"),
-    qualityRating: text("quality_rating"),
-    messagingLimit: text("messaging_limit"),
-    nameStatus: text("name_status"),
+    mode: text("mode", { enum: NUMBER_MODE }).notNull(),
+    status: text("status", { enum: CONNECTION_STATUS }).notNull().default("connected"),
+    /** Meta's registration status (CONNECTED, PENDING, …), as Meta sends it. */
+    metaStatus: text("meta_status"),
+    metaQualityRating: text("meta_quality_rating"),
+    metaMessagingLimit: text("meta_messaging_limit"),
+    metaNameStatus: text("meta_name_status"),
     /** Two-step verification PIN we set at registration, sealed. */
     pinSealed: text("pin_sealed"),
-    /** Coexistence sync progress: { contacts: {...}, history: {...} } */
+    /** Coexistence sync progress: { contacts: {...}, history: {...} }. */
     coexSync: jsonb("coex_sync").$type<Record<string, unknown>>(),
-    /** Set when quality turns RED; outbound marketing is paused until cleared. */
-    sendingPausedReason: text("sending_paused_reason"),
+    /** Set when quality turns RED: marketing from this number is paused until cleared. */
+    marketingPausedReason: text("marketing_paused_reason"),
     raw: jsonb("raw").$type<Record<string, unknown>>().notNull().default({}),
+    connectedAt: ts("connected_at").notNull().defaultNow(),
+    disconnectedAt: ts("disconnected_at"),
     createdAt: createdAt(),
-    updatedAt: ts("updated_at").notNull().defaultNow(),
+    updatedAt: updatedAt(),
   },
-  (t) => [index("phone_numbers_account_idx").on(t.accountId)],
+  (t) => [
+    uniqueIndex("phone_numbers_meta_phone_number_id_connected_key").on(t.metaPhoneNumberId).where(sql`status = 'connected'`),
+    index("phone_numbers_workspace_idx").on(t.workspaceId),
+    index("phone_numbers_whatsapp_account_idx").on(t.whatsappAccountId),
+    index("phone_numbers_meta_phone_number_id_idx").on(t.metaPhoneNumberId),
+    oneOf("phone_numbers_mode_check", "mode", NUMBER_MODE),
+    oneOf("phone_numbers_status_check", "status", CONNECTION_STATUS),
+  ],
 );
 
+/** Message templates, cached from Meta (Meta is the source of truth). Shared by a WABA's numbers. */
 export const templates = pgTable(
   "templates",
   {
     id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    wabaRef: text("waba_ref").notNull().references(() => wabas.id),
-    templateId: text("template_id").notNull().unique(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    whatsappAccountId: text("whatsapp_account_id").notNull().references(() => whatsappAccounts.id),
+    metaTemplateId: text("meta_template_id").notNull(),
     name: text("name").notNull(),
     language: text("language").notNull(),
+    /** MARKETING, UTILITY, AUTHENTICATION (Meta's values). */
     category: text("category").notNull(),
-    status: text("status").notNull(),
+    metaStatus: text("meta_status").notNull(),
     rejectedReason: text("rejected_reason"),
-    qualityScore: text("quality_score"),
+    metaQualityScore: text("meta_quality_score"),
     components: jsonb("components").$type<unknown[]>().notNull().default([]),
     createdAt: createdAt(),
-    updatedAt: ts("updated_at").notNull().defaultNow(),
+    updatedAt: updatedAt(),
   },
-  (t) => [index("templates_waba_idx").on(t.wabaRef, t.name), index("templates_account_time_idx").on(t.accountId, t.createdAt)],
+  (t) => [
+    uniqueIndex("templates_whatsapp_account_meta_template_key").on(t.whatsappAccountId, t.metaTemplateId),
+    uniqueIndex("templates_whatsapp_account_name_language_key").on(t.whatsappAccountId, t.name, t.language), index("templates_workspace_idx").on(t.workspaceId, t.createdAt)],
 );
 
-export const contacts = pgTable(
-  "contacts",
+// ───────────────────────────── Customers & conversations ─────────────────────────────
+
+/**
+ * A person the business talks to, one per workspace, with a stable id. How WhatsApp identifies them
+ * (phone number, business-scoped user id) lives in customer_identities, so linking ids is a merge,
+ * not a rewrite. merged_into_id points at the surviving customer after a merge.
+ */
+export const customers = pgTable(
+  "customers",
   {
     id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    phoneNumberId: text("phone_number_id").notNull(),
-    waId: text("wa_id").notNull(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
     profileName: text("profile_name"),
-    /** Business-scoped user id (BSUID, e.g. "US.1349…"). wa_id is the phone when known, otherwise this id. */
-    userId: text("user_id"),
     username: text("username"),
-    lastInboundAt: ts("last_inbound_at"),
-    optInAt: ts("opt_in_at"),
-    optInSource: text("opt_in_source"),
-    optedOutAt: ts("opted_out_at"),
+    mergedIntoId: text("merged_into_id"),
     createdAt: createdAt(),
-    updatedAt: ts("updated_at").notNull().defaultNow(),
+    updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("contacts_unique").on(t.phoneNumberId, t.waId), index("contacts_optout_idx").on(t.accountId, t.optedOutAt), index("contacts_user_idx").on(t.accountId, t.userId)],
+  (t) => [index("customers_workspace_idx").on(t.workspaceId, t.createdAt)],
 );
 
-export const messages = pgTable(
-  "messages",
+export const IDENTITY_KIND = ["phone", "bsuid", "parent_bsuid"] as const;
+
+/** phone: digits only (wa_id). bsuid / parent_bsuid: exactly as Meta sends them, scoped to meta_business_id. */
+export const customerIdentities = pgTable(
+  "customer_identities",
   {
     id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    phoneNumberId: text("phone_number_id").notNull(),
-    waId: text("wa_id").notNull(),
-    /** BSUID of the customer, when Meta sent one. */
-    userId: text("user_id"),
-    /** Which Meta endpoint sent it: "marketing_messages" for the Marketing Messages API, otherwise Cloud API. */
-    api: text("api"),
-    /** in = from customer, out = sent via API, echo = sent from the WhatsApp Business app (coexistence). */
-    direction: text("direction", { enum: ["in", "out", "echo"] }).notNull(),
-    wamid: text("wamid").unique(),
-    type: text("type").notNull(),
-    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
-    status: text("status").notNull(),
-    error: jsonb("error").$type<Record<string, unknown>>(),
-    pricing: jsonb("pricing").$type<Record<string, unknown>>(),
-    idempotencyKey: text("idempotency_key"),
-    /** A template sent outside the 24h window: it starts a conversation and counts toward the daily limit. */
-    businessInitiated: boolean("business_initiated").notNull().default(false),
-    createdAt: createdAt(),
-    updatedAt: ts("updated_at").notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("messages_idem").on(t.accountId, t.idempotencyKey),
-    index("messages_account_time_idx").on(t.accountId, t.createdAt),
-    index("messages_thread_idx").on(t.phoneNumberId, t.waId, t.createdAt),
-  ],
-);
-
-// ───────────────────────────── Events & webhooks ─────────────────────────────
-
-/** Every webhook Meta sends us, stored verbatim before any processing. */
-export const metaWebhookLog = pgTable("meta_webhook_log", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  bodyHash: text("body_hash").notNull().unique(),
-  body: jsonb("body").$type<Record<string, unknown>>().notNull(),
-  processedAt: ts("processed_at"),
-  error: text("error"),
-  receivedAt: ts("received_at").notNull().defaultNow(),
-});
-
-/**
- * Normalised, per-account event stream. `seq` is the cursor used by events_poll and the
- * source of truth for webhook fan-out and replay.
- */
-export const events = pgTable(
-  "events",
-  {
-    seq: bigserial("seq", { mode: "number" }).primaryKey(),
-    id: text("id").notNull().unique(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    type: text("type").notNull(),
-    wabaId: text("waba_id"),
-    phoneNumberId: text("phone_number_id"),
-    data: jsonb("data").$type<Record<string, unknown>>().notNull(),
-    /** Dedupe key derived from the source (e.g. `status:<wamid>:<status>`), so Meta retries don't double-fire. */
-    dedupeKey: text("dedupe_key"),
-    createdAt: createdAt(),
-  },
-  (t) => [index("events_account_seq_idx").on(t.accountId, t.seq), uniqueIndex("events_dedupe").on(t.accountId, t.dedupeKey)],
-);
-
-export const webhookEndpoints = pgTable(
-  "webhook_endpoints",
-  {
-    id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    url: text("url").notNull(),
-    description: text("description"),
-    /** Event types to deliver; empty = all. Supports wildcards like `message.*`. */
-    eventTypes: text("event_types").array().notNull().default(sql`'{}'::text[]`),
-    /** Optional filter to specific phone numbers; empty = all. */
-    phoneNumberIds: text("phone_number_ids").array().notNull().default(sql`'{}'::text[]`),
-    secretSealed: text("secret_sealed").notNull(),
-    /** Previous secret, still accepted by receivers during rotation. */
-    previousSecretSealed: text("previous_secret_sealed"),
-    previousSecretExpiresAt: ts("previous_secret_expires_at"),
-    status: text("status", { enum: ["active", "paused", "disabled"] }).notNull().default("active"),
-    disabledReason: text("disabled_reason"),
-    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
-    lastSuccessAt: ts("last_success_at"),
-    deletedAt: ts("deleted_at"),
-    createdAt: createdAt(),
-    updatedAt: ts("updated_at").notNull().defaultNow(),
-  },
-  (t) => [index("webhook_endpoints_account_idx").on(t.accountId)],
-);
-
-export const webhookDeliveries = pgTable(
-  "webhook_deliveries",
-  {
-    id: text("id").primaryKey(),
-    accountId: text("account_id").notNull(),
-    endpointId: text("endpoint_id").notNull().references(() => webhookEndpoints.id),
-    eventSeq: bigint("event_seq", { mode: "number" }).notNull().references(() => events.seq),
-    status: text("status", { enum: ["pending", "succeeded", "failed", "cancelled"] }).notNull().default("pending"),
-    attemptCount: integer("attempt_count").notNull().default(0),
-    nextAttemptAt: ts("next_attempt_at").notNull().defaultNow(),
-    lockedUntil: ts("locked_until"),
-    lastStatusCode: integer("last_status_code"),
-    lastError: text("last_error"),
-    isReplay: boolean("is_replay").notNull().default(false),
-    deliveredAt: ts("delivered_at"),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    index("webhook_deliveries_due_idx").on(t.status, t.nextAttemptAt),
-    index("webhook_deliveries_endpoint_idx").on(t.endpointId, t.createdAt),
-  ],
-);
-
-export const webhookAttempts = pgTable(
-  "webhook_attempts",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    deliveryId: text("delivery_id").notNull().references(() => webhookDeliveries.id),
-    statusCode: integer("status_code"),
-    durationMs: integer("duration_ms").notNull(),
-    error: text("error"),
-    responseSnippet: text("response_snippet"),
-    attemptedAt: ts("attempted_at").notNull().defaultNow(),
-  },
-  (t) => [index("webhook_attempts_delivery_idx").on(t.deliveryId)],
-);
-
-/** Append-only audit trail of every state-changing tool call (who, which client, what). */
-export const auditLog = pgTable(
-  "audit_log",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    accountId: text("account_id").notNull(),
-    actor: text("actor").notNull(),
-    action: text("action").notNull(),
-    target: text("target"),
-    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
-    createdAt: createdAt(),
-  },
-  (t) => [index("audit_account_idx").on(t.accountId, t.createdAt)],
-);
-
-// ───────────────────────────── Console (web app) ─────────────────────────────
-
-/**
- * People in an account (workspace). The owner is the account's email. Invited people have
- * joinedAt = null until they first sign in. Roles: owner (one), admin (manage keys, webhooks, team),
- * member (view everything, change nothing).
- */
-export const members = pgTable(
-  "members",
-  {
-    id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    email: text("email").notNull(),
-    role: text("role", { enum: ["owner", "admin", "member"] }).notNull(),
-    invitedBy: text("invited_by"),
-    joinedAt: ts("joined_at"),
-    createdAt: createdAt(),
-  },
-  (t) => [uniqueIndex("members_account_email").on(t.accountId, t.email), index("members_email_idx").on(t.email)],
-);
-
-/** Signed-in console sessions (cookie holds the token; we store its hash). */
-export const webSessions = pgTable(
-  "web_sessions",
-  {
-    id: text("id").primaryKey(),
-    tokenHash: text("token_hash").notNull().unique(),
-    email: text("email").notNull(),
-    /** The workspace currently open in this session. */
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    via: text("via", { enum: ["email", "google"] }).notNull(),
-    ip: text("ip"),
-    userAgent: text("user_agent"),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    customerId: text("customer_id").notNull().references(() => customers.id),
+    kind: text("kind", { enum: IDENTITY_KIND }).notNull(),
+    value: text("value").notNull(),
+    metaBusinessId: text("meta_business_id"),
+    firstSeenAt: ts("first_seen_at").notNull().defaultNow(),
     lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
-    expiresAt: ts("expires_at").notNull(),
-    revokedAt: ts("revoked_at"),
-    createdAt: createdAt(),
   },
-  (t) => [index("web_sessions_email_idx").on(t.email)],
+  (t) => [
+    uniqueIndex("customer_identities_workspace_kind_value_key").on(t.workspaceId, t.kind, t.value),
+    index("customer_identities_customer_idx").on(t.customerId),
+    oneOf("customer_identities_kind_check", "kind", IDENTITY_KIND),
+  ],
 );
 
-/**
- * Every MCP tool call and REST call made with an account's credentials. Bodies are kept 7 days
- * (then nulled), rows 30 days. Message text inside bodies is masked in the console unless revealed.
- */
-export const apiRequests = pgTable(
-  "api_requests",
+export const CONSENT_KIND = ["marketing"] as const;
+
+/** Consent history. The current consent is the latest row with withdrawn_at null. */
+export const consents = pgTable(
+  "consents",
   {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    accountId: text("account_id").notNull(),
-    via: text("via").notNull(),
-    credentialId: text("credential_id").notNull(),
-    /** MCP tool name, or "METHOD /path" for REST. */
-    operation: text("operation").notNull(),
-    ok: boolean("ok").notNull(),
-    errorCode: text("error_code"),
-    durationMs: integer("duration_ms").notNull(),
-    request: jsonb("request").$type<unknown>(),
-    response: jsonb("response").$type<unknown>(),
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    customerId: text("customer_id").notNull().references(() => customers.id),
+    kind: text("kind", { enum: CONSENT_KIND }).notNull(),
+    /** Where and how they agreed, e.g. "checkout checkbox on acme.com". */
+    source: text("source").notNull(),
+    grantedAt: ts("granted_at").notNull(),
+    withdrawnAt: ts("withdrawn_at"),
+    withdrawnReason: text("withdrawn_reason"),
+    createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index("api_requests_account_time_idx").on(t.accountId, t.createdAt), index("api_requests_time_idx").on(t.createdAt)],
+  (t) => [
+    index("consents_customer_idx").on(t.customerId, t.kind, t.grantedAt),
+    uniqueIndex("consents_one_active_key").on(t.customerId, t.kind).where(sql`withdrawn_at IS NULL`),
+    oneOf("consents_kind_check", "kind", CONSENT_KIND),
+  ],
 );
 
-// ───────────────────────────── Compliance ─────────────────────────────
+export const SUPPRESSION_SCOPE = ["marketing", "all"] as const;
+export const SUPPRESSION_REASON = ["opted_out", "blocked", "complaint", "imported", "erased", "manual"] as const;
 
 /**
- * Do-not-contact list, one per workspace (all numbers). A row with liftedAt = null is active.
- * scope marketing: no marketing templates. scope all: nothing the business starts (any template
- * outside the 24h window, marketing always); replies inside a window the customer opened are allowed.
+ * The do-not-contact list, one per workspace. An entry with lifted_at null is active; lifting keeps the row
+ * (history), and listing again adds a new one. scope marketing: no marketing templates. scope all: nothing
+ * the business starts (replies inside a window the customer opened are still allowed).
  */
 export const suppressions = pgTable(
   "suppressions",
   {
     id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    waId: text("wa_id").notNull(),
-    /** The person's BSUID when known, so the entry matches whichever id a send uses. */
-    userId: text("user_id"),
-    scope: text("scope", { enum: ["marketing", "all"] }).notNull(),
-    reason: text("reason", { enum: ["opted_out", "blocked", "complaint", "imported", "erased", "manual"] }).notNull(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    customerId: text("customer_id").notNull().references(() => customers.id),
+    /** The number or user id as it was listed. */
+    address: text("address").notNull(),
+    scope: text("scope", { enum: SUPPRESSION_SCOPE }).notNull(),
+    reason: text("reason", { enum: SUPPRESSION_REASON }).notNull(),
     /** Where it came from, e.g. "replied 'STOP'", "import: shopify-unsubscribes.csv". */
     source: text("source").notNull(),
     createdBy: text("created_by").notNull(),
@@ -514,9 +471,102 @@ export const suppressions = pgTable(
     liftedBy: text("lifted_by"),
     liftedReason: text("lifted_reason"),
     createdAt: createdAt(),
-    updatedAt: ts("updated_at").notNull().defaultNow(),
+    updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("suppressions_unique").on(t.accountId, t.waId), index("suppressions_account_time_idx").on(t.accountId, t.createdAt), index("suppressions_user_idx").on(t.accountId, t.userId)],
+  (t) => [
+    uniqueIndex("suppressions_one_active_key").on(t.workspaceId, t.customerId).where(sql`lifted_at IS NULL`),
+    index("suppressions_customer_idx").on(t.customerId),
+    index("suppressions_workspace_idx").on(t.workspaceId, t.createdAt),
+    oneOf("suppressions_scope_check", "scope", SUPPRESSION_SCOPE),
+    oneOf("suppressions_reason_check", "reason", SUPPRESSION_REASON),
+  ],
+);
+
+export const CHAT_KIND = ["individual", "group"] as const;
+
+/**
+ * A conversation on one of our numbers: with one customer, or (later) a group. The 24h customer-service
+ * window is per number and person, so it lives here.
+ */
+export const chats = pgTable(
+  "chats",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    phoneNumberId: text("phone_number_id").notNull().references(() => phoneNumbers.id),
+    kind: text("kind", { enum: CHAT_KIND }).notNull().default("individual"),
+    customerId: text("customer_id").references(() => customers.id),
+    metaGroupId: text("meta_group_id"),
+    lastInboundAt: ts("last_inbound_at"),
+    lastMessageAt: ts("last_message_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("chats_phone_number_customer_key").on(t.phoneNumberId, t.customerId).where(sql`kind = 'individual'`),
+    uniqueIndex("chats_phone_number_group_key").on(t.phoneNumberId, t.metaGroupId).where(sql`kind = 'group'`),
+    index("chats_customer_idx").on(t.customerId),
+    index("chats_workspace_recent_idx").on(t.workspaceId, t.lastMessageAt),
+    oneOf("chats_kind_check", "kind", CHAT_KIND),
+    check("chats_party_check", sql`(kind = 'individual' AND customer_id IS NOT NULL) OR (kind = 'group' AND meta_group_id IS NOT NULL)`),
+  ],
+);
+
+export const DIRECTION = ["in", "out", "echo"] as const;
+export const SEND_API = ["cloud", "marketing_messages"] as const;
+
+/**
+ * Every message in and out. direction: in = from the customer, out = sent through us, echo = sent from the
+ * WhatsApp Business app (coexistence). payload is cleared after the workspace's retention period
+ * (content_purged_at); status, pricing and timestamps stay.
+ */
+export const messages = pgTable(
+  "messages",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    chatId: text("chat_id").notNull().references(() => chats.id),
+    /** The customer (for group messages: the sender of an inbound message, otherwise null). */
+    customerId: text("customer_id").references(() => customers.id),
+    phoneNumberId: text("phone_number_id").notNull().references(() => phoneNumbers.id),
+    direction: text("direction", { enum: DIRECTION }).notNull(),
+    wamid: text("wamid").unique(),
+    /** The phone number or user id the message was actually addressed to or from. */
+    address: text("address").notNull(),
+    type: text("type").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>(),
+    /** queued, accepted, sent, delivered, read, failed, received, … */
+    status: text("status").notNull(),
+    error: jsonb("error").$type<Record<string, unknown>>(),
+    api: text("api", { enum: SEND_API }),
+    /** From Meta's pricing block: marketing, utility, authentication, service, marketing_lite, … */
+    pricingCategory: text("pricing_category"),
+    billable: boolean("billable"),
+    pricing: jsonb("pricing").$type<Record<string, unknown>>(),
+    /** A template sent outside the 24h window: starts a conversation, counts toward the daily limit. */
+    businessInitiated: boolean("business_initiated").notNull().default(false),
+    idempotencyKey: text("idempotency_key"),
+    broadcastId: text("broadcast_id"),
+    sentBy: text("sent_by"),
+    sentAt: ts("sent_at"),
+    deliveredAt: ts("delivered_at"),
+    readAt: ts("read_at"),
+    failedAt: ts("failed_at"),
+    contentPurgedAt: ts("content_purged_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("messages_workspace_idempotency_key").on(t.workspaceId, t.idempotencyKey),
+    index("messages_workspace_time_idx").on(t.workspaceId, t.createdAt),
+    index("messages_chat_time_idx").on(t.chatId, t.createdAt),
+    index("messages_customer_time_idx").on(t.customerId, t.createdAt),
+    index("messages_phone_number_time_idx").on(t.phoneNumberId, t.createdAt),
+    index("messages_broadcast_idx").on(t.broadcastId),
+    index("messages_purge_idx").on(t.createdAt).where(sql`content_purged_at IS NULL`),
+    oneOf("messages_direction_check", "direction", DIRECTION),
+    check("messages_api_check", sql`api IS NULL OR api IN ('cloud', 'marketing_messages')`),
+  ],
 );
 
 // ───────────────────────────── Broadcasts ─────────────────────────────
@@ -529,70 +579,261 @@ export interface BroadcastRules {
   min_sample: number;
 }
 
+export const BROADCAST_STATUS = ["draft", "scheduled", "testing", "awaiting_approval", "running", "paused", "completed", "cancelled"] as const;
+
 /**
- * One template sent to many people, run by the server: test batch first, then a ramp within the
- * account's limits, pausing itself when failures or opt-outs spike. The agent picks who and what.
+ * One template to many people, run by the server: a test batch first, then a ramp within the workspace's
+ * limits, pausing itself when failures or opt-outs spike. The agent picks who and what.
  */
 export const broadcasts = pgTable(
   "broadcasts",
   {
     id: text("id").primaryKey(),
-    accountId: text("account_id").notNull().references(() => accounts.id),
-    phoneNumberId: text("phone_number_id").notNull(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    phoneNumberId: text("phone_number_id").notNull().references(() => phoneNumbers.id),
+    templateId: text("template_id").references(() => templates.id),
     name: text("name").notNull(),
     templateName: text("template_name").notNull(),
     language: text("language").notNull(),
     category: text("category").notNull(),
-    status: text("status", { enum: ["draft", "scheduled", "testing", "awaiting_approval", "running", "paused", "completed", "cancelled"] })
-      .notNull()
-      .default("draft"),
+    status: text("status", { enum: BROADCAST_STATUS }).notNull().default("draft"),
     /** Why it's paused, and who paused it ("system" for automatic pauses). */
     pauseReason: text("pause_reason"),
     pausedBy: text("paused_by"),
-    /** Running but holding back for a while (daily limit reached, waiting after the test batch). */
+    /** Running but holding back (daily limit reached, waiting after the test batch). */
     waitReason: text("wait_reason"),
     testSize: integer("test_size").notNull().default(0),
     testWaitMinutes: integer("test_wait_minutes").notNull().default(15),
     /** Stop after the test batch until someone calls broadcast_resume. */
     approveAfterTest: boolean("approve_after_test").notNull().default(false),
     rules: jsonb("rules").$type<BroadcastRules>().notNull(),
-    /** Current send rate (messages/minute) in the ramp. */
+    /** Current send rate (messages a minute) in the ramp. */
     rate: integer("rate").notNull().default(10),
     scheduledAt: ts("scheduled_at"),
-    /** Don't send before this (test wait, daily limit back-off). */
+    /** Don't send before this (test wait, daily-limit back-off). */
     nextRunAt: ts("next_run_at"),
     rampedAt: ts("ramped_at"),
     startedAt: ts("started_at"),
     finishedAt: ts("finished_at"),
     createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
-    updatedAt: ts("updated_at").notNull().defaultNow(),
+    updatedAt: updatedAt(),
   },
-  (t) => [index("broadcasts_account_idx").on(t.accountId, t.createdAt), index("broadcasts_status_idx").on(t.status)],
+  (t) => [index("broadcasts_workspace_idx").on(t.workspaceId, t.createdAt), index("broadcasts_status_idx").on(t.status), oneOf("broadcasts_status_check", "status", BROADCAST_STATUS)],
 );
 
+export const RECIPIENT_BATCH = ["test", "main"] as const;
+export const RECIPIENT_STATUS = ["pending", "sending", "sent", "delivered", "read", "failed", "skipped"] as const;
+
+/** High-volume child rows (up to 100k per broadcast): a bigint identity id instead of a prefixed one. */
 export const broadcastRecipients = pgTable(
   "broadcast_recipients",
   {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
     broadcastId: text("broadcast_id").notNull().references(() => broadcasts.id),
-    accountId: text("account_id").notNull(),
-    waId: text("wa_id").notNull(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    customerId: text("customer_id").notNull().references(() => customers.id),
+    address: text("address").notNull(),
     /** body_params / header_param / button_url_params for this person. */
     params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
-    batch: text("batch", { enum: ["test", "main"] }).notNull().default("main"),
-    status: text("status", { enum: ["pending", "sending", "sent", "delivered", "read", "failed", "skipped"] }).notNull().default("pending"),
+    batch: text("batch", { enum: RECIPIENT_BATCH }).notNull().default("main"),
+    status: text("status", { enum: RECIPIENT_STATUS }).notNull().default("pending"),
     /** Why it was skipped or failed (our error code or Meta's). */
     reason: text("reason"),
     detail: text("detail"),
     messageId: text("message_id"),
     wamid: text("wamid"),
     sentAt: ts("sent_at"),
-    updatedAt: ts("updated_at").notNull().defaultNow(),
+    updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex("broadcast_recipients_unique").on(t.broadcastId, t.waId),
+    uniqueIndex("broadcast_recipients_broadcast_customer_key").on(t.broadcastId, t.customerId),
     index("broadcast_recipients_status_idx").on(t.broadcastId, t.status),
     index("broadcast_recipients_wamid_idx").on(t.wamid),
+    oneOf("broadcast_recipients_batch_check", "batch", RECIPIENT_BATCH),
+    oneOf("broadcast_recipients_status_check", "status", RECIPIENT_STATUS),
   ],
 );
+
+// ───────────────────────────── Webhook endpoints ─────────────────────────────
+
+export const ENDPOINT_STATUS = ["active", "paused", "disabled"] as const;
+
+export const webhookEndpoints = pgTable(
+  "webhook_endpoints",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    url: text("url").notNull(),
+    description: text("description"),
+    /** Event types to deliver; empty = all. Wildcards like `message.*`. */
+    eventTypes: text("event_types").array().notNull().default(sql`'{}'::text[]`),
+    /** Only events for these numbers (Meta phone number ids, as the agent gave them); empty = all. */
+    metaPhoneNumberIds: text("meta_phone_number_ids").array().notNull().default(sql`'{}'::text[]`),
+    secretSealed: text("secret_sealed").notNull(),
+    /** Previous secret, still signed with during rotation. */
+    previousSecretSealed: text("previous_secret_sealed"),
+    previousSecretExpiresAt: ts("previous_secret_expires_at"),
+    status: text("status", { enum: ENDPOINT_STATUS }).notNull().default("active"),
+    disabledReason: text("disabled_reason"),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    lastSuccessAt: ts("last_success_at"),
+    deletedAt: ts("deleted_at"),
+    createdBy: text("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("webhook_endpoints_workspace_idx").on(t.workspaceId), oneOf("webhook_endpoints_status_check", "status", ENDPOINT_STATUS)],
+);
+
+// ───────────────────────────── Logs (partitioned by month, no foreign keys) ─────────────────────────────
+// The migration creates these with PARTITION BY RANGE; primary keys include the partition column.
+
+/** Every webhook Meta sends us, stored verbatim before processing. Kept 30 days. */
+export const metaWebhooks = pgTable(
+  "meta_webhooks",
+  {
+    id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity(),
+    receivedAt: ts("received_at").notNull().defaultNow(),
+    bodyHash: text("body_hash").notNull(),
+    body: jsonb("body").$type<Record<string, unknown>>().notNull(),
+    /** entry[0].id, so erasure and lookups don't scan raw JSON. */
+    metaWabaId: text("meta_waba_id"),
+    workspaceId: text("workspace_id"),
+    processedAt: ts("processed_at"),
+    error: text("error"),
+  },
+  (t) => [
+    primaryKey({ name: "meta_webhooks_pkey", columns: [t.id, t.receivedAt] }),
+    index("meta_webhooks_body_hash_idx").on(t.bodyHash),
+    index("meta_webhooks_unprocessed_idx").on(t.receivedAt).where(sql`processed_at IS NULL`),
+    index("meta_webhooks_workspace_idx").on(t.workspaceId, t.receivedAt),
+  ],
+);
+
+/**
+ * The per-workspace event stream. `seq` is the cursor for events_poll and the source for webhook fan-out
+ * and replay. Kept 30 days. Duplicate suppression is in event_dedupe_keys (uniqueness can't span partitions).
+ */
+export const events = pgTable(
+  "events",
+  {
+    seq: bigint("seq", { mode: "number" }).generatedAlwaysAsIdentity(),
+    createdAt: createdAt(),
+    id: text("id").notNull(),
+    workspaceId: text("workspace_id").notNull(),
+    type: text("type").notNull(),
+    metaWabaId: text("meta_waba_id"),
+    metaPhoneNumberId: text("meta_phone_number_id"),
+    customerId: text("customer_id"),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+    dedupeKey: text("dedupe_key"),
+  },
+  (t) => [
+    primaryKey({ name: "events_pkey", columns: [t.seq, t.createdAt] }),
+    index("events_workspace_seq_idx").on(t.workspaceId, t.seq),
+    index("events_id_idx").on(t.id),
+    index("events_customer_idx").on(t.customerId),
+  ],
+);
+
+/** Source dedupe keys (e.g. `st:<wamid>:delivered`) so Meta's retries don't fire events twice. Kept 7 days. */
+export const eventDedupeKeys = pgTable(
+  "event_dedupe_keys",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ name: "event_dedupe_keys_pkey", columns: [t.workspaceId, t.dedupeKey] }), index("event_dedupe_keys_time_idx").on(t.createdAt)],
+);
+
+export const DELIVERY_STATUS = ["pending", "succeeded", "failed", "cancelled"] as const;
+
+export const webhookDeliveries = pgTable(
+  "webhook_deliveries",
+  {
+    id: text("id").notNull(),
+    createdAt: createdAt(),
+    workspaceId: text("workspace_id").notNull(),
+    endpointId: text("endpoint_id").notNull(),
+    eventSeq: bigint("event_seq", { mode: "number" }).notNull(),
+    status: text("status", { enum: DELIVERY_STATUS }).notNull().default("pending"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    nextAttemptAt: ts("next_attempt_at").notNull().defaultNow(),
+    lockedUntil: ts("locked_until"),
+    lastStatusCode: integer("last_status_code"),
+    lastError: text("last_error"),
+    isReplay: boolean("is_replay").notNull().default(false),
+    deliveredAt: ts("delivered_at"),
+  },
+  (t) => [
+    primaryKey({ name: "webhook_deliveries_pkey", columns: [t.id, t.createdAt] }),
+    index("webhook_deliveries_due_idx").on(t.status, t.nextAttemptAt),
+    index("webhook_deliveries_endpoint_idx").on(t.endpointId, t.createdAt),
+    index("webhook_deliveries_event_idx").on(t.endpointId, t.eventSeq),
+    oneOf("webhook_deliveries_status_check", "status", DELIVERY_STATUS),
+  ],
+);
+
+export const webhookAttempts = pgTable(
+  "webhook_attempts",
+  {
+    id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity(),
+    attemptedAt: ts("attempted_at").notNull().defaultNow(),
+    deliveryId: text("delivery_id").notNull(),
+    statusCode: integer("status_code"),
+    durationMs: integer("duration_ms").notNull(),
+    error: text("error"),
+    responseSnippet: text("response_snippet"),
+  },
+  (t) => [primaryKey({ name: "webhook_attempts_pkey", columns: [t.id, t.attemptedAt] }), index("webhook_attempts_delivery_idx").on(t.deliveryId)],
+);
+
+/**
+ * Every MCP tool call and REST call made with a workspace's credentials. Bodies kept 7 days (then nulled),
+ * rows 30 days. Message text in bodies is masked in the console unless revealed.
+ */
+export const apiRequests = pgTable(
+  "api_requests",
+  {
+    id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity(),
+    createdAt: createdAt(),
+    workspaceId: text("workspace_id").notNull(),
+    via: text("via").notNull(),
+    credentialId: text("credential_id").notNull(),
+    /** MCP tool name, or "METHOD /path" for REST. */
+    operation: text("operation").notNull(),
+    ok: boolean("ok").notNull(),
+    errorCode: text("error_code"),
+    durationMs: integer("duration_ms").notNull(),
+    request: jsonb("request").$type<unknown>(),
+    response: jsonb("response").$type<unknown>(),
+  },
+  (t) => [primaryKey({ name: "api_requests_pkey", columns: [t.id, t.createdAt] }), index("api_requests_workspace_time_idx").on(t.workspaceId, t.createdAt)],
+);
+
+/** Who did what: every state-changing action. Kept 2 years. */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity(),
+    createdAt: createdAt(),
+    workspaceId: text("workspace_id").notNull(),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(),
+    target: text("target"),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [primaryKey({ name: "audit_log_pkey", columns: [t.id, t.createdAt] }), index("audit_log_workspace_time_idx").on(t.workspaceId, t.createdAt)],
+);
+
+/** Log tables, their partition column and how long whole months are kept. Used by the migration and core/retention.ts. */
+export const PARTITIONED = {
+  meta_webhooks: { column: "received_at", keepDays: 30 },
+  events: { column: "created_at", keepDays: 30 },
+  webhook_deliveries: { column: "created_at", keepDays: 30 },
+  webhook_attempts: { column: "attempted_at", keepDays: 30 },
+  api_requests: { column: "created_at", keepDays: 30 },
+  audit_log: { column: "created_at", keepDays: 730 },
+} as const;

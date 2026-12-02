@@ -20,8 +20,8 @@ code{font-size:.9em;background:var(--bg2);border:1px solid var(--line2);padding:
 }
 
 const SCOPE_TEXT: Record<string, string> = {
-  "waba.read": "See your WhatsApp accounts, numbers, templates, messages and events",
-  "waba.manage": "Connect numbers and manage their settings",
+  "whatsapp.read": "See your WhatsApp workspaces, numbers, templates, messages and events",
+  "whatsapp.manage": "Connect numbers and manage their settings",
   "messages.send": "Send WhatsApp messages on your behalf",
   "templates.manage": "Create, edit and delete message templates",
   "webhooks.manage": "Manage webhook endpoints",
@@ -34,8 +34,8 @@ export const loginPage = (service: string, req: string, clientName: string, erro
     `<h1>Sign in to ${esc(service)}</h1><p><strong>${esc(clientName)}</strong> wants to manage WhatsApp Business for you. Enter your email; new emails get a new account.</p>
 <form method="post" action="/oauth/login"><input type="hidden" name="req" value="${esc(req)}">
 <label for="email">Work email</label><input id="email" name="email" type="email" autocomplete="email" required autofocus>
-<label for="name">Company name <span class="small">(new accounts only)</span></label><input id="name" name="name" autocomplete="organization">${
-      inviteOnly ? `<label for="invite">Invite code <span class="small">(new accounts only)</span></label><input id="invite" name="invite" autocomplete="off">` : ""
+<label for="name">Company name <span class="small">(new workspaces only)</span></label><input id="name" name="name" autocomplete="organization">${
+      inviteOnly ? `<label for="invite">Invite code <span class="small">(new workspaces only)</span></label><input id="invite" name="invite" autocomplete="off">` : ""
     }
 <button>Email me a code</button>${error ? `<div class="err">${esc(error)}</div>` : ""}</form>`,
   );

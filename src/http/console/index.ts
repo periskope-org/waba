@@ -10,14 +10,14 @@ import type { Ctx } from "../../context.js";
 import { mcpUrl, siteOrigin } from "../../config.js";
 import { schema } from "../../db/client.js";
 import { AppError } from "../../lib/errors.js";
-import * as accounts from "../../core/accounts.js";
+import * as access from "../../core/access.js";
 import * as team from "../../core/team.js";
 import * as sessions from "../../core/sessions.js";
 import * as data from "../../core/console.js";
 import * as webhooks from "../../core/webhooks.js";
 import * as requestlog from "../../core/requestlog.js";
 import { EVENT_TYPES } from "../../core/events.js";
-import { safetySummary } from "../../core/safety.js";
+import { safetySummary, ownerEmail } from "../../core/safety.js";
 import * as setup from "../../core/setup.js";
 import * as compliance from "../../core/compliance.js";
 import * as bc from "../../core/broadcasts.js";
@@ -99,7 +99,7 @@ ${
 }
 <form method="post" action="/login/email"><input type="hidden" name="next" value="${esc(o.next ?? "/app")}">
 <label class="field"><span>Email</span><input name="email" type="email" autocomplete="email" required ${googleEnabled(ctx) ? "" : "autofocus"} value="${esc(o.email ?? "")}" placeholder="you@company.com"></label>
-${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only)</small></span><input name="invite" autocomplete="off"></label>` : ""}
+${inviteOnly ? `<label class="field"><span>Invite code <small>(new workspaces only)</small></span><input name="invite" autocomplete="off"></label>` : ""}
 <button class="btn solid full">Email me a code</button>${o.error ? `<p class="err" role="alert">${esc(o.error)}</p>` : ""}</form>`,
     );
   const codeForm = (o: { challenge: string; email: string; next: string; error?: string }) =>
@@ -112,8 +112,8 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
 <p class="fine" style="margin-top:14px"><a href="/login">Use a different email</a></p>`,
     );
 
-  const startSession = async (req: Request, res: Response, email: string, accountId: string, via: "email" | "google", next: string) => {
-    const token = await sessions.createSession(ctx, { email, accountId, via, ip: req.ip, userAgent: req.get("user-agent") });
+  const startSession = async (req: Request, res: Response, email: string, workspaceId: string, via: "email" | "google", next: string) => {
+    const token = await sessions.createSession(ctx, { email, workspaceId, via, ip: req.ip, userAgent: req.get("user-agent") });
     res.cookie(COOKIE, token, cookieOpts(sessions.SESSION_TTL_MS));
     res.redirect(303, safeNext(next));
   };
@@ -129,7 +129,7 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
     const next = safeNext(req.body.next);
     const email = String(req.body.email ?? "");
     try {
-      const ch = await accounts.startEmailChallenge(ctx, { email, purpose: "login", ip: req.ip, inviteCode: String(req.body.invite ?? "").trim() || undefined });
+      const ch = await access.startEmailChallenge(ctx, { email, purpose: "login", ip: req.ip, inviteCode: String(req.body.invite ?? "").trim() || undefined });
       html(res, codeForm({ challenge: ch.challengeId, email: ch.email, next }));
     } catch (e) {
       html(res, loginForm({ email, next, error: e instanceof AppError ? e.message : "Something went wrong. Try again." }), 400);
@@ -141,9 +141,9 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
     const challenge = String(req.body.challenge ?? "");
     const email = String(req.body.email ?? "");
     try {
-      const acct = await accounts.verifyEmailChallenge(ctx, { challengeId: challenge, code: String(req.body.code ?? "") });
+      const acct = await access.verifyEmailChallenge(ctx, { challengeId: challenge, code: String(req.body.code ?? "") });
       // verifyEmailChallenge resolves the account by the challenge's own email; the hidden field is display only.
-      const ch = await ctx.db.query.emailChallenges.findFirst({ where: eq(schema.emailChallenges.id, challenge) });
+      const ch = await ctx.db.query.loginCodes.findFirst({ where: eq(schema.loginCodes.id, challenge) });
       await startSession(req, res, ch!.email, acct.id, "email", next);
     } catch (e) {
       html(res, codeForm({ challenge, email, next, error: e instanceof AppError ? e.message : "Something went wrong. Try again." }), 400);
@@ -162,7 +162,7 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
     res.clearCookie(GOOGLE_COOKIE, { path: "/login/google" });
     try {
       const g = await googleFinish(ctx, { code: q(req.query.code), state: q(req.query.state), error: q(req.query.error) }, saved);
-      const acct = await team.resolveAccount(ctx, g.email, { name: undefined, via: "google" });
+      const acct = await team.resolveWorkspace(ctx, g.email, { name: undefined, via: "google" });
       await startSession(req, res, g.email, acct.id, "google", g.next);
     } catch (e) {
       html(res, loginForm({ error: e instanceof AppError ? e.message : "Google sign-in failed. Try again, or use an email code." }), 400);
@@ -192,7 +192,7 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
 
   app.post("/logout", form, requireUser, async (req, res) => {
     const r = req as AuthedReq;
-    await sessions.endSession(ctx, r.user.email, r.user.sessionId);
+    await sessions.endSession(ctx, r.user.userId, r.user.sessionId);
     res.clearCookie(COOKIE, { path: "/" });
     res.redirect(303, "/login");
   });
@@ -223,11 +223,11 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
   r.get("/", async (req, res) => {
     const u = (req as AuthedReq).user;
     const [nums, eps, safety, st, warns] = await Promise.all([
-      data.numbersOverview(ctx, u.accountId),
-      data.webhookHealth(ctx, u.accountId),
-      safetySummary(ctx, u.accountId),
-      setup.setupStatus(ctx, u.accountId),
-      quality.qualityWarnings(ctx, u.accountId),
+      data.numbersOverview(ctx, u.workspaceId),
+      data.webhookHealth(ctx, u.workspaceId),
+      safetySummary(ctx, u.workspaceId),
+      setup.setupStatus(ctx, u.workspaceId),
+      quality.qualityWarnings(ctx, u.workspaceId),
     ]);
     const now = ctx.now();
     const totals = nums.reduce((t, n) => ({ sent: t.sent + n.sent24h, recv: t.recv + n.received24h, failed: t.failed + n.failed24h }), { sent: 0, recv: 0, failed: 0 });
@@ -248,7 +248,7 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
       : `<div class="card">${empty("No WhatsApp numbers yet", "Ask your AI to connect one. You'll log in with Facebook and pick a new number, or keep your WhatsApp Business app number.", `<button class="btn solid" type="button" data-fill="Connect a WhatsApp number to my waba.cloud account.">${icon("plus")}Connect a number</button>`)}</div>`;
 
     const suggestions = suggest(nums, failingEps, restr.length > 0, st);
-    const body = `${pageHead(`Welcome back`, `${esc(u.accountName)} · ${nums.length} number${nums.length === 1 ? "" : "s"} connected`)}
+    const body = `${pageHead(`Welcome back`, `${esc(u.workspaceName)} · ${nums.length} number${nums.length === 1 ? "" : "s"} connected`)}
 ${alerts ? `<div style="margin:-8px 0 18px">${alerts}</div>` : ""}
 <div class="home">
 <div>
@@ -262,7 +262,7 @@ ${stat("Webhooks", eps.length ? `${eps.length - failingEps.length}/${eps.length}
 <h2 class="sec" style="margin-top:0">Numbers</h2>
 ${numbers}
 </div>
-<div class="sticky">${launcher(u.accountName, suggestions)}</div>
+<div class="sticky">${launcher(u.workspaceName, suggestions)}</div>
 </div>`;
     await page(req, res, { title: "Home", active: "home", body, scripts: LAUNCHER_JS(siteOrigin(ctx.cfg)) });
   });
@@ -271,24 +271,24 @@ ${numbers}
 
   r.get("/numbers/:id", async (req, res) => {
     const u = (req as AuthedReq).user;
-    const nums = await data.numbersOverview(ctx, u.accountId);
-    const n = nums.find((x) => x.phoneNumberId === req.params.id);
+    const nums = await data.numbersOverview(ctx, u.workspaceId);
+    const n = nums.find((x) => x.metaPhoneNumberId === req.params.id);
     if (!n) return page(req, res, { title: "Not found", active: "home", status: 404, body: `${pageHead("Number not found")}<p class="ink2">It may have been disconnected. <a href="/app"><u>Back to Home</u></a></p>` });
-    const s = await safetySummary(ctx, u.accountId);
-    const recent = await data.messagesPage(ctx, u.accountId, { phoneNumberId: n.phoneNumberId, limit: 10 });
+    const s = await safetySummary(ctx, u.workspaceId);
+    const recent = await data.messagesPage(ctx, u.workspaceId, { phoneNumberId: n.id, limit: 10 });
     const lim = s.limits;
     const used = s.usage.new_conversations_24h;
     const pct = Math.min(100, Math.round((used / Math.max(1, lim.new_conversations_per_day)) * 100));
     const restr = Object.entries(s.restrictions ?? {});
     const coex = n.coexSync as Record<string, { status?: string; progress?: number }> | null;
-    const body = `${pageHead(n.verifiedName || n.displayPhoneNumber || n.phoneNumberId, `${esc(n.displayPhoneNumber ?? "")} · ${n.mode === "coexistence" ? "Coexistence (WhatsApp Business app + API)" : "Cloud API"}`, "", `<a href="/app">Home</a> / Number`)}
+    const body = `${pageHead(n.verifiedName || n.displayPhoneNumber || n.metaPhoneNumberId, `${esc(n.displayPhoneNumber ?? "")} · ${n.mode === "coexistence" ? "Coexistence (WhatsApp Business app + API)" : "Cloud API"}`, "", `<a href="/app">Home</a> / Number`)}
 <div class="grid g4">
 ${stat("Status", statusBadge(n.status))}
-${stat("Quality", qualityBadge(n.qualityRating), "Meta's rating from recent customer feedback")}
-${stat("Messaging limit", esc(tierLabel(n.messagingLimit)), "New conversations Meta allows per 24h")}
-${stat("Display name", nameBadge(n.nameStatus))}
+${stat("Quality", qualityBadge(n.metaQualityRating), "Meta's rating from recent customer feedback")}
+${stat("Messaging limit", esc(tierLabel(n.metaMessagingLimit)), "New conversations Meta allows per 24h")}
+${stat("Display name", nameBadge(n.metaNameStatus))}
 </div>
-${await qualitySection(ctx, u.accountId, n.phoneNumberId)}
+${await qualitySection(ctx, u.workspaceId, n.metaPhoneNumberId)}
 <h2 class="sec">Guardrails</h2>
 <div class="grid g2">
 <div class="card"><div class="hd"><div><h2>Sending limits</h2><p>Shared by every number in this workspace. They rise automatically as Meta trusts your numbers.</p></div></div><div class="bd">
@@ -300,7 +300,7 @@ ${await qualitySection(ctx, u.accountId, n.phoneNumberId)}
 <dt>Trust</dt><dd>${lim.trusted ? badge("Trusted", "ok") : badge("New", "info")} <span class="small muted">${esc(lim.trusted_reason ?? "")}</span></dd>
 </dl></div></div>
 <div class="card"><div class="hd"><div><h2>Health · last 24h</h2><p>Signals that lower quality. Sending slows or pauses when they climb.</p></div></div><div class="bd">
-${n.sendingPausedReason ? `<div class="alert bad" style="margin:0 0 14px">${icon("alert")}<div><b>Marketing paused on this number.</b> ${esc(n.sendingPausedReason)}</div></div>` : ""}
+${n.marketingPausedReason ? `<div class="alert bad" style="margin:0 0 14px">${icon("alert")}<div><b>Marketing paused on this number.</b> ${esc(n.marketingPausedReason)}</div></div>` : ""}
 ${restr.map(([scope, v]) => `<div class="alert bad" style="margin:0 0 14px">${icon("alert")}<div><b>${esc(scope)} restricted.</b> ${esc((v as { reason?: string }).reason ?? "")}</div></div>`).join("")}
 <dl class="kv">
 <dt>Spam-signal failures <span class="small">(workspace)</span></dt><dd>${s.usage.spam_failures_24h}</dd>
@@ -308,7 +308,7 @@ ${restr.map(([scope, v]) => `<div class="alert bad" style="margin:0 0 14px">${ic
 <dt>Template rejections <span class="small">(workspace)</span></dt><dd>${s.usage.template_rejections_24h}</dd>
 <dt>Failed sends on this number</dt><dd>${n.failed24h} of ${n.sent24h}</dd>
 </dl>
-${!n.sendingPausedReason && !restr.length ? `<p class="small muted" style="margin:14px 0 0">${icon("shield", "i")} No restrictions. Sending normally.</p>` : ""}
+${!n.marketingPausedReason && !restr.length ? `<p class="small muted" style="margin:14px 0 0">${icon("shield", "i")} No restrictions. Sending normally.</p>` : ""}
 </div></div>
 </div>
 ${
@@ -320,12 +320,12 @@ ${
 }
 <h2 class="sec">Details</h2>
 <div class="card"><div class="bd"><dl class="kv">
-<dt>Phone number ID</dt><dd class="mono">${esc(n.phoneNumberId)}</dd>
-<dt>WhatsApp Business Account</dt><dd class="mono">${esc(n.waba?.wabaId ?? "—")}${n.waba?.name ? ` <span class="muted">· ${esc(n.waba.name)}</span>` : ""}</dd>
+<dt>Phone number ID</dt><dd class="mono">${esc(n.metaPhoneNumberId)}</dd>
+<dt>WhatsApp Business Account</dt><dd class="mono">${esc(n.waba?.metaWabaId ?? "—")}${n.waba?.name ? ` <span class="muted">· ${esc(n.waba.name)}</span>` : ""}</dd>
 <dt>Connected</dt><dd>${when(n.createdAt, ctx.now())}</dd>
 <dt>Last updated from Meta</dt><dd>${when(n.updatedAt, ctx.now())}</dd>
 </dl></div></div>
-<div class="row" style="justify-content:space-between;margin:28px 0 12px"><h2 class="sec" style="margin:0">Recent messages</h2><a class="btn sm" href="/app/logs?number=${encodeURIComponent(n.phoneNumberId)}">All messages</a></div>
+<div class="row" style="justify-content:space-between;margin:28px 0 12px"><h2 class="sec" style="margin:0">Recent messages</h2><a class="btn sm" href="/app/logs?number=${encodeURIComponent(n.metaPhoneNumberId)}">All messages</a></div>
 <div class="card">${recent.length ? messageTable(recent, ctx.now()) : empty("No messages yet", "Messages sent and received on this number show up here.")}</div>`;
     await page(req, res, { title: n.verifiedName ?? "Number", active: "home", body });
   });
@@ -344,11 +344,11 @@ ${
   r.get("/logs", async (req, res) => {
     const u = (req as AuthedReq).user;
     const f = { phoneNumberId: q(req.query.number), direction: q(req.query.direction), status: q(req.query.status), waId: q(req.query.contact), before: q(req.query.before) };
-    const [rows, nums] = await Promise.all([data.messagesPage(ctx, u.accountId, { ...f, limit: 50 }), data.numbersOverview(ctx, u.accountId)]);
+    const [rows, nums] = await Promise.all([data.messagesPage(ctx, u.workspaceId, { ...f, limit: 50 }), data.numbersOverview(ctx, u.workspaceId)]);
     const sel = (name: string, cur: string | undefined, opts: [string, string][]) =>
       `<select name="${name}" aria-label="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}"${(cur ?? "") === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
     const filters = `<form class="filters" method="get" data-autosubmit>
-${sel("number", f.phoneNumberId, [["", "All numbers"], ...nums.map((n) => [n.phoneNumberId, n.displayPhoneNumber ?? n.phoneNumberId] as [string, string])])}
+${sel("number", f.phoneNumberId, [["", "All numbers"], ...nums.map((n) => [n.id, n.displayPhoneNumber ?? n.metaPhoneNumberId] as [string, string])])}
 ${sel("direction", f.direction, [["", "In and out"], ["in", "Received"], ["out", "Sent by API"], ["echo", "Sent from the app"]])}
 ${sel("status", f.status, [["", "Any status"], ["accepted", "Accepted"], ["sent", "Sent"], ["delivered", "Delivered"], ["read", "Read"], ["failed", "Failed"], ["received", "Received"]])}
 <input name="contact" placeholder="Contact number" value="${esc(f.waId ?? "")}" inputmode="tel" style="width:160px">
@@ -360,14 +360,14 @@ ${sel("status", f.status, [["", "Any status"], ["accepted", "Accepted"], ["sent"
 
   r.get("/logs/messages/:id", async (req, res) => {
     const u = (req as AuthedReq).user;
-    const m = await data.messageById(ctx, u.accountId, req.params.id);
+    const m = await data.messageById(ctx, u.workspaceId, req.params.id);
     if (!m) return page(req, res, { title: "Not found", active: "logs", status: 404, body: pageHead("Message not found") });
-    const body = `${pageHead(`${m.direction === "in" ? "Received from" : "Sent to"} +${m.waId}`, `${esc(m.type)} · ${when(m.createdAt, ctx.now())}`, "", `<a href="/app/logs">Logs</a> / Message`)}
+    const body = `${pageHead(`${m.direction === "in" ? "Received from" : "Sent to"} ${fmtAddress(m.address)}`, `${esc(m.type)} · ${when(m.createdAt, ctx.now())}`, "", `<a href="/app/logs">Logs</a> / Message`)}
 <div class="grid g2"><div class="card"><div class="bd"><dl class="kv">
 <dt>Status</dt><dd>${msgStatus(m.status)}</dd>
 <dt>Direction</dt><dd>${m.direction === "in" ? "Received" : m.direction === "echo" ? "Sent from the WhatsApp Business app" : "Sent by API"}</dd>
 <dt>Number</dt><dd class="mono">${esc(m.phoneNumberId)}</dd>
-<dt>Contact</dt><dd class="mono">+${esc(m.waId)} · <a href="/app/logs?contact=${encodeURIComponent(m.waId)}"><u>conversation</u></a></dd>
+<dt>Contact</dt><dd class="mono">${esc(fmtAddress(m.address))} · <a href="/app/logs?contact=${encodeURIComponent(m.address)}"><u>conversation</u></a></dd>
 <dt>Message ID</dt><dd class="mono small">${esc(m.id)}</dd>
 <dt>WhatsApp ID</dt><dd class="mono small">${esc(m.wamid ?? "—")}</dd>
 <dt>Starts a conversation</dt><dd>${m.businessInitiated ? "Yes (template outside the 24h window)" : "No"}</dd>
@@ -383,7 +383,7 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
   r.get("/logs/webhooks", async (req, res) => {
     const u = (req as AuthedReq).user;
     const f = { endpointId: q(req.query.endpoint), status: q(req.query.status), before: q(req.query.before) };
-    const [rows, eps] = await Promise.all([data.deliveriesPage(ctx, u.accountId, { ...f, limit: 50 }), data.webhookHealth(ctx, u.accountId)]);
+    const [rows, eps] = await Promise.all([data.deliveriesPage(ctx, u.workspaceId, { ...f, limit: 50 }), data.webhookHealth(ctx, u.workspaceId)]);
     const filters = `<form class="filters" method="get" data-autosubmit>
 <select name="endpoint" aria-label="Endpoint"><option value="">All endpoints</option>${eps.map((e) => `<option value="${esc(e.id)}"${f.endpointId === e.id ? " selected" : ""}>${esc(hostOf(e.url))}</option>`).join("")}</select>
 <select name="status" aria-label="Status">${[["", "Any status"], ["succeeded", "Succeeded"], ["failed", "Failed"], ["pending", "Retrying"], ["cancelled", "Cancelled"]].map(([v, l]) => `<option value="${v}"${(f.status ?? "") === v ? " selected" : ""}>${l}</option>`).join("")}</select></form>`;
@@ -399,7 +399,7 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
 
   r.get("/logs/webhooks/:id", async (req, res) => {
     const u = (req as AuthedReq).user;
-    const d = await data.deliveryDetail(ctx, u.accountId, req.params.id);
+    const d = await data.deliveryDetail(ctx, u.workspaceId, req.params.id);
     if (!d) return page(req, res, { title: "Not found", active: "logs", status: 404, body: pageHead("Delivery not found") });
     const csrf = (req as AuthedReq).csrf;
     const body = `${pageHead(d.e.type, `to ${esc(d.url)}`, canManage(u.role) ? actionForm(`/app/webhooks/deliveries/${d.d.id}/replay`, "Send again", csrf) : "", `<a href="/app/logs/webhooks">Webhook deliveries</a> / Delivery`)}
@@ -412,7 +412,7 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
             .join("")}</tbody></table>`
         : empty("Not attempted yet", "The first attempt runs within a few seconds.")
     }</div></div>
-<div class="card"><div class="hd"><h2>Payload</h2></div><div class="bd">${json({ id: d.e.id, type: d.e.type, created_at: d.e.createdAt.toISOString(), waba_id: d.e.wabaId, phone_number_id: d.e.phoneNumberId, data: d.e.data })}</div></div>
+<div class="card"><div class="hd"><h2>Payload</h2></div><div class="bd">${json({ id: d.e.id, type: d.e.type, created_at: d.e.createdAt.toISOString(), waba_id: d.e.metaWabaId, phone_number_id: d.e.metaPhoneNumberId, data: d.e.data })}</div></div>
 </div>`;
     await page(req, res, { title: "Delivery", active: "logs", body });
   });
@@ -420,7 +420,7 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
   r.get("/logs/activity", async (req, res) => {
     const u = (req as AuthedReq).user;
     const before = Number(q(req.query.before)) || undefined;
-    const [rows, labels] = await Promise.all([team.recentAudit(ctx, u.accountId, { before, limit: 50 }), data.credentialLabels(ctx, u.accountId)]);
+    const [rows, labels] = await Promise.all([team.recentAudit(ctx, u.workspaceId, { before, limit: 50 }), data.credentialLabels(ctx, u.workspaceId)]);
     const table = `<table class="tbl"><thead><tr><th>What</th><th>Who</th><th class="opt">Target</th><th class="r">When</th></tr></thead><tbody>${rows
       .map(
         (a) => `<tr><td><span class="mono">${esc(a.action)}</span>${Object.keys(a.detail ?? {}).length ? `<div class="small muted clip">${esc(JSON.stringify(a.detail).slice(0, 140))}</div>` : ""}</td><td>${actorLabel(a.actor, labels)}</td><td class="opt mono small clip">${esc(a.target ?? "")}</td><td class="r muted">${when(a.createdAt, ctx.now())}</td></tr>`,
@@ -435,7 +435,7 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
     const u = (req as AuthedReq).user;
     const before = Number(q(req.query.before)) || undefined;
     const st = q(req.query.status);
-    const [rows, labels] = await Promise.all([requestlog.listRequests(ctx, u.accountId, { before, ok: st === "error" ? false : st === "ok" ? true : undefined, limit: 50 }), data.credentialLabels(ctx, u.accountId)]);
+    const [rows, labels] = await Promise.all([requestlog.listRequests(ctx, u.workspaceId, { before, ok: st === "error" ? false : st === "ok" ? true : undefined, limit: 50 }), data.credentialLabels(ctx, u.workspaceId)]);
     const filters = `<form class="filters" method="get" data-autosubmit><select name="status" aria-label="Status">${[["", "All requests"], ["ok", "Succeeded"], ["error", "Errors"]].map(([v, l]) => `<option value="${v}"${(st ?? "") === v ? " selected" : ""}>${l}</option>`).join("")}</select></form>`;
     const table = `<table class="tbl"><thead><tr><th>Call</th><th>Result</th><th class="opt">From</th><th class="opt r">Time</th><th class="r">When</th></tr></thead><tbody>${rows
       .map(
@@ -449,10 +449,10 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
 
   const requestDetail = async (req: Request, res: Response, reveal: boolean) => {
     const u = (req as AuthedReq).user;
-    const x = await requestlog.getRequest(ctx, u.accountId, Number(req.params.id));
+    const x = await requestlog.getRequest(ctx, u.workspaceId, Number(req.params.id));
     if (!x) return page(req, res, { title: "Not found", active: "logs", status: 404, body: pageHead("Request not found") });
-    if (reveal) await accounts.audit(ctx, u.accountId, actorOf(req), "request.revealed", String(x.id), { operation: x.operation });
-    const labels = await data.credentialLabels(ctx, u.accountId);
+    if (reveal) await access.audit(ctx, u.workspaceId, actorOf(req), "request.revealed", String(x.id), { operation: x.operation });
+    const labels = await data.credentialLabels(ctx, u.workspaceId);
     const show = (v: unknown) => (v === null || v === undefined ? `<p class="small muted">Body no longer kept (older than 7 days).</p>` : json(reveal ? v : requestlog.maskBody(v)));
     const hasBody = x.request !== null || x.response !== null;
     const body = `${pageHead(x.operation, `${x.ok ? "Succeeded" : `Failed: ${esc(x.errorCode ?? "error")}`} · ${x.durationMs} ms · ${when(x.createdAt, ctx.now())}`, hasBody && !reveal ? actionForm(`/app/logs/requests/${x.id}/reveal`, "Reveal message text", (req as AuthedReq).csrf) : "", `<a href="/app/logs/requests">API requests</a> / Request`)}
@@ -469,7 +469,7 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
 
   r.get("/broadcasts", async (req, res) => {
     const u = (req as AuthedReq).user;
-    const list = await bc.listBroadcasts(ctx, u.accountId, { limit: 50 });
+    const list = await bc.listBroadcasts(ctx, u.workspaceId, { limit: 50 });
     const table = `<table class="tbl"><thead><tr><th>Broadcast</th><th>Status</th><th>Progress</th><th class="opt">Template</th><th class="r">Created</th></tr></thead><tbody>${list
       .map((b) => {
         const done = b.sent + b.failed + b.skipped;
@@ -488,7 +488,7 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
     const admin = canManage(u.role);
     let b: Awaited<ReturnType<typeof bc.getBroadcast>>;
     try {
-      b = await bc.getBroadcast(ctx, u.accountId, String(req.params.id));
+      b = await bc.getBroadcast(ctx, u.workspaceId, String(req.params.id));
     } catch {
       return page(req, res, { title: "Not found", active: "broadcast", status: 404, body: pageHead("Broadcast not found") });
     }
@@ -504,8 +504,8 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
         ].join(" ")
       : "";
     const [failed, skipped] = await Promise.all([
-      bc.listRecipients(ctx, u.accountId, b.id, { status: "failed", limit: 10 }),
-      bc.listRecipients(ctx, u.accountId, b.id, { status: "skipped", limit: 10 }),
+      bc.listRecipients(ctx, u.workspaceId, b.id, { status: "failed", limit: 10 }),
+      bc.listRecipients(ctx, u.workspaceId, b.id, { status: "skipped", limit: 10 }),
     ]);
     const problems = [...failed.recipients, ...skipped.recipients];
     const notice =
@@ -551,7 +551,7 @@ ${stat("Opted out", s.opted_out.toLocaleString("en"), `${pc(s.rates.opt_out)} ·
     r.post(`/broadcasts/:id/${act}`, async (req, res) => {
       try {
         adminOnly(req);
-        await fn((req as AuthedReq).user.accountId, actorOf(req), String(req.params.id));
+        await fn((req as AuthedReq).user.workspaceId, actorOf(req), String(req.params.id));
         await broadcastPage(req, res, { tone: "ok", text: act === "pause" ? "Paused." : act === "resume" ? "Resumed." : "Cancelled." });
       } catch (e) {
         await broadcastPage(req, res, { tone: "bad", text: e instanceof AppError ? e.message : "Something went wrong." }, 400);
@@ -568,12 +568,12 @@ ${stat("Opted out", s.opted_out.toLocaleString("en"), `${pc(s.rates.opt_out)} ·
     const reason = compliance.REASONS.find((x) => x === q(req.query.reason));
     const look = q(req.query.q)?.trim();
     const [list, counts, overrides] = await Promise.all([
-      compliance.listSuppressions(ctx, u.accountId, { reason, wa_id: look || undefined, before: q(req.query.before), limit: 100 }),
-      compliance.suppressionCounts(ctx, u.accountId),
+      compliance.listSuppressions(ctx, u.workspaceId, { reason, wa_id: look || undefined, before: q(req.query.before), limit: 100 }),
+      compliance.suppressionCounts(ctx, u.workspaceId),
       ctx.db
         .select()
         .from(schema.auditLog)
-        .where(and(eq(schema.auditLog.accountId, u.accountId), eq(schema.auditLog.action, "suppression.overridden")))
+        .where(and(eq(schema.auditLog.workspaceId, u.workspaceId), eq(schema.auditLog.action, "suppression.overridden")))
         .orderBy(desc(schema.auditLog.createdAt))
         .limit(5),
     ]);
@@ -631,7 +631,7 @@ ${forms}`;
       const reason = (["imported", "opted_out", "complaint", "manual"] as const).find((x) => x === req.body.reason) ?? "manual";
       const source = String(req.body.source ?? "").trim();
       if (source.length < 3) throw new AppError("invalid", "Say where this list came from.");
-      const r2 = await compliance.addSuppressions(ctx, u.accountId, actorOf(req), { wa_ids: numbers, scope, reason, source });
+      const r2 = await compliance.addSuppressions(ctx, u.workspaceId, actorOf(req), { wa_ids: numbers, scope, reason, source });
       const bits = [`${r2.added} added`, r2.widened ? `${r2.widened} widened to everything` : "", r2.already_listed ? `${r2.already_listed} already on the list` : "", r2.invalid.length ? `${r2.invalid.length} not valid numbers` : ""].filter(Boolean);
       return { tone: r2.invalid.length ? "warn" : "ok", text: bits.join(" · ") + "." };
     }),
@@ -642,7 +642,7 @@ ${forms}`;
       const u = (req as AuthedReq).user;
       const why = String(req.body.reason ?? "").trim();
       if (why.length < 3) throw new AppError("invalid", "Say why you're removing them.");
-      const r2 = await compliance.liftSuppression(ctx, u.accountId, actorOf(req), String(req.body.wa_id ?? ""), why);
+      const r2 = await compliance.liftSuppression(ctx, u.workspaceId, actorOf(req), String(req.body.wa_id ?? ""), why);
       return { tone: r2.warning ? "warn" : "ok", text: `Removed +${r2.wa_id}.${r2.warning ? " " + r2.warning : ""}` };
     }),
   );
@@ -651,7 +651,7 @@ ${forms}`;
     const u = (req as AuthedReq).user;
     const csrf = (req as AuthedReq).csrf;
     const admin = canManage(u.role);
-    const eps = await data.webhookHealth(ctx, u.accountId);
+    const eps = await data.webhookHealth(ctx, u.workspaceId);
     const groups = groupEvents();
     const addForm = admin
       ? `<div class="card" id="add"><div class="hd"><div><h2>Add endpoint</h2><p>We POST each event as JSON, signed with Standard Webhooks headers, and retry with backoff for up to 3 days.</p></div></div><div class="bd">
@@ -695,19 +695,19 @@ ${forms}`;
     wh(async (req) => {
       const u = (req as AuthedReq).user;
       const ev = req.body.events;
-      const created = await webhooks.createEndpoint(ctx, u.accountId, {
+      const created = await webhooks.createEndpoint(ctx, u.workspaceId, {
         url: String(req.body.url ?? "").trim(),
         description: String(req.body.description ?? "").trim() || undefined,
         eventTypes: Array.isArray(ev) ? ev.map(String) : ev ? [String(ev)] : [],
       });
-      await accounts.audit(ctx, u.accountId, actorOf(req), "webhook.created", created.id, { url: created.url });
+      await access.audit(ctx, u.workspaceId, actorOf(req), "webhook.created", created.id, { url: created.url });
       return { tone: "ok", text: `Endpoint added. Use the signing secret to verify each request.`, secret: { label: "Signing secret", value: created.secret } };
     }),
   );
   r.post(
     "/webhooks/:id/test",
     wh(async (req) => {
-      const t = await webhooks.testEndpoint(ctx, (req as AuthedReq).user.accountId, req.params.id as string);
+      const t = await webhooks.testEndpoint(ctx, (req as AuthedReq).user.workspaceId, req.params.id as string);
       return t.ok
         ? { tone: "ok", text: `Test event delivered: your endpoint answered ${t.status_code} in ${t.duration_ms} ms.` }
         : { tone: "bad", text: `Test event failed: ${t.status_code ? `your endpoint answered ${t.status_code}` : t.error ?? "no response"}. We'll retry it.` };
@@ -717,8 +717,8 @@ ${forms}`;
     "/webhooks/:id/rotate",
     wh(async (req) => {
       const u = (req as AuthedReq).user;
-      const out = (await webhooks.rotateSecret(ctx, u.accountId, req.params.id as string)) as { secret: string };
-      await accounts.audit(ctx, u.accountId, actorOf(req), "webhook.secret_rotated", req.params.id as string);
+      const out = (await webhooks.rotateSecret(ctx, u.workspaceId, req.params.id as string)) as { secret: string };
+      await access.audit(ctx, u.workspaceId, actorOf(req), "webhook.secret_rotated", req.params.id as string);
       return { tone: "ok", text: "Secret rotated. The old secret keeps working for 24 hours.", secret: { label: "New signing secret", value: out.secret } };
     }),
   );
@@ -727,8 +727,8 @@ ${forms}`;
     wh(async (req) => {
       const u = (req as AuthedReq).user;
       const status = req.body.status === "paused" ? "paused" : "active";
-      await webhooks.updateEndpoint(ctx, u.accountId, req.params.id as string, { status });
-      await accounts.audit(ctx, u.accountId, actorOf(req), `webhook.${status === "paused" ? "paused" : "resumed"}`, req.params.id as string);
+      await webhooks.updateEndpoint(ctx, u.workspaceId, req.params.id as string, { status });
+      await access.audit(ctx, u.workspaceId, actorOf(req), `webhook.${status === "paused" ? "paused" : "resumed"}`, req.params.id as string);
       return { tone: "ok", text: status === "paused" ? "Endpoint paused. Events are held until you resume." : "Endpoint resumed." };
     }),
   );
@@ -736,8 +736,8 @@ ${forms}`;
     "/webhooks/:id/delete",
     wh(async (req) => {
       const u = (req as AuthedReq).user;
-      await webhooks.deleteEndpoint(ctx, u.accountId, req.params.id as string);
-      await accounts.audit(ctx, u.accountId, actorOf(req), "webhook.deleted", req.params.id as string);
+      await webhooks.deleteEndpoint(ctx, u.workspaceId, req.params.id as string);
+      await access.audit(ctx, u.workspaceId, actorOf(req), "webhook.deleted", req.params.id as string);
       return { tone: "ok", text: "Endpoint deleted." };
     }),
   );
@@ -745,10 +745,10 @@ ${forms}`;
     try {
       adminOnly(req);
       const u = (req as AuthedReq).user;
-      const d = await data.deliveryDetail(ctx, u.accountId, req.params.id as string);
+      const d = await data.deliveryDetail(ctx, u.workspaceId, req.params.id as string);
       if (!d) throw new AppError("not_found", "Delivery not found.", undefined, 404);
-      await webhooks.replay(ctx, u.accountId, { endpointId: d.d.endpointId, eventIds: [d.e.id] });
-      await accounts.audit(ctx, u.accountId, actorOf(req), "webhook.replayed", req.params.id);
+      await webhooks.replay(ctx, u.workspaceId, { endpointId: d.d.endpointId, eventIds: [d.e.id] });
+      await access.audit(ctx, u.workspaceId, actorOf(req), "webhook.replayed", req.params.id);
       res.redirect(303, `/app/logs/webhooks`);
     } catch (e) {
       await webhooksPage(req, res, { tone: "bad", text: e instanceof AppError ? e.message : "Something went wrong." }, 400);
@@ -775,7 +775,7 @@ ${forms}`;
     const u = (req as AuthedReq).user;
     const csrf = (req as AuthedReq).csrf;
     const admin = canManage(u.role);
-    const [keys, apps] = await Promise.all([accounts.listApiKeys(ctx, u.accountId), data.connectedApps(ctx, u.accountId)]);
+    const [keys, apps] = await Promise.all([access.listApiKeys(ctx, u.workspaceId), data.connectedApps(ctx, u.workspaceId)]);
     const mcp = mcpUrl(ctx.cfg);
     const tools = toolList();
     const clients: [string, string, string][] = [
@@ -801,14 +801,14 @@ ${forms}`;
 <div class="card"><div class="hd"><div><h2>API keys</h2><p>For servers and scripts. Send as <span class="mono">Authorization: Bearer wk_live_…</span> to the MCP endpoint.</p></div></div>${
       keys.length
         ? `<table class="tbl"><thead><tr><th>Name</th><th>Key</th><th class="opt">Access</th><th class="opt">Last used</th><th></th></tr></thead><tbody>${keys
-            .map((k) => `<tr><td><b>${esc(k.name)}</b><div class="small muted">created ${ago(k.createdAt, ctx.now())}</div></td><td class="mono small">${esc(k.prefix)}…</td><td class="opt small muted">${k.scopes.length === accounts.ALL_SCOPES.length ? "Full access" : esc(k.scopes.join(", "))}</td><td class="opt muted">${k.lastUsedAt ? ago(k.lastUsedAt, ctx.now()) : "Never"}</td><td class="r">${admin ? actionForm(`/app/api/keys/${k.id}/revoke`, "Revoke", csrf, { cls: "danger", confirm: "Click again to revoke" }) : ""}</td></tr>`)
+            .map((k) => `<tr><td><b>${esc(k.name)}</b><div class="small muted">created ${ago(k.createdAt, ctx.now())}</div></td><td class="mono small">${esc(k.prefix)}…</td><td class="opt small muted">${k.scopes.length === access.ALL_SCOPES.length ? "Full access" : esc(k.scopes.join(", "))}</td><td class="opt muted">${k.lastUsedAt ? ago(k.lastUsedAt, ctx.now()) : "Never"}</td><td class="r">${admin ? actionForm(`/app/api/keys/${k.id}/revoke`, "Revoke", csrf, { cls: "danger", confirm: "Click again to revoke" }) : ""}</td></tr>`)
             .join("")}</tbody></table>`
         : empty("No API keys", "Create one for a server or script that calls waba.cloud without an AI app.")
     }${
       admin
         ? `<div class="bd" style="border-top:1px solid var(--line)"><form method="post" action="/app/api/keys">${csrfField(csrf)}
 <div class="row" style="align-items:flex-end"><label class="field" style="flex:1;min-width:200px;margin:0"><span>New key name</span><input name="name" required maxlength="60" placeholder="Production server"></label><button class="btn solid">${icon("plus")}Create key</button></div>
-<details style="margin-top:12px"><summary class="small ink2" style="cursor:pointer">Limit access (default: full access)</summary><div class="checks" style="margin-top:10px">${accounts.ALL_SCOPES.map((s) => `<label><input type="checkbox" name="scopes" value="${s}" checked><span><span class="mono">${s}</span></span></label>`).join("")}</div></details>
+<details style="margin-top:12px"><summary class="small ink2" style="cursor:pointer">Limit access (default: full access)</summary><div class="checks" style="margin-top:10px">${access.ALL_SCOPES.map((s) => `<label><input type="checkbox" name="scopes" value="${s}" checked><span><span class="mono">${s}</span></span></label>`).join("")}</div></details>
 </form></div>`
         : ""
     }</div>
@@ -828,10 +828,10 @@ ${tools.length ? `<details style="margin-top:6px"><summary class="ink2" style="c
       const name = String(req.body.name ?? "").trim().slice(0, 60);
       if (!name) throw new AppError("invalid_name", "Give the key a name.");
       const sc = req.body.scopes;
-      const scopes = (Array.isArray(sc) ? sc : sc ? [sc] : []).map(String).filter((s) => (accounts.ALL_SCOPES as readonly string[]).includes(s));
+      const scopes = (Array.isArray(sc) ? sc : sc ? [sc] : []).map(String).filter((s) => (access.ALL_SCOPES as readonly string[]).includes(s));
       if (!scopes.length) throw new AppError("invalid_scopes", "Pick at least one permission.");
-      const k = await accounts.createApiKey(ctx, u.accountId, name, scopes);
-      await accounts.audit(ctx, u.accountId, actorOf(req), "apikey.created", k.id, { name, scopes });
+      const k = await access.createApiKey(ctx, u.workspaceId, name, scopes);
+      await access.audit(ctx, u.workspaceId, actorOf(req), "apikey.created", k.id, { name, scopes });
       await apiPage(req, res, { tone: "ok", text: `Key “${name}” created.`, secret: { label: "API key", value: k.apiKey } });
     } catch (e) {
       await apiPage(req, res, { tone: "bad", text: e instanceof AppError ? e.message : "Something went wrong." }, 400);
@@ -841,8 +841,8 @@ ${tools.length ? `<details style="margin-top:6px"><summary class="ink2" style="c
     try {
       adminOnly(req);
       const u = (req as AuthedReq).user;
-      await accounts.revokeApiKey(ctx, u.accountId, req.params.id);
-      await accounts.audit(ctx, u.accountId, actorOf(req), "apikey.revoked", req.params.id);
+      await access.revokeApiKey(ctx, u.workspaceId, req.params.id);
+      await access.audit(ctx, u.workspaceId, actorOf(req), "apikey.revoked", req.params.id);
       await apiPage(req, res, { tone: "ok", text: "Key revoked. Calls with it now fail." });
     } catch (e) {
       await apiPage(req, res, { tone: "bad", text: e instanceof AppError ? e.message : "Something went wrong." }, 400);
@@ -852,7 +852,7 @@ ${tools.length ? `<details style="margin-top:6px"><summary class="ink2" style="c
     try {
       adminOnly(req);
       const u = (req as AuthedReq).user;
-      await data.revokeApp(ctx, u.accountId, String(req.body.client ?? ""), actorOf(req));
+      await data.revokeApp(ctx, u.workspaceId, String(req.body.client ?? ""), actorOf(req));
       await apiPage(req, res, { tone: "ok", text: "Access revoked. The app will need to reconnect." });
     } catch (e) {
       await apiPage(req, res, { tone: "bad", text: e instanceof AppError ? e.message : "Something went wrong." }, 400);
@@ -865,7 +865,7 @@ ${tools.length ? `<details style="margin-top:6px"><summary class="ink2" style="c
     const u = (req as AuthedReq).user;
     const csrf = (req as AuthedReq).csrf;
     const admin = canManage(u.role);
-    const people = await team.listMembers(ctx, u.accountId);
+    const people = await team.listMembers(ctx, u.workspaceId);
     const roleCell = (m: (typeof people)[number]) =>
       admin && m.role !== "owner" && m.email !== u.email
         ? `<form method="post" action="/app/team/${m.id}/role" data-autosubmit>${csrfField(csrf)}<select name="role" aria-label="Role" class="input" style="height:32px;width:auto;font-size:13px">${["admin", "member"].map((r) => `<option value="${r}"${m.role === r ? " selected" : ""}>${r === "admin" ? "Admin" : "Member"}</option>`).join("")}</select></form>`
@@ -903,7 +903,7 @@ ${
     "/team",
     teamAct(async (req) => {
       const u = (req as AuthedReq).user;
-      const m = await team.inviteMember(ctx, u.accountId, u, { email: String(req.body.email ?? ""), role: req.body.role === "admin" ? "admin" : "member" });
+      const m = await team.inviteMember(ctx, u.workspaceId, u, { email: String(req.body.email ?? ""), role: req.body.role === "admin" ? "admin" : "member" });
       return { tone: "ok", text: `Invite sent to ${m.email}.` };
     }),
   );
@@ -911,7 +911,7 @@ ${
     "/team/:id/role",
     teamAct(async (req) => {
       const u = (req as AuthedReq).user;
-      await team.setRole(ctx, u.accountId, u, req.params.id as string, req.body.role === "admin" ? "admin" : "member");
+      await team.setRole(ctx, u.workspaceId, u, req.params.id as string, req.body.role === "admin" ? "admin" : "member");
       return { tone: "ok", text: "Role updated." };
     }),
   );
@@ -919,8 +919,8 @@ ${
     "/team/:id/remove",
     teamAct(async (req) => {
       const u = (req as AuthedReq).user;
-      const target = await ctx.db.query.members.findFirst({ where: and(eq(schema.members.id, req.params.id as string), eq(schema.members.accountId, u.accountId)) });
-      await team.removeMember(ctx, u.accountId, u, req.params.id as string);
+      const target = (await team.listMembers(ctx, u.workspaceId)).find((m) => m.id === req.params.id);
+      await team.removeMember(ctx, u.workspaceId, u, req.params.id as string);
       if (target?.email === u.email) return "redirect";
       return { tone: "ok", text: `${target?.email ?? "They"} no longer has access.` };
     }),
@@ -931,13 +931,13 @@ ${
   const accountPage = async (req: Request, res: Response, flash?: Flash, status = 200) => {
     const u = (req as AuthedReq).user;
     const csrf = (req as AuthedReq).csrf;
-    const acct = await accounts.getAccount(ctx, u.accountId);
-    const mine = await sessions.listSessions(ctx, u.email);
+    const acct = await access.getWorkspace(ctx, u.workspaceId);
+    const mine = await sessions.listSessions(ctx, u.userId);
     const admin = canManage(u.role);
     const body = `${pageHead("Account", "Workspace settings and your sign-in sessions.")}
 <div class="card"><div class="hd"><h2>Workspace</h2></div><div class="bd">
 ${admin ? `<form method="post" action="/app/account/name">${csrfField(csrf)}<div class="row" style="align-items:flex-end"><label class="field" style="flex:1;min-width:220px;margin:0"><span>Name</span><input name="name" required maxlength="80" value="${esc(acct.name)}"></label><button class="btn">Save</button></div></form>` : ""}
-<dl class="kv" style="margin-top:${admin ? "18px" : "0"}"><dt>Workspace ID</dt><dd class="mono small">${esc(acct.id)}</dd><dt>Owner</dt><dd>${esc(acct.email)}</dd><dt>Created</dt><dd>${esc(acct.createdAt.toISOString().slice(0, 10))}</dd><dt>Your role</dt><dd>${esc(u.role[0]!.toUpperCase() + u.role.slice(1))}</dd><dt>Plan</dt><dd>Free · <a href="mailto:support@waba.cloud?subject=waba.cloud%20Enterprise"><u>Talk to us about Enterprise</u></a></dd></dl>
+<dl class="kv" style="margin-top:${admin ? "18px" : "0"}"><dt>Workspace ID</dt><dd class="mono small">${esc(acct.id)}</dd><dt>Owner</dt><dd>${esc((await ownerEmail(ctx, acct.id)) ?? "")}</dd><dt>Created</dt><dd>${esc(acct.createdAt.toISOString().slice(0, 10))}</dd><dt>Your role</dt><dd>${esc(u.role[0]!.toUpperCase() + u.role.slice(1))}</dd><dt>Plan</dt><dd>Free · <a href="mailto:support@waba.cloud?subject=waba.cloud%20Enterprise"><u>Talk to us about Enterprise</u></a></dd></dl>
 </div></div>
 <div class="card"><div class="hd"><div><h2>Your sessions</h2><p>Browsers signed in as ${esc(u.email)}.</p></div>${mine.length > 1 ? actionForm("/app/account/sessions/others", "Sign out other sessions", csrf, { confirm: "Click again to confirm" }) : ""}</div>
 <table class="tbl"><thead><tr><th>Device</th><th class="opt">Signed in with</th><th>Last active</th><th></th></tr></thead><tbody>${mine
@@ -950,8 +950,8 @@ ${admin ? `<form method="post" action="/app/account/name">${csrfField(csrf)}<div
   r.post("/account/name", async (req, res) => {
     try {
       const u = (req as AuthedReq).user;
-      await team.renameAccount(ctx, u.accountId, u, String(req.body.name ?? ""));
-      (req as AuthedReq).user = { ...u, accountName: String(req.body.name).trim() };
+      await team.renameWorkspace(ctx, u.workspaceId, u, String(req.body.name ?? ""));
+      (req as AuthedReq).user = { ...u, workspaceName: String(req.body.name).trim() };
       await accountPage(req, res, { tone: "ok", text: "Workspace renamed." });
     } catch (e) {
       await accountPage(req, res, { tone: "bad", text: e instanceof AppError ? e.message : "Something went wrong." }, 400);
@@ -962,7 +962,7 @@ ${admin ? `<form method="post" action="/app/account/name">${csrfField(csrf)}<div
     await accountPage(req, res, { tone: "ok", text: "Signed out of all other sessions." });
   });
   r.post("/account/sessions/:id/end", async (req, res) => {
-    await sessions.endSession(ctx, (req as AuthedReq).user.email, req.params.id);
+    await sessions.endSession(ctx, (req as AuthedReq).user.userId, req.params.id);
     await accountPage(req, res, { tone: "ok", text: "Session signed out." });
   });
 
@@ -996,7 +996,11 @@ const msgStatus = (s: string) =>
   ({ delivered: badge("Delivered", "ok"), read: badge("Read", "ok"), sent: badge("Sent", "info"), accepted: badge("Accepted", "info"), failed: badge("Failed", "bad"), received: badge("Received", "info") })[s] ?? badge(s, "muted");
 const deliveryBadge = (s: string) => ({ succeeded: badge("Delivered", "ok"), failed: badge("Failed", "bad"), pending: badge("Retrying", "warn"), cancelled: badge("Cancelled", "muted") })[s] ?? badge(s);
 
-function preview(p: Record<string, unknown>, type: string): string {
+/** Phone numbers show with +; WhatsApp user ids (CC.xxxx) as they are. */
+const fmtAddress = (a: string) => (/^\d+$/.test(a) ? "+" + a : a);
+
+function preview(p: Record<string, unknown> | null, type: string): string {
+  if (!p) return "(content removed after the retention period)";
   const t = (p.text as { body?: string } | undefined)?.body ?? (p.body as string | undefined);
   if (typeof t === "string") return t;
   const tpl = p.template as { name?: string } | undefined;
@@ -1012,17 +1016,17 @@ function messageTable(rows: Awaited<ReturnType<typeof data.messagesPage>>, now: 
   return `<table class="tbl"><thead><tr><th></th><th>Contact</th><th>Message</th><th>Status</th><th class="r">When</th></tr></thead><tbody>${rows
     .map(
       (m) =>
-        `<tr class="link" data-href="/app/logs/messages/${esc(m.id)}"><td style="width:28px" title="${m.direction === "in" ? "Received" : "Sent"}">${icon(m.direction === "in" ? "arrowIn" : "arrowOut", `i ${m.direction === "in" ? "ink2" : ""}`)}</td><td class="mono small" style="white-space:nowrap">+${esc(m.waId)}</td><td class="clip">${esc(preview(m.payload, m.type))}${m.status === "failed" && m.error ? `<div class="small" style="color:var(--bad)">${esc(String((m.error as { title?: string; message?: string; errors?: { title?: string }[] }).errors?.[0]?.title ?? (m.error as { message?: string }).message ?? "Failed")).slice(0, 80)}</div>` : ""}</td><td>${msgStatus(m.status)}</td><td class="r muted" style="white-space:nowrap">${when(m.createdAt, now)}</td></tr>`,
+        `<tr class="link" data-href="/app/logs/messages/${esc(m.id)}"><td style="width:28px" title="${m.direction === "in" ? "Received" : "Sent"}">${icon(m.direction === "in" ? "arrowIn" : "arrowOut", `i ${m.direction === "in" ? "ink2" : ""}`)}</td><td class="mono small" style="white-space:nowrap">${esc(fmtAddress(m.address))}</td><td class="clip">${esc(preview(m.payload, m.type))}${m.status === "failed" && m.error ? `<div class="small" style="color:var(--bad)">${esc(String((m.error as { title?: string; message?: string; errors?: { title?: string }[] }).errors?.[0]?.title ?? (m.error as { message?: string }).message ?? "Failed")).slice(0, 80)}</div>` : ""}</td><td>${msgStatus(m.status)}</td><td class="r muted" style="white-space:nowrap">${when(m.createdAt, now)}</td></tr>`,
     )
     .join("")}</tbody></table>`;
 }
 
 function numberCard(n: Awaited<ReturnType<typeof data.numbersOverview>>[number], now: Date) {
-  return `<a class="card num" href="/app/numbers/${encodeURIComponent(n.phoneNumberId)}">
-<div class="top"><span class="ph-ic">${icon("phone")}</span><div style="min-width:0"><div class="t1">${esc(n.displayPhoneNumber ?? n.phoneNumberId)}</div><div class="t2">${esc(n.verifiedName ?? "")}${n.verifiedName ? " · " : ""}${n.mode === "coexistence" ? "Coexistence" : "Cloud API"}</div></div>
-<div class="bdg">${statusBadge(n.status)}${qualityBadge(n.qualityRating).replace(/>([^<]+)<\/span>$/, "> Quality: $1</span>")}</div></div>
-${n.sendingPausedReason ? `<div class="alert bad">${icon("alert")}<div><b>Marketing paused.</b> ${esc(n.sendingPausedReason)}</div></div>` : ""}
-<div class="mets"><div>Sent · 24h<b>${n.sent24h.toLocaleString("en")}</b></div><div>Received · 24h<b>${n.received24h.toLocaleString("en")}</b></div><div>Limit<b>${esc(tierLabel(n.messagingLimit))}</b></div><div>Last message<b>${n.lastMessageAt ? ago(n.lastMessageAt, now) : "—"}</b></div></div></a>`;
+  return `<a class="card num" href="/app/numbers/${encodeURIComponent(n.metaPhoneNumberId)}">
+<div class="top"><span class="ph-ic">${icon("phone")}</span><div style="min-width:0"><div class="t1">${esc(n.displayPhoneNumber ?? n.metaPhoneNumberId)}</div><div class="t2">${esc(n.verifiedName ?? "")}${n.verifiedName ? " · " : ""}${n.mode === "coexistence" ? "Coexistence" : "Cloud API"}</div></div>
+<div class="bdg">${statusBadge(n.status)}${qualityBadge(n.metaQualityRating).replace(/>([^<]+)<\/span>$/, "> Quality: $1</span>")}</div></div>
+${n.marketingPausedReason ? `<div class="alert bad">${icon("alert")}<div><b>Marketing paused.</b> ${esc(n.marketingPausedReason)}</div></div>` : ""}
+<div class="mets"><div>Sent · 24h<b>${n.sent24h.toLocaleString("en")}</b></div><div>Received · 24h<b>${n.received24h.toLocaleString("en")}</b></div><div>Limit<b>${esc(tierLabel(n.metaMessagingLimit))}</b></div><div>Last message<b>${n.lastMessageAt ? ago(n.lastMessageAt, now) : "—"}</b></div></div></a>`;
 }
 
 function actorLabel(actor: string, labels: Map<string, string>) {
@@ -1054,7 +1058,7 @@ function suggest(nums: Awaited<ReturnType<typeof data.numbersOverview>>, failing
   if (!st.complete && st.next) out.push({ text: `Continue setting up WhatsApp on waba.cloud and take me through the next step (${st.next.title.toLowerCase()}).`, hot: true });
   if (restricted) out.push({ text: "Why is my waba.cloud account restricted, and what should I change?", hot: true });
   for (const e of failing.slice(0, 1)) out.push({ text: `My webhook to ${hostOf(e.url)} is failing. Look at the recent deliveries and tell me why.`, hot: true });
-  for (const n of nums.filter((x) => x.qualityRating === "RED" || x.qualityRating === "YELLOW" || x.sendingPausedReason).slice(0, 1))
+  for (const n of nums.filter((x) => x.metaQualityRating === "RED" || x.metaQualityRating === "YELLOW" || x.marketingPausedReason).slice(0, 1))
     out.push({ text: `The quality of ${n.displayPhoneNumber ?? "my number"} dropped. What caused it and how do I recover?`, hot: true });
   if (!nums.length) {
     if (st.complete || !st.next) out.push({ text: "Connect a WhatsApp number to my waba.cloud account." });
@@ -1144,8 +1148,8 @@ const bcBadge = (s: string, by?: string | null) => {
   return badge(s === "paused" && by === "system" ? "Paused automatically" : l, s === "paused" && by === "system" ? "bad" : tone);
 };
 
-async function qualitySection(ctx: Ctx, accountId: string, pn: string) {
-  const r = await quality.qualityReport(ctx, accountId, { phone_number_id: pn, days: 7 });
+async function qualitySection(ctx: Ctx, workspaceId: string, pn: string) {
+  const r = await quality.qualityReport(ctx, workspaceId, { phone_number_id: pn, days: 7 });
   const num = r.numbers[0];
   const tot = num?.totals;
   const pc = (x: number) => `${Math.round(x * 1000) / 10}%`;

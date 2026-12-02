@@ -93,7 +93,7 @@ Work out where you are running, then do the matching step.
 
 ${CLIENTS.map((c) => `- **${c.name}:** ${c.steps.map((s) => s.replace(/<[^>]+>/g, "")).join(" ")}${c.copy(mcp) === mcp ? ` The URL is \`${mcp}\`.` : ` Run: \`${c.copy(mcp)}\``}${c.note ? ` (${c.note})` : ""}`).join("\n")}
 - **Cursor, VS Code or another MCP client:** add a remote (Streamable HTTP) server named \`waba\` with the URL \`${mcp}\`. Sign-in uses OAuth.
-- **No way to add an MCP server:** use the signup server at \`${signup}\` (call \`account_signup\`, then \`account_verify\` with the code from the person's email). It returns an API key; send it as \`Authorization: Bearer wk_live_...\` to \`${mcp}\`.
+- **No way to add an MCP server:** use the signup server at \`${signup}\` (call \`signup_start\`, then \`signup_verify\` with the code from the person's email). It returns an API key; send it as \`Authorization: Bearer wk_live_...\` to \`${mcp}\`.
 
 In a chat app (Claude, ChatGPT, Grok) you cannot add the connector yourself: give the person the exact clicks above and the URL, and wait until they say it's connected. A terminal agent can run the command, then the person may need to restart or reload it.
 
@@ -101,7 +101,7 @@ Sign-in is by email code. There is no password. Your agent does the work; the pe
 
 ## 2. Follow the setup checklist
 
-Call \`setup_status\`. It lists every step, who does it (you, the person, or Meta), and what to do now in \`next\`. Work through it, calling it again after each step. \`account_get\` shows the same next step.
+Call \`setup_status\`. It lists every step, who does it (you, the person, or Meta), and what to do now in \`next\`. Work through it, calling it again after each step. \`workspace_get\` shows the same next step.
 
 Start by asking the person a few questions, conversationally, and save the answers with \`setup_profile_set\`:
 
@@ -136,7 +136,7 @@ Either poll \`events_poll\` with its cursor, or register an HTTPS endpoint with 
 
 ## Rules that keep numbers healthy
 
-- New accounts have daily limits; \`account_get\` shows them and current usage.
+- New workspaces have daily limits; \`workspace_get\` shows them and current usage.
 - High block, spam-report or opt-out rates pause sending automatically. Don't message people who haven't asked to hear from the business.
 - Errors include a \`hint\`. Follow it.
 
@@ -162,7 +162,7 @@ MCP server: \`${mcp}\`
 ${CLIENTS.map((c) => `- **${c.name}:** ${c.line} \`${c.copy(mcp)}\`${c.note ? ` (${c.note})` : ""}`).join("\n")}
 - **Plugin with skills (Claude Code):** \`/plugin install waba --marketplace periskope-org/waba\`
 - **xAI API:** \`{"type":"mcp","server_label":"waba","server_url":"${mcp}","authorization":"Bearer wk_live_..."}\`
-- **No browser:** sign up over MCP at \`${signup}\` (\`account_signup\`, then \`account_verify\`), then send the API key as \`Authorization: Bearer wk_live_...\`.
+- **No browser:** sign up over MCP at \`${signup}\` (\`signup_start\`, then \`signup_verify\`), then send the API key as \`Authorization: Bearer wk_live_...\`.
 
 ## Full setup guide
 
@@ -232,15 +232,15 @@ These terms cover the hosted service at waba.cloud, run by Periskope. The code i
 - You're responsible for what you and your AI agent do through your account.
 - You must follow WhatsApp's [Business Messaging Policy](https://business.whatsapp.com/policy) and [Commerce Policy](https://business.whatsapp.com/policy#commerce-policy), and the laws that apply to you.
 - Only message people who agreed to hear from you. No spam, bought lists or misleading content.
-- You own your WhatsApp Business accounts and pay Meta for messages directly.
+- You own your WhatsApp Business workspaces and pay Meta for messages directly.
 
 ## Limits and suspension
 
-The service has sending limits, and restricts accounts automatically when recipients block, fail or opt out at high rates. We may restrict or suspend any account that puts recipients, other customers or the service at risk.
+The service has sending limits, and restricts workspaces automatically when recipients block, fail or opt out at high rates. We may restrict or suspend any account that puts recipients, other customers or the service at risk.
 
 ## No warranty
 
-The service is free and provided as is, without warranties. We aren't liable for indirect losses, lost messages or Meta's decisions about your accounts, to the extent the law allows.
+The service is free and provided as is, without warranties. We aren't liable for indirect losses, lost messages or Meta's decisions about your workspaces, to the extent the law allows.
 
 ## Changes
 

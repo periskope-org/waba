@@ -15,12 +15,12 @@ import { schema } from "../db/client.js";
 import type { MarketingMessagesState } from "../db/schema.js";
 import { AppError } from "../lib/errors.js";
 import { MetaApiError } from "../meta/graph.js";
-import { audit, actorLabel } from "./accounts.js";
+import { audit, actorLabel } from "./access.js";
 import { emitEvent } from "./events.js";
 import { wabaFor } from "./waba.js";
 
-const { wabas } = schema;
-type Waba = typeof wabas.$inferSelect;
+const { whatsappAccounts } = schema;
+type Waba = typeof whatsappAccounts.$inferSelect;
 
 export const CLOUD_API_MARKETING_ENDS = { new_wabas: "2027-04-13", all_wabas: "2027-10-13" };
 /** Meta: marketing is turned off on Cloud API for this WABA; send through /marketing_messages. */
@@ -34,14 +34,14 @@ export const useMarketingApi = (w: Pick<Waba, "marketingMessages">) =>
 
 async function save(ctx: Ctx, w: Waba, patch: Partial<MarketingMessagesState>) {
   const next: MarketingMessagesState = { status: "UNKNOWN", ...(w.marketingMessages ?? {}), ...patch };
-  await ctx.db.update(wabas).set({ marketingMessages: next, updatedAt: ctx.now() }).where(eq(wabas.id, w.id));
+  await ctx.db.update(whatsappAccounts).set({ marketingMessages: next, updatedAt: ctx.now() }).where(eq(whatsappAccounts.id, w.id));
   return next;
 }
 
 const describe = (w: Waba, s: MarketingMessagesState) => {
   const onboarded = useMarketingApi({ marketingMessages: s });
   return {
-    waba_id: w.wabaId,
+    waba_id: w.metaWabaId,
     status: s.status,
     marketing_templates_sent_via: onboarded ? "marketing_messages_api" : "cloud_api",
     cloud_api_marketing_disabled: s.cloud_api_marketing_disabled ?? false,
@@ -56,7 +56,7 @@ const describe = (w: Waba, s: MarketingMessagesState) => {
     next: onboarded
       ? null
       : s.status === "REQUEST_SENT"
-        ? "Ask the human to open the email from Meta (or WhatsApp Manager > Account tools) and accept the Marketing Messages API terms. waba.marketing_messages_onboarded fires when done."
+        ? "Ask the human to open the email from Meta (or WhatsApp Manager > Account tools) and accept the Marketing Messages API terms. whatsapp_account.marketing_messages_onboarded fires when done."
         : "Call marketing_messages_onboard to send the business admins the request to accept the terms.",
     deadlines: {
       [CLOUD_API_MARKETING_ENDS.new_wabas]: "WABAs created from this date can't send marketing through Cloud API.",
@@ -66,8 +66,8 @@ const describe = (w: Waba, s: MarketingMessagesState) => {
 };
 
 /** Current status from Meta (stored), with what to do next. */
-export async function marketingStatus(ctx: Ctx, accountId: string, wabaId: string) {
-  const { waba, token } = await wabaFor(ctx, accountId, wabaId);
+export async function marketingStatus(ctx: Ctx, workspaceId: string, wabaId: string) {
+  const { waba, token } = await wabaFor(ctx, workspaceId, wabaId);
   let patch: Partial<MarketingMessagesState> = { checked_at: ctx.now().toISOString() };
   try {
     const info = await ctx.graph.getMarketingMessagesStatus(wabaId, token);
@@ -85,12 +85,12 @@ export async function marketingStatus(ctx: Ctx, accountId: string, wabaId: strin
 
 /** Ask Meta to email the business's admins the Marketing Messages API terms. */
 export async function requestOnboarding(ctx: Ctx, actor: Actor, wabaId: string) {
-  const { waba, token } = await wabaFor(ctx, actor.accountId, wabaId);
+  const { waba, token } = await wabaFor(ctx, actor.workspaceId, wabaId);
   if (useMarketingApi(waba)) return { ...describe(waba, waba.marketingMessages!), already_onboarded: true };
-  if (!waba.businessId) throw new AppError("business_unknown", "We don't know the Meta business that owns this WABA.", "Reconnect the number (onboarding_start) so we learn the business id, then try again.", 409);
-  const res = await ctx.graph.requestMarketingMessagesOnboarding(waba.businessId, token);
+  if (!waba.metaBusinessId) throw new AppError("business_unknown", "We don't know the Meta business that owns this WABA.", "Reconnect the number (onboarding_start) so we learn the business id, then try again.", 409);
+  const res = await ctx.graph.requestMarketingMessagesOnboarding(waba.metaBusinessId, token);
   const s = await save(ctx, waba, { status: "REQUEST_SENT", request_id: res.request_id, requested_at: ctx.now().toISOString() });
-  await audit(ctx, actor.accountId, actorLabel(actor), "marketing_messages.requested", wabaId, { request_id: res.request_id ?? null });
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "marketing_messages.requested", wabaId, { request_id: res.request_id ?? null });
   return describe(waba, s);
 }
 
@@ -98,11 +98,11 @@ export async function requestOnboarding(ctx: Ctx, actor: Actor, wabaId: string) 
 export async function markOnboarded(ctx: Ctx, w: Waba) {
   await save(ctx, w, { status: "ONBOARDED", onboarded_at: ctx.now().toISOString(), checked_at: ctx.now().toISOString() });
   await emitEvent(ctx, {
-    accountId: w.accountId,
-    type: "waba.marketing_messages_onboarded",
-    wabaId: w.wabaId,
-    data: { waba_id: w.wabaId, note: "Marketing templates now go through the Marketing Messages API." },
-    dedupeKey: `mm:${w.wabaId}`,
+    workspaceId: w.workspaceId,
+    type: "whatsapp_account.marketing_messages_onboarded",
+    metaWabaId: w.metaWabaId,
+    data: { waba_id: w.metaWabaId, note: "Marketing templates now go through the Marketing Messages API." },
+    dedupeKey: `mm:${w.metaWabaId}`,
   });
 }
 

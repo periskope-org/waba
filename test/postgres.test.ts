@@ -30,9 +30,9 @@ describe.skipIf(!url)("real Postgres", () => {
       },
     };
     const acct = `acct_${randomBytes(4).toString("hex")}`;
-    await h.db.insert(schema.accounts).values({ id: acct, email: `${acct}@t.test`, name: "A" });
+    await h.db.insert(schema.workspaces).values({ id: acct, name: "A" });
     await hooks.createEndpoint(ctx, acct, { url: "https://x.test/" });
-    for (let i = 0; i < 40; i++) await emitEvent(ctx, { accountId: acct, type: "message.received", data: { i } });
+    for (let i = 0; i < 40; i++) await emitEvent(ctx, { workspaceId: acct, type: "message.received", data: { i } });
     const counts = await Promise.all([1, 2, 3, 4].map(() => hooks.dispatchOnce(ctx, { limit: 15 })));
     let rest = 0;
     for (let n; (n = await hooks.dispatchOnce(ctx, { limit: 50 })); ) rest += n;

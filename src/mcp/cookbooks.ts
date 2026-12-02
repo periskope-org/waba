@@ -38,7 +38,7 @@ Then build the list from their system (CRM, store, spreadsheet). For each person
 
 - \`template_list\` for approved templates. If none fits, follow the **templates** cookbook and wait for approval (minutes to 24 hours).
 - Fill variables per person; generic messages ("Dear customer") read worse and get reported more.
-- Check \`marketing_messages_status\`. If the WABA isn't on the Marketing Messages API, suggest onboarding (\`marketing_messages_onboard\`): Meta optimises delivery there and reports clicks, and it retires marketing on Cloud API from 2027-04-13 for new accounts and 2027-10-13 for everyone. Sends route there automatically once onboarded.
+- Check \`marketing_messages_status\`. If the WABA isn't on the Marketing Messages API, suggest onboarding (\`marketing_messages_onboard\`): Meta optimises delivery there and reports clicks, and it retires marketing on Cloud API from 2027-04-13 for new workspaces and 2027-10-13 for everyone. Sends route there automatically once onboarded.
 
 ## 4. Draft, preflight, get a yes
 
@@ -234,7 +234,7 @@ Tell the human plainly what happened, what you changed and when it's safe to sen
 
 ## If the number is restricted or banned
 
-Meta notifies through \`waba.updated\` / \`account.alert\`. The human can request a review in WhatsApp Manager. Don't create a new number to get around it: that usually ends with the business account restricted.
+Meta notifies through \`whatsapp_account.updated\` / \`whatsapp_account.alert\`. The human can request a review in WhatsApp Manager. Don't create a new number to get around it: that usually ends with the business account restricted.
 `,
 };
 

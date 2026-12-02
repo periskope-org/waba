@@ -4,7 +4,7 @@ import type { Ctx, Actor } from "../context.js";
 import { AppError } from "../lib/errors.js";
 import { addTool, READ, WRITE, WRITE_IDEMPOTENT, DESTRUCTIVE } from "./kit.js";
 import * as safety from "../core/safety.js";
-import * as accounts from "../core/accounts.js";
+import * as access from "../core/access.js";
 import * as waba from "../core/waba.js";
 import * as tpl from "../core/templates.js";
 import * as msg from "../core/messages.js";
@@ -15,25 +15,26 @@ import * as compliance from "../core/compliance.js";
 import * as bc from "../core/broadcasts.js";
 import * as quality from "../core/quality.js";
 import * as mm from "../core/marketing.js";
+import * as team from "../core/team.js";
 import { GUIDE } from "./guide.js";
 import { COOKBOOKS } from "./cookbooks.js";
 
 export const SERVER_INSTRUCTIONS = `
-This server manages WhatsApp Business (Cloud API and Coexistence) for the signed-in account.
+This server manages WhatsApp Business (Cloud API and Coexistence) for the signed-in workspace.
 Typical flow:
-1. setup_status → a checklist worked out from live data, with the next step, who does it (you, the human, or Meta) and how. Follow it until complete; account_get also shows the next step.
+1. setup_status → a checklist worked out from live data, with the next step, who does it (you, the human, or Meta) and how. Follow it until complete; workspace_get also shows the next step.
 2. onboarding_start(mode) → give the returned url to the human (they must log into Facebook themselves), then poll onboarding_status.
 3. phone_list → pick a phone_number_id. template_list / template_create to manage templates.
 4. message_send. Outside the 24h service window only APPROVED templates can be sent; marketing templates need a recorded opt-in (contact_record_opt_in / contact_import_opt_ins).
 Do-not-contact list: people who replied STOP, turned off marketing in WhatsApp, or were added with suppression_add are refused (error do_not_contact). Don't work around it; only pass override_suppression_reason when the human insists after you've warned them.
 5. Receive inbound messages and status updates with events_poll (cursor-based), or register a webhook with webhook_create.
-Limits: the account has a per-minute rate, a daily cap on new conversations (templates to people who haven't written in 24h) and a daily template cap; account_get shows them with today's usage. For more than a handful of template sends, use broadcast_create/broadcast_start: the server paces them, tests first and pauses on trouble. Don't loop message_send. High failure or opt-out rates restrict marketing automatically for 24h.
+Limits: the workspace has a per-minute rate, a daily cap on new conversations (templates to people who haven't written in 24h) and a daily template cap; workspace_get shows them with today's usage. For more than a handful of template sends, use broadcast_create/broadcast_start: the server paces them, tests first and pauses on trouble. Don't loop message_send. High failure or opt-out rates restrict marketing automatically for 24h.
 Errors include a "hint" field: follow it. Always pass idempotency_key to message_send when you might retry.
 `.trim();
 
 const confirm = z.literal(true).describe("Must be true. Confirms you understand this cannot be undone.");
-const phoneId = z.string().optional().describe("phone_number_id to use. Optional when the account has exactly one number.");
-const wabaId = z.string().describe("WhatsApp Business Account id (from waba_list).");
+const phoneId = z.string().optional().describe("phone_number_id to use. Optional when the workspace has exactly one number.");
+const wabaId = z.string().describe("WhatsApp Business Account id (from whatsapp_account_list).");
 
 export function buildMcpServer(ctx: Ctx): McpServer {
   const server = new McpServer(
@@ -48,21 +49,21 @@ export function buildMcpServer(ctx: Ctx): McpServer {
   const t = <S extends Record<string, z.ZodType>>(name: string, def: Parameters<typeof addTool<S>>[4]) => addTool(server, ctx, actorOf, name, def);
 
   // ───────────── Account ─────────────
-  t("account_get", {
-    title: "Get account overview",
+  t("workspace_get", {
+    title: "Get workspace overview",
     description:
-      "Who you are signed in as, what is connected (WABAs, numbers, webhooks), your sending limits and today's usage, any restriction on the account, and the recommended next step. Call this first.",
+      "Who you are signed in as, what is connected (WABAs, numbers, webhooks), your sending limits and today's usage, any restriction on the workspace, and the recommended next step. Call this first.",
     input: {},
     hints: READ,
     run: async (_a, actor) => {
-      const acct = await accounts.getAccount(ctx, actor.accountId);
-      const ws = await waba.listWabas(ctx, actor.accountId);
-      const eps = await hooks.listEndpoints(ctx, actor.accountId);
+      const acct = await access.getWorkspace(ctx, actor.workspaceId);
+      const ws = await waba.listWabas(ctx, actor.workspaceId);
+      const eps = await hooks.listEndpoints(ctx, actor.workspaceId);
       const numbers = ws.flatMap((w) => w.phone_numbers);
-      const s = await safety.safetySummary(ctx, actor.accountId);
+      const s = await safety.safetySummary(ctx, actor.workspaceId);
       const restricted = Object.keys(s.restrictions);
-      const st = await setup.setupStatus(ctx, actor.accountId);
-      const warns = (await quality.qualityWarnings(ctx, actor.accountId)).filter((w) => w.severity !== "info");
+      const st = await setup.setupStatus(ctx, actor.workspaceId);
+      const warns = (await quality.qualityWarnings(ctx, actor.workspaceId)).filter((w) => w.severity !== "info");
       const next = restricted.length
         ? `Restricted: ${restricted.join(", ")}. Read restrictions for the reason and when it lifts, and tell the human. Do not retry restricted actions before then.`
         : !st.complete && st.next
@@ -73,9 +74,9 @@ export function buildMcpServer(ctx: Ctx): McpServer {
           ? "Connected. To receive messages, call events_poll regularly or register a webhook with webhook_create."
           : "All set. Use message_send, template_list and events_poll.";
       return {
-        account: { id: acct.id, name: acct.name, email: acct.email, status: acct.status, created_at: acct.createdAt.toISOString() },
-        credential: { via: actor.via, scopes: actor.scopes },
-        wabas: ws.map((w) => ({ waba_id: w.waba_id, name: w.name, status: w.status, numbers: w.phone_numbers.length })),
+        workspace: { id: acct.id, name: acct.name, status: acct.status, message_retention_days: acct.messageRetentionDays, created_at: acct.createdAt.toISOString() },
+        credential: { via: actor.via, scopes: actor.scopes, signed_in_as: actor.userId ? await team.userEmail(ctx, actor.userId) : null },
+        whatsapp_accounts: ws.map((w) => ({ waba_id: w.waba_id, name: w.name, status: w.status, numbers: w.phone_numbers.length })),
         phone_numbers: numbers,
         webhook_endpoints: eps.length,
         limits: s.limits,
@@ -94,20 +95,20 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     input: { name: z.string().min(1).max(80).describe("Label so the human can tell keys apart, e.g. 'support-bot prod'.") },
     hints: WRITE,
     run: async (a, actor) => {
-      const k = await accounts.createApiKey(ctx, actor.accountId, a.name, actor.scopes);
-      await accounts.audit(ctx, actor.accountId, accounts.actorLabel(actor), "apikey.created", k.id);
+      const k = await access.createApiKey(ctx, actor.workspaceId, a.name, actor.scopes);
+      await access.audit(ctx, actor.workspaceId, access.actorLabel(actor), "apikey.created", k.id);
       return { ...k, warning: "This is the only time the full key is shown." };
     },
   });
-  t("apikey_list", { title: "List API keys", description: "List active API keys (prefix only).", input: {}, hints: READ, run: async (_a, actor) => ({ keys: await accounts.listApiKeys(ctx, actor.accountId) }) });
+  t("apikey_list", { title: "List API keys", description: "List active API keys (prefix only).", input: {}, hints: READ, run: async (_a, actor) => ({ keys: await access.listApiKeys(ctx, actor.workspaceId) }) });
   t("apikey_revoke", {
     title: "Revoke API key",
     description: "Permanently revoke an API key. Anything using it stops working immediately.",
     input: { key_id: z.string(), confirm },
     hints: DESTRUCTIVE,
     run: async (a, actor) => {
-      const r = await accounts.revokeApiKey(ctx, actor.accountId, a.key_id);
-      await accounts.audit(ctx, actor.accountId, accounts.actorLabel(actor), "apikey.revoked", a.key_id);
+      const r = await access.revokeApiKey(ctx, actor.workspaceId, a.key_id);
+      await access.audit(ctx, actor.workspaceId, access.actorLabel(actor), "apikey.revoked", a.key_id);
       return r;
     },
   });
@@ -120,7 +121,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       "Call it at the start of every setup conversation and after each step; follow `next`. Human steps include the words to tell them.",
     input: {},
     hints: READ,
-    run: (_a, actor) => setup.setupStatus(ctx, actor.accountId),
+    run: (_a, actor) => setup.setupStatus(ctx, actor.workspaceId),
   });
   t("setup_profile_set", {
     title: "Save setup answers",
@@ -140,7 +141,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       test_wa_id: z.string().max(20).optional().describe("The human's own WhatsApp number, for the test message."),
     },
     hints: WRITE_IDEMPOTENT,
-    run: (a, actor) => setup.setProfile(ctx, actor.accountId, accounts.actorLabel(actor), a),
+    run: (a, actor) => setup.setProfile(ctx, actor.workspaceId, access.actorLabel(actor), a),
   });
   t("setup_step_confirm", {
     title: "Confirm or skip a setup step",
@@ -152,7 +153,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       note: z.string().max(300).optional().describe("What the human said, e.g. 'added Visa in WhatsApp Manager'."),
     },
     hints: WRITE_IDEMPOTENT,
-    run: (a, actor) => setup.confirmStep(ctx, actor.accountId, accounts.actorLabel(actor), a.step, a.status, a.note),
+    run: (a, actor) => setup.confirmStep(ctx, actor.workspaceId, access.actorLabel(actor), a.step, a.status, a.note),
   });
 
   // ───────────── Onboarding ─────────────
@@ -163,7 +164,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       "mode=cloud_api: a number not currently on WhatsApp (or one they will move off the app). " +
       "mode=coexistence: keep using the WhatsApp Business app on the phone AND use the API on the same number (syncs contacts and up to 6 months of chats).",
     input: { mode: z.enum(["cloud_api", "coexistence"]) },
-    scope: "waba.manage",
+    scope: "whatsapp.manage",
     hints: WRITE,
     invoking: "Creating signup link…",
     invoked: "Signup link ready",
@@ -174,18 +175,18 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     description: "Status of an onboarding link: pending → in_progress → completed (or failed/cancelled/expired), with each step taken.",
     input: { onboarding_id: z.string() },
     hints: READ,
-    run: (a, actor) => waba.getOnboarding(ctx, actor.accountId, a.onboarding_id),
+    run: (a, actor) => waba.getOnboarding(ctx, actor.workspaceId, a.onboarding_id),
   });
 
   // ───────────── WABAs & numbers ─────────────
-  t("waba_list", { title: "List WhatsApp Business Accounts", description: "Connected WABAs and their numbers.", input: {}, scope: "waba.read", hints: READ, run: async (_a, actor) => ({ wabas: await waba.listWabas(ctx, actor.accountId) }) });
-  t("waba_get", {
+  t("whatsapp_account_list", { title: "List WhatsApp Business Accounts", description: "Connected WABAs and their numbers.", input: {}, scope: "whatsapp.read", hints: READ, run: async (_a, actor) => ({ whatsappAccounts: await waba.listWabas(ctx, actor.workspaceId) }) });
+  t("whatsapp_account_get", {
     title: "Get WABA details",
     description: "Live details from Meta: review status, business verification, currency, timezone.",
     input: { waba_id: wabaId },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: { ...READ, openWorld: true },
-    run: (a, actor) => waba.getWaba(ctx, actor.accountId, a.waba_id),
+    run: (a, actor) => waba.getWaba(ctx, actor.workspaceId, a.waba_id),
   });
   t("marketing_messages_status", {
     title: "Marketing Messages API status",
@@ -193,49 +194,49 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       "Whether this WABA sends marketing templates through Meta's Marketing Messages API (better delivery, click reporting) or Cloud API, with the next step. " +
       "Meta is retiring marketing on Cloud API (new WABAs from 2027-04-13, all WABAs from 2027-10-13), so every business that sends marketing should onboard.",
     input: { waba_id: wabaId },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: { ...READ, openWorld: true },
-    run: (a, actor) => mm.marketingStatus(ctx, actor.accountId, a.waba_id),
+    run: (a, actor) => mm.marketingStatus(ctx, actor.workspaceId, a.waba_id),
   });
   t("marketing_messages_onboard", {
     title: "Start Marketing Messages API onboarding",
     description:
-      "Asks Meta to email the business's full-control admins the Marketing Messages API terms. The human must accept them in WhatsApp Manager; waba.marketing_messages_onboarded fires when they do. " +
+      "Asks Meta to email the business's full-control admins the Marketing Messages API terms. The human must accept them in WhatsApp Manager; whatsapp_account.marketing_messages_onboarded fires when they do. " +
       "After that, marketing templates are routed through the Marketing Messages API automatically. Tell the human an email from Meta is coming before you call this.",
     input: { waba_id: wabaId },
-    scope: "waba.manage",
+    scope: "whatsapp.manage",
     hints: { ...WRITE_IDEMPOTENT, openWorld: true },
     run: (a, actor) => mm.requestOnboarding(ctx, actor, a.waba_id),
   });
-  t("waba_disconnect", {
+  t("whatsapp_account_disconnect", {
     title: "Disconnect WABA",
     description: "Stop managing this WABA: unsubscribes our app and stops webhooks. Numbers stop working through this service. The customer can reconnect via onboarding_start.",
     input: { waba_id: wabaId, confirm },
-    scope: "waba.manage",
+    scope: "whatsapp.manage",
     hints: { ...DESTRUCTIVE, openWorld: true },
     run: (a, actor) => waba.disconnectWaba(ctx, actor, a.waba_id),
   });
   t("phone_list", {
     title: "List phone numbers",
-    description: "All numbers on the account with mode (cloud_api/coexistence), status, quality rating and messaging limit. refresh=true pulls fresh data from Meta.",
+    description: "All numbers in the workspace with mode (cloud_api/coexistence), status, quality rating and messaging limit. refresh=true pulls fresh data from Meta.",
     input: { refresh: z.boolean().optional() },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
-    run: async (a, actor) => ({ phone_numbers: await waba.listPhones(ctx, actor.accountId, { refresh: a.refresh }) }),
+    run: async (a, actor) => ({ phone_numbers: await waba.listPhones(ctx, actor.workspaceId, { refresh: a.refresh }) }),
   });
   t("phone_get", {
     title: "Get phone number health",
     description: "Live status of one number from Meta: quality rating, messaging limit, throughput, display name review, verification.",
     input: { phone_number_id: z.string() },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: { ...READ, openWorld: true },
-    run: (a, actor) => waba.getPhone(ctx, actor.accountId, a.phone_number_id),
+    run: (a, actor) => waba.getPhone(ctx, actor.workspaceId, a.phone_number_id),
   });
   t("phone_request_code", {
     title: "Request verification code",
     description: "Send an SMS or voice verification code to the number. Only needed if onboarding reported the number is unverified.",
     input: { phone_number_id: z.string(), method: z.enum(["SMS", "VOICE"]).default("SMS"), language: z.string().default("en_US") },
-    scope: "waba.manage",
+    scope: "whatsapp.manage",
     hints: { ...WRITE, openWorld: true },
     run: (a, actor) => waba.requestCode(ctx, actor, a.phone_number_id, a.method, a.language),
   });
@@ -243,7 +244,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     title: "Verify phone code",
     description: "Submit the code the human received.",
     input: { phone_number_id: z.string(), code: z.string().min(4).max(10) },
-    scope: "waba.manage",
+    scope: "whatsapp.manage",
     hints: WRITE,
     run: (a, actor) => waba.verifyCode(ctx, actor, a.phone_number_id, a.code),
   });
@@ -251,7 +252,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     title: "Register number on Cloud API",
     description: "Activate a verified Cloud API number and set its two-step verification PIN (generated and stored encrypted unless you pass one). Not for coexistence numbers.",
     input: { phone_number_id: z.string(), pin: z.string().regex(/^\d{6}$/).optional() },
-    scope: "waba.manage",
+    scope: "whatsapp.manage",
     hints: WRITE_IDEMPOTENT,
     run: (a, actor) => waba.registerPhone(ctx, actor, a.phone_number_id, a.pin),
   });
@@ -259,7 +260,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     title: "Reveal two-step PIN",
     description: "Return the stored two-step verification PIN, e.g. when the human needs to re-register the number elsewhere. Audited.",
     input: { phone_number_id: z.string() },
-    scope: "waba.manage",
+    scope: "whatsapp.manage",
     hints: { ...READ, idempotent: true },
     run: (a, actor) => waba.revealPin(ctx, actor, a.phone_number_id),
   });
@@ -267,7 +268,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     title: "Deregister number",
     description: "Take the number off Cloud API. It stops sending and receiving through this service until registered again.",
     input: { phone_number_id: z.string(), confirm },
-    scope: "waba.manage",
+    scope: "whatsapp.manage",
     hints: { ...DESTRUCTIVE, openWorld: true },
     run: (a, actor) => waba.deregisterPhone(ctx, actor, a.phone_number_id),
   });
@@ -275,9 +276,9 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     title: "Get business profile",
     description: "The WhatsApp business profile customers see (about, description, address, email, websites, vertical, photo).",
     input: { phone_number_id: z.string() },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: { ...READ, openWorld: true },
-    run: (a, actor) => waba.getProfile(ctx, actor.accountId, a.phone_number_id),
+    run: (a, actor) => waba.getProfile(ctx, actor.workspaceId, a.phone_number_id),
   });
   t("profile_update", {
     title: "Update business profile",
@@ -293,7 +294,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         .enum(["UNDEFINED", "OTHER", "AUTO", "BEAUTY", "APPAREL", "EDU", "ENTERTAIN", "EVENT_PLAN", "FINANCE", "GROCERY", "GOVT", "HOTEL", "HEALTH", "NONPROFIT", "PROF_SERVICES", "RETAIL", "TRAVEL", "RESTAURANT", "NOT_A_BIZ"])
         .optional(),
     },
-    scope: "waba.manage",
+    scope: "whatsapp.manage",
     hints: { ...WRITE_IDEMPOTENT, openWorld: true },
     run: ({ phone_number_id, ...profile }, actor) => waba.updateProfile(ctx, actor, phone_number_id, Object.fromEntries(Object.entries(profile).filter(([, v]) => v !== undefined))),
   });
@@ -301,7 +302,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     title: "Sync WhatsApp Business app data",
     description: "Coexistence only: request contact and/or chat-history sync from the WhatsApp Business app. Meta allows each once, within 24h of onboarding (onboarding starts both automatically).",
     input: { phone_number_id: z.string(), what: z.array(z.enum(["contacts", "history"])).min(1).default(["contacts", "history"]) },
-    scope: "waba.manage",
+    scope: "whatsapp.manage",
     hints: WRITE_IDEMPOTENT,
     run: (a, actor) => waba.coexSync(ctx, actor, a.phone_number_id, a.what),
   });
@@ -333,17 +334,17 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     title: "List templates",
     description: "Templates on a WABA with status (APPROVED, PENDING, REJECTED + reason, PAUSED), category, quality and components.",
     input: { waba_id: wabaId, status: z.string().optional(), name: z.string().optional(), limit: z.number().int().min(1).max(100).optional(), after: z.string().optional() },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: { ...READ, openWorld: true },
-    run: (a, actor) => tpl.listTemplates(ctx, actor.accountId, a.waba_id, a),
+    run: (a, actor) => tpl.listTemplates(ctx, actor.workspaceId, a.waba_id, a),
   });
   t("template_get", {
     title: "Get template",
     description: "One template's current status, rejection reason and components.",
     input: { waba_id: wabaId, template_id: z.string() },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: { ...READ, openWorld: true },
-    run: (a, actor) => tpl.getTemplate(ctx, actor.accountId, a.waba_id, a.template_id),
+    run: (a, actor) => tpl.getTemplate(ctx, actor.workspaceId, a.waba_id, a.template_id),
   });
   t("template_validate", {
     title: "Validate template",
@@ -437,25 +438,25 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     title: "List messages",
     description: "Recent messages (inbound, outbound and coexistence echoes), newest first. Filter by number and/or contact.",
     input: { phone_number_id: z.string().optional(), wa_id: z.string().optional(), before: z.string().optional().describe("ISO timestamp for paging"), limit: z.number().int().min(1).max(100).optional() },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
-    run: async (a, actor) => ({ messages: await msg.listMessages(ctx, actor.accountId, { phoneNumberId: a.phone_number_id, waId: a.wa_id, before: a.before, limit: a.limit }) }),
+    run: async (a, actor) => ({ messages: await msg.listMessages(ctx, actor.workspaceId, { phoneNumberId: a.phone_number_id, waId: a.wa_id, before: a.before, limit: a.limit }) }),
   });
   t("message_get", {
     title: "Get message",
     description: "One message by our id or Meta wamid, with delivery status, errors and pricing.",
     input: { id: z.string() },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
-    run: (a, actor) => msg.getMessage(ctx, actor.accountId, a.id),
+    run: (a, actor) => msg.getMessage(ctx, actor.workspaceId, a.id),
   });
   t("contact_get", {
     title: "Get contact & service window",
     description: "Whether the 24h service window is open for a contact (what you're allowed to send), opt-in status, and profile name.",
     input: { wa_id: z.string(), phone_number_id: phoneId },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
-    run: (a, actor) => msg.contactInfo(ctx, actor.accountId, a.phone_number_id, a.wa_id),
+    run: (a, actor) => msg.contactInfo(ctx, actor.workspaceId, a.phone_number_id, a.wa_id),
   });
   t("contact_record_opt_in", {
     title: "Record marketing opt-in/out",
@@ -476,7 +477,6 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       "Record marketing consent collected elsewhere (checkout checkbox, signup form, SMS keyword) for up to 1000 people per call. Each needs the source of consent; include opted_in_at when known. " +
       "People on the do-not-contact list are skipped and listed. Only import people who actually agreed to WhatsApp marketing from this business.",
     input: {
-      phone_number_id: phoneId,
       contacts: z
         .array(z.object({ wa_id: z.string(), source: z.string().min(3).max(200), opted_in_at: z.string().optional().describe("ISO date consent was given") }))
         .min(1)
@@ -484,10 +484,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     },
     scope: "messages.send",
     hints: WRITE_IDEMPOTENT,
-    run: async (a, actor) => {
-      const { phone } = await waba.defaultPhone(ctx, actor.accountId, a.phone_number_id);
-      return compliance.importOptIns(ctx, actor, phone.phoneNumberId, a.contacts);
-    },
+    run: (a, actor) => compliance.importOptIns(ctx, actor, a.contacts),
   });
   t("suppression_add", {
     title: "Add to do-not-contact list",
@@ -502,7 +499,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     },
     scope: "messages.send",
     hints: WRITE_IDEMPOTENT,
-    run: (a, actor) => compliance.addSuppressions(ctx, actor.accountId, accounts.actorLabel(actor), a),
+    run: (a, actor) => compliance.addSuppressions(ctx, actor.workspaceId, access.actorLabel(actor), a),
   });
   t("suppression_remove", {
     title: "Remove from do-not-contact list",
@@ -510,7 +507,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     input: { wa_id: z.string(), reason: z.string().min(3).max(300).describe("Why, e.g. 'customer re-subscribed on website 2026-12-02'.") },
     scope: "messages.send",
     hints: { readOnly: false, destructive: false, idempotent: false, openWorld: false },
-    run: (a, actor) => compliance.liftSuppression(ctx, actor.accountId, accounts.actorLabel(actor), a.wa_id, a.reason),
+    run: (a, actor) => compliance.liftSuppression(ctx, actor.workspaceId, access.actorLabel(actor), a.wa_id, a.reason),
   });
   t("suppression_list", {
     title: "List do-not-contact list",
@@ -522,11 +519,11 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       before: z.string().optional(),
       limit: z.number().int().min(1).max(1000).optional(),
     },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
     run: async (a, actor) => ({
-      ...(await compliance.listSuppressions(ctx, actor.accountId, { ...a, include_lifted: a.include_removed })),
-      counts: await compliance.suppressionCounts(ctx, actor.accountId),
+      ...(await compliance.listSuppressions(ctx, actor.workspaceId, { ...a, include_lifted: a.include_removed })),
+      counts: await compliance.suppressionCounts(ctx, actor.workspaceId),
     }),
   });
   t("contact_erase", {
@@ -545,9 +542,9 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       "How messages are landing and whether a number is at risk: early warnings (with what to do), each number's rating, limit and daily trend, and per-template sent/delivered/read/replied/opted-out rates. " +
       "Check it before and after a big send, and whenever a quality.warning event arrives.",
     input: { phone_number_id: z.string().optional(), days: z.number().int().min(1).max(30).optional().describe("Window, default 7") },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
-    run: (a, actor) => quality.qualityReport(ctx, actor.accountId, a),
+    run: (a, actor) => quality.qualityReport(ctx, actor.workspaceId, a),
   });
 
   // ───────────── Broadcasts ─────────────
@@ -600,17 +597,17 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     title: "Get broadcast",
     description: "Status, progress and results of a broadcast: sent, delivered, read, failed, skipped, replied, opted out, the rates, and the test batch results. If it's paused, pause_reason says why.",
     input: { broadcast_id: z.string() },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
-    run: (a, actor) => bc.getBroadcast(ctx, actor.accountId, a.broadcast_id),
+    run: (a, actor) => bc.getBroadcast(ctx, actor.workspaceId, a.broadcast_id),
   });
   t("broadcast_list", {
     title: "List broadcasts",
     description: "This workspace's broadcasts, newest first, with progress.",
     input: { status: z.enum(["draft", "scheduled", "testing", "awaiting_approval", "running", "paused", "completed", "cancelled"]).optional(), limit: z.number().int().min(1).max(100).optional() },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
-    run: async (a, actor) => ({ broadcasts: await bc.listBroadcasts(ctx, actor.accountId, a) }),
+    run: async (a, actor) => ({ broadcasts: await bc.listBroadcasts(ctx, actor.workspaceId, a) }),
   });
   t("broadcast_recipients", {
     title: "List broadcast recipients",
@@ -621,9 +618,9 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       after: z.number().int().optional(),
       limit: z.number().int().min(1).max(1000).optional(),
     },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
-    run: (a, actor) => bc.listRecipients(ctx, actor.accountId, a.broadcast_id, a),
+    run: (a, actor) => bc.listRecipients(ctx, actor.workspaceId, a.broadcast_id, a),
   });
   t("broadcast_pause", {
     title: "Pause broadcast",
@@ -631,7 +628,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     input: { broadcast_id: z.string(), reason: z.string().max(300).optional() },
     scope: "messages.send",
     hints: WRITE_IDEMPOTENT,
-    run: (a, actor) => bc.pauseBroadcast(ctx, actor.accountId, accounts.actorLabel(actor), a.broadcast_id, a.reason),
+    run: (a, actor) => bc.pauseBroadcast(ctx, actor.workspaceId, access.actorLabel(actor), a.broadcast_id, a.reason),
   });
   t("broadcast_resume", {
     title: "Resume broadcast",
@@ -639,7 +636,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     input: { broadcast_id: z.string() },
     scope: "messages.send",
     hints: { readOnly: false, destructive: true, idempotent: false, openWorld: true },
-    run: (a, actor) => bc.resumeBroadcast(ctx, actor.accountId, accounts.actorLabel(actor), a.broadcast_id),
+    run: (a, actor) => bc.resumeBroadcast(ctx, actor.workspaceId, access.actorLabel(actor), a.broadcast_id),
   });
   t("broadcast_cancel", {
     title: "Cancel broadcast",
@@ -647,7 +644,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     input: { broadcast_id: z.string(), confirm },
     scope: "messages.send",
     hints: DESTRUCTIVE,
-    run: (a, actor) => bc.cancelBroadcast(ctx, actor.accountId, accounts.actorLabel(actor), a.broadcast_id),
+    run: (a, actor) => bc.cancelBroadcast(ctx, actor.workspaceId, access.actorLabel(actor), a.broadcast_id),
   });
   t("media_upload", {
     title: "Upload media",
@@ -661,7 +658,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     title: "Get media info",
     description: "Metadata and an authenticated download URL for media received in a message.",
     input: { media_id: z.string(), phone_number_id: phoneId },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: { ...READ, openWorld: true },
     run: (a, actor) => msg.getMediaInfo(ctx, actor, a.phone_number_id, a.media_id),
   });
@@ -678,18 +675,18 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       phone_number_id: z.string().optional(),
       limit: z.number().int().min(1).max(200).optional(),
     },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
-    run: (a, actor) => events.pollEvents(ctx, actor.accountId, { after: a.after, types: a.types, phoneNumberId: a.phone_number_id, limit: a.limit }),
+    run: (a, actor) => events.pollEvents(ctx, actor.workspaceId, { after: a.after, types: a.types, phoneNumberId: a.phone_number_id, limit: a.limit }),
   });
   t("event_get", {
     title: "Get event",
     description: "One stored event by id.",
     input: { event_id: z.string() },
-    scope: "waba.read",
+    scope: "whatsapp.read",
     hints: READ,
     run: async (a, actor) => {
-      const e = await events.getEvent(ctx, actor.accountId, a.event_id);
+      const e = await events.getEvent(ctx, actor.workspaceId, a.event_id);
       if (!e) throw new AppError("not_found", `Event ${a.event_id} not found`, undefined, 404);
       return e;
     },
@@ -717,19 +714,19 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     scope: "webhooks.manage",
     hints: WRITE,
     run: async (a, actor) => {
-      const r = await hooks.createEndpoint(ctx, actor.accountId, { url: a.url, eventTypes: a.event_types, phoneNumberIds: a.phone_number_ids, description: a.description });
-      await accounts.audit(ctx, actor.accountId, accounts.actorLabel(actor), "webhook.created", r.id, { url: a.url });
+      const r = await hooks.createEndpoint(ctx, actor.workspaceId, { url: a.url, eventTypes: a.event_types, phoneNumberIds: a.phone_number_ids, description: a.description });
+      await access.audit(ctx, actor.workspaceId, access.actorLabel(actor), "webhook.created", r.id, { url: a.url });
       return { ...r, next: "Store `secret` securely, then call webhook_test to confirm the endpoint works." };
     },
   });
-  t("webhook_list", { title: "List webhook endpoints", description: "Endpoints with status and failure counters.", input: {}, scope: "webhooks.manage", hints: READ, run: async (_a, actor) => ({ endpoints: await hooks.listEndpoints(ctx, actor.accountId) }) });
+  t("webhook_list", { title: "List webhook endpoints", description: "Endpoints with status and failure counters.", input: {}, scope: "webhooks.manage", hints: READ, run: async (_a, actor) => ({ endpoints: await hooks.listEndpoints(ctx, actor.workspaceId) }) });
   t("webhook_get", {
     title: "Get webhook endpoint",
     description: "Endpoint config plus delivery counts for the last 7 days.",
     input: { endpoint_id: z.string() },
     scope: "webhooks.manage",
     hints: READ,
-    run: (a, actor) => hooks.getEndpoint(ctx, actor.accountId, a.endpoint_id),
+    run: (a, actor) => hooks.getEndpoint(ctx, actor.workspaceId, a.endpoint_id),
   });
   t("webhook_update", {
     title: "Update webhook endpoint",
@@ -745,7 +742,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     scope: "webhooks.manage",
     hints: WRITE_IDEMPOTENT,
     run: (a, actor) =>
-      hooks.updateEndpoint(ctx, actor.accountId, a.endpoint_id, { url: a.url, eventTypes: a.event_types, phoneNumberIds: a.phone_number_ids, description: a.description, status: a.status }),
+      hooks.updateEndpoint(ctx, actor.workspaceId, a.endpoint_id, { url: a.url, eventTypes: a.event_types, phoneNumberIds: a.phone_number_ids, description: a.description, status: a.status }),
   });
   t("webhook_delete", {
     title: "Delete webhook endpoint",
@@ -753,7 +750,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     input: { endpoint_id: z.string(), confirm },
     scope: "webhooks.manage",
     hints: DESTRUCTIVE,
-    run: (a, actor) => hooks.deleteEndpoint(ctx, actor.accountId, a.endpoint_id),
+    run: (a, actor) => hooks.deleteEndpoint(ctx, actor.workspaceId, a.endpoint_id),
   });
   t("webhook_rotate_secret", {
     title: "Rotate webhook secret",
@@ -761,7 +758,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     input: { endpoint_id: z.string() },
     scope: "webhooks.manage",
     hints: WRITE,
-    run: (a, actor) => hooks.rotateSecret(ctx, actor.accountId, a.endpoint_id),
+    run: (a, actor) => hooks.rotateSecret(ctx, actor.workspaceId, a.endpoint_id),
   });
   t("webhook_test", {
     title: "Send test webhook",
@@ -769,7 +766,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     input: { endpoint_id: z.string() },
     scope: "webhooks.manage",
     hints: { ...WRITE, openWorld: true },
-    run: (a, actor) => hooks.testEndpoint(ctx, actor.accountId, a.endpoint_id),
+    run: (a, actor) => hooks.testEndpoint(ctx, actor.workspaceId, a.endpoint_id),
   });
   t("webhook_deliveries", {
     title: "List webhook deliveries",
@@ -782,7 +779,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     },
     scope: "webhooks.manage",
     hints: READ,
-    run: async (a, actor) => ({ deliveries: await hooks.listDeliveries(ctx, actor.accountId, { endpointId: a.endpoint_id, status: a.status, eventId: a.event_id, limit: a.limit }) }),
+    run: async (a, actor) => ({ deliveries: await hooks.listDeliveries(ctx, actor.workspaceId, { endpointId: a.endpoint_id, status: a.status, eventId: a.event_id, limit: a.limit }) }),
   });
   t("webhook_delivery_attempts", {
     title: "Inspect delivery attempts",
@@ -790,7 +787,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     input: { delivery_id: z.string() },
     scope: "webhooks.manage",
     hints: READ,
-    run: async (a, actor) => ({ attempts: await hooks.getDeliveryAttempts(ctx, actor.accountId, a.delivery_id) }),
+    run: async (a, actor) => ({ attempts: await hooks.getDeliveryAttempts(ctx, actor.workspaceId, a.delivery_id) }),
   });
   t("webhook_replay", {
     title: "Replay webhook events",
@@ -804,7 +801,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     },
     scope: "webhooks.manage",
     hints: WRITE,
-    run: (a, actor) => hooks.replay(ctx, actor.accountId, { endpointId: a.endpoint_id, eventIds: a.event_ids, since: a.since, until: a.until, onlyFailed: a.only_failed }),
+    run: (a, actor) => hooks.replay(ctx, actor.workspaceId, { endpointId: a.endpoint_id, eventIds: a.event_ids, since: a.since, until: a.until, onlyFailed: a.only_failed }),
   });
 
   // ───────────── Resources & prompts ─────────────
@@ -844,7 +841,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
           content: {
             type: "text",
             text:
-              "Help me connect a WhatsApp Business number. First call account_get. Ask me whether I want to keep using the WhatsApp Business app on my phone (coexistence) or move the number fully to the API (cloud_api) — explain the trade-off in two lines. " +
+              "Help me connect a WhatsApp Business number. First call workspace_get. Ask me whether I want to keep using the WhatsApp Business app on my phone (coexistence) or move the number fully to the API (cloud_api) — explain the trade-off in two lines. " +
               "Then call onboarding_start, give me the link, and poll onboarding_status until it completes. Finally summarise the number's status and suggest next steps (template, webhook).",
           },
         },

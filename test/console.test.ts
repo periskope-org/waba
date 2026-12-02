@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { Server } from "node:http";
-import { makeCtx, makeAccount, seedNumber } from "./helpers.js";
+import { makeCtx, makeWorkspace, seedNumber } from "./helpers.js";
 import { buildApp } from "../src/http/app.js";
 import { schema } from "../src/db/client.js";
 import { logRequest, maskBody, purgeRequestLog } from "../src/core/requestlog.js";
@@ -100,14 +100,14 @@ describe("console", () => {
     const r = await fetch(base + "/app/api/keys", {
       method: "POST",
       headers: { cookie: owner.cookie, "content-type": "application/x-www-form-urlencoded" },
-      body: form({ name: "x", scopes: "waba.read" }),
+      body: form({ name: "x", scopes: "whatsapp.read" }),
     });
     expect(r.status).toBe(403);
   });
 
   it("creates an API key once, invites a member who can see but not change things", async () => {
     const owner = await signIn("boss@team.test");
-    const created = await (await owner.post("/app/api/keys", { name: "Server", scopes: ["waba.read", "messages.send"] })).text();
+    const created = await (await owner.post("/app/api/keys", { name: "Server", scopes: ["whatsapp.read", "messages.send"] })).text();
     expect(created).toMatch(/wk_live_[a-z0-9]+/);
     expect(await (await owner.get("/app/api")).text()).not.toMatch(/wk_live_[a-z0-9]{20,}/);
 
@@ -123,19 +123,19 @@ describe("console", () => {
     const team = await (await dev.get("/app/team")).text();
     expect(team).toContain("boss@team.test");
     expect(team).not.toContain("Send invite");
-    const denied = await (await dev.post("/app/api/keys", { name: "Nope", scopes: "waba.read" })).text();
+    const denied = await (await dev.post("/app/api/keys", { name: "Nope", scopes: "whatsapp.read" })).text();
     expect(denied).toContain("Only owners and admins");
 
     // Removing them ends their session.
-    const devRow = (await t.ctx.db.select().from(schema.members).where(eq(schema.members.email, "dev@team.test")))[0]!;
+    const devRow = (await t.ctx.db.select({ id: schema.workspaceMembers.id }).from(schema.workspaceMembers).innerJoin(schema.users, eq(schema.users.id, schema.workspaceMembers.userId)).where(eq(schema.users.email, "dev@team.test")))[0]!;
     await owner.post(`/app/team/${devRow.id}/remove`);
     expect((await dev.get("/app")).status).toBe(302);
   });
 
   it("logs API requests with message text masked unless revealed, and purges bodies after 7 days", async () => {
-    const actor = await makeAccount(t.ctx, "logs@shop.test");
+    const actor = await makeWorkspace(t.ctx, "logs@shop.test");
     await logRequest(t.ctx, actor, { operation: "message_send", ok: true, durationMs: 12, request: { to: "15550001", text: "secret plan" }, response: { id: "msg_1" } });
-    const row = (await t.ctx.db.select().from(schema.apiRequests).where(eq(schema.apiRequests.accountId, actor.accountId)))[0]!;
+    const row = (await t.ctx.db.select().from(schema.apiRequests).where(eq(schema.apiRequests.workspaceId, actor.workspaceId)))[0]!;
     expect(maskBody(row.request)).toEqual({ to: "15550001", text: "•••• (11 chars)" });
 
     const u = await signIn("logs@shop.test");
@@ -158,7 +158,7 @@ describe("console", () => {
     const [m] = await membershipsFor(t.ctx, "bcast@shop.test");
     await seedNumber(t.ctx, m!.a.id, { pnId: "950", wabaId: "951" });
     t.meta.on("GET", /^\/951\/message_templates$/, () => ({ data: [{ id: "tpl1", name: "order_update", language: "en_US", category: "UTILITY", status: "APPROVED", components: [] }] }));
-    const actor = { accountId: m!.a.id, via: "api_key" as const, credentialId: "k", scopes: ["messages.send", "waba.read"] };
+    const actor = { workspaceId: m!.a.id, via: "api_key" as const, credentialId: "k", scopes: ["messages.send", "whatsapp.read"] };
     const b = await bc.createBroadcast(t.ctx, actor, { name: "Restock alert", template_name: "order_update", language: "en_US", recipients: [{ wa_id: "+14155550123" }, { wa_id: "+14155550124" }] });
     await bc.startBroadcast(t.ctx, actor, b.id, { scheduled_at: new Date(t.ctx.now().getTime() + 3600_000).toISOString() });
     expect(await (await owner.get("/app/broadcasts")).text()).toContain("Restock alert");

@@ -243,13 +243,13 @@ export interface Workspace {
 }
 
 export function appLayout(o: { title: string; active: string; user: WebUser; csrf: string; workspaces: Workspace[]; body: string; flash?: Flash; scripts?: string }) {
-  const initials = (o.user.accountName.trim()[0] ?? "W").toUpperCase();
+  const initials = (o.user.workspaceName.trim()[0] ?? "W").toUpperCase();
   const navLinks = NAV.map(([ic, href, label]) => `<a href="${href}" class="${o.active === ic ? "on" : ""}">${icon(ic)}${label}</a>`).join("");
-  const wsMenu = `<details class="ws"><summary><span class="av">${esc(initials)}</span><span class="nm">${esc(o.user.accountName)}</span>${icon("chevron")}</summary>
+  const wsMenu = `<details class="ws"><summary><span class="av">${esc(initials)}</span><span class="nm">${esc(o.user.workspaceName)}</span>${icon("chevron")}</summary>
 <div class="menu"><div class="lbl">Workspaces</div>${o.workspaces
     .map(
       (w) =>
-        `<form method="post" action="/app/switch">${csrfField(o.csrf)}<input type="hidden" name="account" value="${esc(w.id)}"><button class="${w.id === o.user.accountId ? "cur" : ""}">${w.id === o.user.accountId ? icon("check") : `<span style="width:18px"></span>`}<span>${esc(w.name)}</span><span class="muted small" style="margin-left:auto">${esc(w.role)}</span></button></form>`,
+        `<form method="post" action="/app/switch">${csrfField(o.csrf)}<input type="hidden" name="account" value="${esc(w.id)}"><button class="${w.id === o.user.workspaceId ? "cur" : ""}">${w.id === o.user.workspaceId ? icon("check") : `<span style="width:18px"></span>`}<span>${esc(w.name)}</span><span class="muted small" style="margin-left:auto">${esc(w.role)}</span></button></form>`,
     )
     .join("")}</div></details>`;
   const signOut = `<form method="post" action="/logout">${csrfField(o.csrf)}<button title="Sign out" aria-label="Sign out">${icon("out")}</button></form>`;

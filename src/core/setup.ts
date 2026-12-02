@@ -5,16 +5,16 @@
  *
  * Steps are derived, not stored: if a number disconnects or a template is rejected, the checklist
  * goes back to "todo" by itself. Only things we cannot observe (a payment method, a profile the
- * human set in the app) can be confirmed or skipped by hand, and that is recorded in accounts.setup.
+ * human set in the app) can be confirmed or skipped by hand, and that is recorded in workspaces.setup.
  */
 import { and, count, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Ctx } from "../context.js";
 import { schema } from "../db/client.js";
 import type { SetupState } from "../db/schema.js";
 import { AppError } from "../lib/errors.js";
-import { audit } from "./accounts.js";
+import { audit } from "./access.js";
 
-const { accounts, wabas, phoneNumbers, onboardingSessions, webhookEndpoints, apiRequests, auditLog, templates, contacts, suppressions, messages } = schema;
+const { workspaces, whatsappAccounts, phoneNumbers, onboardingSessions, webhookEndpoints, apiRequests, auditLog, templates, consents, suppressions, messages } = schema;
 
 export type SetupProfile = NonNullable<SetupState["profile"]>;
 export type StepId =
@@ -54,22 +54,22 @@ export const NUMBER_SITUATIONS = ["new_number", "on_business_app", "on_personal_
 const WA_MANAGER = "https://business.facebook.com/wa/manage/home/";
 const SECURITY_CENTER = "https://business.facebook.com/settings/security";
 
-export async function getSetup(ctx: Ctx, accountId: string): Promise<SetupState> {
-  const a = await ctx.db.query.accounts.findFirst({ where: eq(accounts.id, accountId), columns: { setup: true } });
+export async function getSetup(ctx: Ctx, workspaceId: string): Promise<SetupState> {
+  const a = await ctx.db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId), columns: { setup: true } });
   if (!a) throw new AppError("not_found", "Account not found", undefined, 404);
   return a.setup ?? {};
 }
 
-export async function setProfile(ctx: Ctx, accountId: string, by: string, patch: SetupProfile) {
-  const cur = await getSetup(ctx, accountId);
+export async function setProfile(ctx: Ctx, workspaceId: string, by: string, patch: SetupProfile) {
+  const cur = await getSetup(ctx, workspaceId);
   const profile = { ...cur.profile, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined && v !== "")) } as SetupProfile;
   if (profile.test_wa_id) profile.test_wa_id = profile.test_wa_id.replace(/[^\d]/g, "");
-  await ctx.db.update(accounts).set({ setup: { ...cur, profile } }).where(eq(accounts.id, accountId));
-  await audit(ctx, accountId, by, "setup.profile_updated", undefined, { fields: Object.keys(patch) });
-  return setupStatus(ctx, accountId);
+  await ctx.db.update(workspaces).set({ setup: { ...cur, profile } }).where(eq(workspaces.id, workspaceId));
+  await audit(ctx, workspaceId, by, "setup.profile_updated", undefined, { fields: Object.keys(patch) });
+  return setupStatus(ctx, workspaceId);
 }
 
-export async function confirmStep(ctx: Ctx, accountId: string, by: string, step: StepId, status: "done" | "skipped" | "reset", note?: string) {
+export async function confirmStep(ctx: Ctx, workspaceId: string, by: string, step: StepId, status: "done" | "skipped" | "reset", note?: string) {
   if (!CONFIRMABLE.includes(step)) {
     throw new AppError(
       "not_confirmable",
@@ -77,13 +77,13 @@ export async function confirmStep(ctx: Ctx, accountId: string, by: string, step:
       `Steps you can confirm or skip: ${CONFIRMABLE.join(", ")}. Call setup_status to see what's missing for '${step}'.`,
     );
   }
-  const cur = await getSetup(ctx, accountId);
+  const cur = await getSetup(ctx, workspaceId);
   const steps = { ...cur.steps };
   if (status === "reset") delete steps[step];
   else steps[step] = { status, at: ctx.now().toISOString(), by, ...(note ? { note } : {}) };
-  await ctx.db.update(accounts).set({ setup: { ...cur, steps } }).where(eq(accounts.id, accountId));
-  await audit(ctx, accountId, by, `setup.step_${status}`, step, note ? { note } : {});
-  return setupStatus(ctx, accountId);
+  await ctx.db.update(workspaces).set({ setup: { ...cur, steps } }).where(eq(workspaces.id, workspaceId));
+  await audit(ctx, workspaceId, by, `setup.step_${status}`, step, note ? { note } : {});
+  return setupStatus(ctx, workspaceId);
 }
 
 const sendsFirst = (p: SetupProfile) => (p.use_cases ?? []).some((u) => u === "notifications" || u === "marketing" || u === "sales");
@@ -112,41 +112,41 @@ function modeAdvice(p: SetupProfile): { mode?: "cloud_api" | "coexistence"; say:
   }
 }
 
-export async function setupStatus(ctx: Ctx, accountId: string) {
-  const setup = await getSetup(ctx, accountId);
+export async function setupStatus(ctx: Ctx, workspaceId: string) {
+  const setup = await getSetup(ctx, workspaceId);
   const p = setup.profile ?? {};
   const manual = setup.steps ?? {};
   const now = ctx.now();
   const weekAgo = new Date(now.getTime() - 7 * 86400_000);
 
-  const ws = await ctx.db.select().from(wabas).where(and(eq(wabas.accountId, accountId), eq(wabas.status, "connected")));
+  const ws = await ctx.db.select().from(whatsappAccounts).where(and(eq(whatsappAccounts.workspaceId, workspaceId), eq(whatsappAccounts.status, "connected")));
   const phones = ws.length
-    ? await ctx.db.select().from(phoneNumbers).where(and(eq(phoneNumbers.accountId, accountId), inArray(phoneNumbers.wabaRef, ws.map((w) => w.id))))
+    ? await ctx.db.select().from(phoneNumbers).where(and(eq(phoneNumbers.workspaceId, workspaceId), inArray(phoneNumbers.whatsappAccountId, ws.map((w) => w.id)), eq(phoneNumbers.status, "connected")))
     : [];
   const openOnboarding = await ctx.db.query.onboardingSessions.findFirst({
-    where: and(eq(onboardingSessions.accountId, accountId), inArray(onboardingSessions.status, ["pending", "in_progress"]), gt(onboardingSessions.expiresAt, now)),
+    where: and(eq(onboardingSessions.workspaceId, workspaceId), inArray(onboardingSessions.status, ["pending", "in_progress"]), gt(onboardingSessions.expiresAt, now)),
   });
   const [hooks] = await ctx.db
     .select({ n: count() })
     .from(webhookEndpoints)
-    .where(and(eq(webhookEndpoints.accountId, accountId), isNull(webhookEndpoints.deletedAt), eq(webhookEndpoints.status, "active")));
+    .where(and(eq(webhookEndpoints.workspaceId, workspaceId), isNull(webhookEndpoints.deletedAt), eq(webhookEndpoints.status, "active")));
   const [polls] = await ctx.db
     .select({ n: count() })
     .from(apiRequests)
-    .where(and(eq(apiRequests.accountId, accountId), eq(apiRequests.operation, "events_poll"), eq(apiRequests.ok, true), gt(apiRequests.createdAt, weekAgo)));
-  const [profileSet] = await ctx.db.select({ n: count() }).from(auditLog).where(and(eq(auditLog.accountId, accountId), eq(auditLog.action, "phone.profile_updated")));
-  const tpl = await ctx.db.select({ status: templates.status, n: count() }).from(templates).where(eq(templates.accountId, accountId)).groupBy(templates.status);
+    .where(and(eq(apiRequests.workspaceId, workspaceId), eq(apiRequests.operation, "events_poll"), eq(apiRequests.ok, true), gt(apiRequests.createdAt, weekAgo)));
+  const [profileSet] = await ctx.db.select({ n: count() }).from(auditLog).where(and(eq(auditLog.workspaceId, workspaceId), eq(auditLog.action, "phone.profile_updated")));
+  const tpl = await ctx.db.select({ status: templates.metaStatus, n: count() }).from(templates).where(eq(templates.workspaceId, workspaceId)).groupBy(templates.metaStatus);
   const tplN = (s: string) => tpl.find((x) => x.status === s)?.n ?? 0;
-  const [optIns] = await ctx.db.select({ n: count() }).from(contacts).where(and(eq(contacts.accountId, accountId), sql`${contacts.optInAt} is not null`));
-  const [dnc] = await ctx.db.select({ n: count() }).from(suppressions).where(and(eq(suppressions.accountId, accountId), isNull(suppressions.liftedAt)));
+  const [optIns] = await ctx.db.select({ n: count() }).from(consents).where(and(eq(consents.workspaceId, workspaceId), isNull(consents.withdrawnAt)));
+  const [dnc] = await ctx.db.select({ n: count() }).from(suppressions).where(and(eq(suppressions.workspaceId, workspaceId), isNull(suppressions.liftedAt)));
   const [billable] = await ctx.db
     .select({ n: count() })
     .from(messages)
-    .where(and(eq(messages.accountId, accountId), eq(messages.direction, "out"), inArray(messages.status, ["delivered", "read"]), sql`${messages.pricing} ->> 'billable' = 'true'`));
+    .where(and(eq(messages.workspaceId, workspaceId), eq(messages.direction, "out"), inArray(messages.status, ["delivered", "read"]), eq(messages.billable, true)));
   const delivered = await ctx.db
-    .select({ waId: messages.waId })
+    .select({ waId: messages.address })
     .from(messages)
-    .where(and(eq(messages.accountId, accountId), eq(messages.direction, "out"), inArray(messages.status, ["delivered", "read"])))
+    .where(and(eq(messages.workspaceId, workspaceId), eq(messages.direction, "out"), inArray(messages.status, ["delivered", "read"])))
     .limit(200);
 
   const steps: Step[] = [];
@@ -190,7 +190,7 @@ export async function setupStatus(ctx: Ctx, accountId: string) {
   });
 
   // 3. Number registered and connected
-  const notReady = phones.filter((ph) => ph.status && ph.status !== "CONNECTED");
+  const notReady = phones.filter((ph) => ph.metaStatus && ph.metaStatus !== "CONNECTED");
   steps.push({
     id: "number_ready",
     title: "Numbers registered and able to send",
@@ -199,11 +199,11 @@ export async function setupStatus(ctx: Ctx, accountId: string) {
     required: true,
     why: "A number must be registered with the Cloud API before it can send or receive.",
     how: notReady.length
-      ? `Not connected: ${notReady.map((ph) => `${ph.displayPhoneNumber ?? ph.phoneNumberId} (${ph.status})`).join(", ")}. Call phone_get for each; for cloud_api numbers run phone_register. If it says the number needs verifying, use phone_request_code then phone_verify_code with the code the human receives.`
+      ? `Not connected: ${notReady.map((ph) => `${ph.displayPhoneNumber ?? ph.metaPhoneNumberId} (${ph.status})`).join(", ")}. Call phone_get for each; for cloud_api numbers run phone_register. If it says the number needs verifying, use phone_request_code then phone_verify_code with the code the human receives.`
       : phones.length
         ? undefined
         : "Waits for connect_whatsapp.",
-    detail: { numbers: phones.map((ph) => ({ phone_number_id: ph.phoneNumberId, display: ph.displayPhoneNumber, mode: ph.mode, status: ph.status })) },
+    detail: { numbers: phones.map((ph) => ({ phone_number_id: ph.metaPhoneNumberId, display: ph.displayPhoneNumber, mode: ph.mode, status: ph.status })) },
   });
 
   // 4. Receiving
@@ -265,7 +265,7 @@ export async function setupStatus(ctx: Ctx, accountId: string) {
   );
 
   // 8. Display name (Meta review)
-  const names = phones.map((ph) => ({ phone_number_id: ph.phoneNumberId, name: ph.verifiedName, status: ph.nameStatus }));
+  const names = phones.map((ph) => ({ phone_number_id: ph.metaPhoneNumberId, name: ph.verifiedName, status: ph.metaNameStatus }));
   const declined = names.filter((n) => n.status === "DECLINED");
   const pendingName = names.filter((n) => n.status && n.status !== "APPROVED" && n.status !== "AVAILABLE_WITHOUT_REVIEW" && n.status !== "DECLINED");
   steps.push({

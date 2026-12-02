@@ -6,7 +6,7 @@ import { Graph } from "../src/meta/graph.js";
 import { Sealer } from "../src/lib/crypto.js";
 import { LogMailer } from "../src/lib/mailer.js";
 import type { Ctx, Actor } from "../src/context.js";
-import * as accounts from "../src/core/accounts.js";
+import * as access from "../src/core/access.js";
 
 export type Route = (req: { method: string; path: string; query: URLSearchParams; body: any }) => { status?: number; json: any } | undefined;
 
@@ -81,27 +81,41 @@ export async function makeCtx(over: Partial<Record<string, string>> = {}) {
   };
 }
 
-export async function makeAccount(ctx: Ctx, email = "owner@acme.test"): Promise<Actor> {
-  const ch = await accounts.startEmailChallenge(ctx, { email, purpose: "signup", name: "Acme" });
+/** Sign up through the real email-code flow: creates the user, the workspace and its owner membership. */
+export async function makeWorkspace(ctx: Ctx, email = "owner@acme.test"): Promise<Actor> {
+  const ch = await access.startEmailChallenge(ctx, { email, purpose: "signup", name: "Acme" });
   const mail = (ctx.mailer as LogMailer).sent.at(-1)!;
   const code = mail.subject.match(/(\d{6})/)![1]!;
-  const acct = await accounts.verifyEmailChallenge(ctx, { challengeId: ch.challengeId, code });
-  return { accountId: acct.id, via: "api_key", credentialId: "test", scopes: [...accounts.ALL_SCOPES] };
+  const ws = await access.verifyEmailChallenge(ctx, { challengeId: ch.challengeId, code });
+  return { workspaceId: ws.id, via: "api_key", credentialId: "test", scopes: [...access.ALL_SCOPES] };
 }
 
-/** Seed a connected WABA + number directly (skipping Embedded Signup). */
-export async function seedNumber(ctx: Ctx, accountId: string, opts: { wabaId?: string; pnId?: string; mode?: "cloud_api" | "coexistence" } = {}) {
+/**
+ * Seed a connected WABA + number directly (skipping Embedded Signup). Returns Meta's ids (what tools take)
+ * and our row ids (what messages, chats and broadcasts reference).
+ */
+export async function seedNumber(ctx: Ctx, workspaceId: string, opts: { wabaId?: string; pnId?: string; businessId?: string; mode?: "cloud_api" | "coexistence" } = {}) {
   const { schema } = await import("../src/db/client.js");
-  const wabaRef = `waba_${opts.wabaId ?? "111"}`;
-  await ctx.db.insert(schema.wabas).values({ id: wabaRef, accountId, wabaId: opts.wabaId ?? "111", accessTokenSealed: ctx.sealer.seal("biz-token"), name: "Acme WABA" });
+  const wabaId = opts.wabaId ?? "111";
+  const phoneNumberId = opts.pnId ?? "222";
+  const whatsappAccountId = `wab_${workspaceId.slice(-6)}${wabaId}`;
+  const pnRowId = `pn_${workspaceId.slice(-6)}${phoneNumberId}`;
+  await ctx.db.insert(schema.whatsappAccounts).values({
+    id: whatsappAccountId,
+    workspaceId,
+    metaWabaId: wabaId,
+    metaBusinessId: opts.businessId ?? null,
+    accessTokenSealed: ctx.sealer.seal("biz-token"),
+    name: "Acme WABA",
+  });
   await ctx.db.insert(schema.phoneNumbers).values({
-    id: `pn_${opts.pnId ?? "222"}`,
-    accountId,
-    wabaRef,
-    phoneNumberId: opts.pnId ?? "222",
+    id: pnRowId,
+    workspaceId,
+    whatsappAccountId,
+    metaPhoneNumberId: phoneNumberId,
     displayPhoneNumber: "+1 555-010-0000",
     mode: opts.mode ?? "cloud_api",
     pinSealed: ctx.sealer.seal("123456"),
   });
-  return { wabaId: opts.wabaId ?? "111", phoneNumberId: opts.pnId ?? "222" };
+  return { wabaId, phoneNumberId, whatsappAccountId, pnRowId };
 }

@@ -19,16 +19,16 @@ import type { BroadcastRules } from "../db/schema.js";
 import { newId } from "../lib/ids.js";
 import { AppError } from "../lib/errors.js";
 import { MetaApiError } from "../meta/graph.js";
-import { audit, actorLabel } from "./accounts.js";
+import { audit, actorLabel } from "./access.js";
 import { emitEvent } from "./events.js";
 import { defaultPhone } from "./waba.js";
 import { findTemplate } from "./templates.js";
 import { sendMessage } from "./messages.js";
 import { limitsFor, newConversations } from "./safety.js";
 import { CUSTOMER_REASONS, normRecipient } from "./compliance.js";
-import { isValidRecipient } from "./identity.js";
+import { isValidAddress, resolveMany } from "./customers.js";
 
-const { broadcasts, broadcastRecipients: recips, messages, suppressions, phoneNumbers, accounts, contacts } = schema;
+const { broadcasts, broadcastRecipients: recips, messages, suppressions, phoneNumbers, workspaces, consents } = schema;
 
 export type Broadcast = typeof broadcasts.$inferSelect;
 export type RecipientInput = { wa_id: string; body_params?: string[] | Record<string, string>; header_param?: unknown; button_url_params?: Record<string, string> };
@@ -51,22 +51,28 @@ const PAUSE_CODES = new Set([
   "template_not_found",
   "template_not_approved",
   "not_found",
-  "waba_disconnected",
+  "whatsapp_account_disconnected",
 ]);
 
 const defaultTestSize = (n: number) => (n < 100 ? 0 : Math.min(100, Math.max(20, Math.round(n * 0.05))));
 
-async function load(ctx: Ctx, accountId: string, id: string) {
-  const b = await ctx.db.query.broadcasts.findFirst({ where: and(eq(broadcasts.accountId, accountId), eq(broadcasts.id, id)) });
+async function load(ctx: Ctx, workspaceId: string, id: string) {
+  const b = await ctx.db.query.broadcasts.findFirst({ where: and(eq(broadcasts.workspaceId, workspaceId), eq(broadcasts.id, id)) });
   if (!b) throw new AppError("not_found", `No broadcast ${id}.`, "broadcast_list shows this workspace's broadcasts.", 404);
   return b;
 }
 
-const event = (ctx: Ctx, b: Broadcast, type: "broadcast.started" | "broadcast.test_completed" | "broadcast.paused" | "broadcast.completed" | "broadcast.cancelled", data: Record<string, unknown> = {}) =>
+/** Broadcasts reference our phone row; agents and events speak Meta's phone number id. */
+async function metaPhoneId(ctx: Ctx, b: Broadcast) {
+  const p = await ctx.db.query.phoneNumbers.findFirst({ where: eq(phoneNumbers.id, b.phoneNumberId), columns: { metaPhoneNumberId: true } });
+  return p?.metaPhoneNumberId ?? null;
+}
+
+const event = async (ctx: Ctx, b: Broadcast, type: "broadcast.started" | "broadcast.test_completed" | "broadcast.paused" | "broadcast.completed" | "broadcast.cancelled", data: Record<string, unknown> = {}) =>
   emitEvent(ctx, {
-    accountId: b.accountId,
+    workspaceId: b.workspaceId,
     type,
-    phoneNumberId: b.phoneNumberId,
+    metaPhoneNumberId: await metaPhoneId(ctx, b),
     data: { broadcast_id: b.id, name: b.name, template: b.templateName, ...data },
     dedupeKey: `${type}:${b.id}:${b.updatedAt.getTime()}`,
   });
@@ -88,17 +94,18 @@ export async function createBroadcast(
     rules?: Partial<BroadcastRules>;
   },
 ) {
-  const { phone, waba, token } = await defaultPhone(ctx, actor.accountId, input.phone_number_id);
-  const t = await findTemplate(ctx, actor.accountId, waba.id, waba.wabaId, token, input.template_name, input.language);
+  const { phone, waba, token } = await defaultPhone(ctx, actor.workspaceId, input.phone_number_id);
+  const t = await findTemplate(ctx, actor.workspaceId, waba.id, waba.metaWabaId, token, input.template_name, input.language);
   if (!t) throw new AppError("template_not_found", `No template '${input.template_name}' in ${input.language}.`, "Call template_list to see templates and languages.");
-  if (t.status !== "APPROVED") throw new AppError("template_not_approved", `Template '${input.template_name}' is ${t.status}.`, "Only APPROVED templates can be broadcast.");
+  if (t.metaStatus !== "APPROVED") throw new AppError("template_not_approved", `Template '${input.template_name}' is ${t.metaStatus}.`, "Only APPROVED templates can be broadcast.");
   const now = ctx.now();
   const [b] = await ctx.db
     .insert(broadcasts)
     .values({
       id: newId("bc"),
-      accountId: actor.accountId,
-      phoneNumberId: phone.phoneNumberId,
+      workspaceId: actor.workspaceId,
+      phoneNumberId: phone.id,
+      templateId: t.id,
       name: input.name,
       templateName: t.name,
       language: t.language,
@@ -113,37 +120,41 @@ export async function createBroadcast(
       updatedAt: now,
     })
     .returning();
-  await audit(ctx, actor.accountId, actorLabel(actor), "broadcast.created", b!.id, { template: t.name, name: input.name });
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "broadcast.created", b!.id, { template: t.name, name: input.name });
   const added = input.recipients?.length ? await addRecipients(ctx, actor, b!.id, input.recipients) : null;
   return {
-    ...(await getBroadcast(ctx, actor.accountId, b!.id)),
+    ...(await getBroadcast(ctx, actor.workspaceId, b!.id)),
     ...(added ? { added } : {}),
     next: "Add more people with broadcast_add_recipients (up to 5000 per call), check `preflight`, show the human the summary, then broadcast_start.",
   };
 }
 
 export async function addRecipients(ctx: Ctx, actor: Actor, id: string, rows: RecipientInput[]) {
-  const b = await load(ctx, actor.accountId, id);
+  const b = await load(ctx, actor.workspaceId, id);
   if (b.status !== "draft" && b.status !== "scheduled") throw new AppError("not_draft", `This broadcast is ${b.status}; recipients can only be added before it starts.`, "Create a new broadcast for more people.");
   if (rows.length > MAX_RECIPIENTS_PER_CALL) throw new AppError("too_many", `At most ${MAX_RECIPIENTS_PER_CALL} recipients per call.`, "Split the list into batches.");
   const [have] = await ctx.db.select({ n: count() }).from(recips).where(eq(recips.broadcastId, id));
   if ((have?.n ?? 0) + rows.length > MAX_RECIPIENTS) throw new AppError("too_many", `A broadcast can have at most ${MAX_RECIPIENTS} recipients.`, "Split it into several broadcasts.");
   const invalid: string[] = [];
-  const values = [];
-  const seen = new Set<string>();
+  const ok: Array<{ address: string; r: RecipientInput }> = [];
   for (const r of rows) {
-    const waId = normRecipient(r.wa_id);
-    if (!isValidRecipient(waId)) {
-      invalid.push(r.wa_id);
-      continue;
-    }
-    if (seen.has(waId)) continue;
-    seen.add(waId);
+    const address = normRecipient(r.wa_id);
+    if (!isValidAddress(address)) invalid.push(r.wa_id);
+    else ok.push({ address, r });
+  }
+  // One row per person: a phone number and a user id that belong to the same customer count once.
+  const byAddress = await resolveMany(ctx, actor.workspaceId, ok.map((o) => o.address));
+  const values: Array<typeof recips.$inferInsert> = [];
+  const seen = new Set<string>();
+  for (const { address, r } of ok) {
+    const customerId = byAddress.get(address)!;
+    if (seen.has(customerId)) continue;
+    seen.add(customerId);
     const params: Record<string, unknown> = {};
     if (r.body_params) params.body_params = r.body_params;
     if (r.header_param) params.header_param = r.header_param;
     if (r.button_url_params) params.button_url_params = r.button_url_params;
-    values.push({ broadcastId: id, accountId: actor.accountId, waId, params, updatedAt: ctx.now() });
+    values.push({ broadcastId: id, workspaceId: actor.workspaceId, customerId, address, params, updatedAt: ctx.now() });
   }
   let added = 0;
   for (let i = 0; i < values.length; i += 500) {
@@ -163,21 +174,25 @@ async function preflight(ctx: Ctx, b: Broadcast) {
   const [dnc] = await ctx.db
     .select({ n: count() })
     .from(recips)
-    .innerJoin(suppressions, and(eq(suppressions.accountId, recips.accountId), eq(suppressions.waId, recips.waId), isNull(suppressions.liftedAt)))
+    .innerJoin(suppressions, and(eq(suppressions.customerId, recips.customerId), isNull(suppressions.liftedAt)))
     .where(and(eq(recips.broadcastId, b.id), marketing ? sql`true` : eq(suppressions.scope, "all")));
-  const acct = await ctx.db.query.accounts.findFirst({ where: eq(accounts.id, b.accountId) });
+  const acct = await ctx.db.query.workspaces.findFirst({ where: eq(workspaces.id, b.workspaceId) });
   const requireOptIn = marketing && (acct?.policy?.require_opt_in_for_marketing ?? true) !== false;
   let noOptIn = 0;
   if (requireOptIn) {
     const [r] = await ctx.db
       .select({ n: count() })
       .from(recips)
-      .leftJoin(contacts, and(eq(contacts.phoneNumberId, b.phoneNumberId), eq(contacts.waId, recips.waId)))
-      .where(and(eq(recips.broadcastId, b.id), isNull(contacts.optInAt)));
+      .where(
+        and(
+          eq(recips.broadcastId, b.id),
+          sql`not exists (select 1 from ${consents} where ${consents.customerId} = ${recips.customerId} and ${consents.withdrawnAt} is null)`,
+        ),
+      );
     noOptIn = r?.n ?? 0;
   }
   const limits = await limitsFor(ctx, acct!);
-  const used = await newConversations(ctx, b.accountId);
+  const used = await newConversations(ctx, b.workspaceId);
   const sendable = Math.max(0, total - (dnc?.n ?? 0) - noOptIn);
   const perDay = limits.new_conversations_per_day;
   const days = sendable ? Math.ceil((sendable - Math.max(0, perDay - used)) / perDay) + 1 : 0;
@@ -207,15 +222,15 @@ async function counts(ctx: Ctx, id: string) {
 async function reactions(ctx: Ctx, b: Broadcast, batch?: "test") {
   const batchCond = batch ? eq(recips.batch, batch) : sql`true`;
   const [rep] = await ctx.db
-    .select({ n: sql<number>`count(distinct ${messages.waId})::int` })
+    .select({ n: sql<number>`count(distinct ${messages.customerId})::int` })
     .from(messages)
-    .innerJoin(recips, and(eq(recips.broadcastId, b.id), eq(recips.waId, messages.waId), gt(messages.createdAt, recips.sentAt), batchCond))
-    .where(and(eq(messages.accountId, b.accountId), eq(messages.phoneNumberId, b.phoneNumberId), eq(messages.direction, "in")));
+    .innerJoin(recips, and(eq(recips.broadcastId, b.id), eq(recips.customerId, messages.customerId), gt(messages.createdAt, recips.sentAt), batchCond))
+    .where(and(eq(messages.workspaceId, b.workspaceId), eq(messages.phoneNumberId, b.phoneNumberId), eq(messages.direction, "in")));
   const [oo] = await ctx.db
-    .select({ n: sql<number>`count(distinct ${suppressions.waId})::int` })
+    .select({ n: sql<number>`count(distinct ${suppressions.customerId})::int` })
     .from(suppressions)
-    .innerJoin(recips, and(eq(recips.broadcastId, b.id), eq(recips.waId, suppressions.waId), sql`${suppressions.createdAt} >= ${recips.sentAt}`, batchCond))
-    .where(and(eq(suppressions.accountId, b.accountId), inArray(suppressions.reason, CUSTOMER_REASONS)));
+    .innerJoin(recips, and(eq(recips.broadcastId, b.id), eq(recips.customerId, suppressions.customerId), sql`${suppressions.createdAt} >= ${recips.sentAt}`, batchCond))
+    .where(and(eq(suppressions.workspaceId, b.workspaceId), inArray(suppressions.reason, CUSTOMER_REASONS)));
   return { replied: rep?.n ?? 0, opted_out: oo?.n ?? 0 };
 }
 
@@ -257,11 +272,11 @@ function unhealthy(b: Broadcast, s: Stats): string | null {
   return null;
 }
 
-const publicBroadcast = (b: Broadcast) => ({
+const publicBroadcast = (b: Broadcast, metaPhoneNumberId: string | null) => ({
   id: b.id,
   name: b.name,
   status: b.status,
-  phone_number_id: b.phoneNumberId,
+  phone_number_id: metaPhoneNumberId,
   template: { name: b.templateName, language: b.language, category: b.category },
   pause_reason: b.pauseReason,
   paused_by: b.pausedBy,
@@ -276,39 +291,39 @@ const publicBroadcast = (b: Broadcast) => ({
   created_at: b.createdAt.toISOString(),
 });
 
-export async function getBroadcast(ctx: Ctx, accountId: string, id: string) {
-  const b = await load(ctx, accountId, id);
+export async function getBroadcast(ctx: Ctx, workspaceId: string, id: string) {
+  const b = await load(ctx, workspaceId, id);
   const s = await stats(ctx, b);
   const { attempted: _a, ...pub } = s;
   return {
-    ...publicBroadcast(b),
+    ...publicBroadcast(b, await metaPhoneId(ctx, b)),
     stats: pub,
     ...(b.testSize > 0 && b.status !== "draft" ? { test_batch: (({ attempted: _x, ...r }) => r)(await stats(ctx, b, "test")) } : {}),
     ...(b.status === "draft" || b.status === "scheduled" ? { preflight: await preflight(ctx, b) } : {}),
   };
 }
 
-export async function listBroadcasts(ctx: Ctx, accountId: string, q: { status?: string; limit?: number } = {}) {
-  const conds = [eq(broadcasts.accountId, accountId)];
+export async function listBroadcasts(ctx: Ctx, workspaceId: string, q: { status?: string; limit?: number } = {}) {
+  const conds = [eq(broadcasts.workspaceId, workspaceId)];
   if (q.status) conds.push(eq(broadcasts.status, q.status as Broadcast["status"]));
   const rows = await ctx.db.select().from(broadcasts).where(and(...conds)).orderBy(desc(broadcasts.createdAt)).limit(Math.min(q.limit ?? 20, 100));
   const out = [];
   for (const b of rows) {
     const c = await counts(ctx, b.id);
-    out.push({ ...publicBroadcast(b), recipients: c.total, sent: c.by("sent") + c.by("delivered") + c.by("read"), failed: c.by("failed"), skipped: c.by("skipped"), pending: c.by("pending") + c.by("sending") });
+    out.push({ ...publicBroadcast(b, await metaPhoneId(ctx, b)), recipients: c.total, sent: c.by("sent") + c.by("delivered") + c.by("read"), failed: c.by("failed"), skipped: c.by("skipped"), pending: c.by("pending") + c.by("sending") });
   }
   return out;
 }
 
-export async function listRecipients(ctx: Ctx, accountId: string, id: string, q: { status?: string; after?: number; limit?: number }) {
-  await load(ctx, accountId, id);
+export async function listRecipients(ctx: Ctx, workspaceId: string, id: string, q: { status?: string; after?: number; limit?: number }) {
+  await load(ctx, workspaceId, id);
   const conds = [eq(recips.broadcastId, id)];
   if (q.status) conds.push(eq(recips.status, q.status as (typeof recips.$inferSelect)["status"]));
   if (q.after) conds.push(gt(recips.id, q.after));
   const limit = Math.min(q.limit ?? 100, 1000);
   const rows = await ctx.db.select().from(recips).where(and(...conds)).orderBy(asc(recips.id)).limit(limit);
   return {
-    recipients: rows.map((r) => ({ wa_id: r.waId, status: r.status, batch: r.batch, reason: r.reason, detail: r.detail, message_id: r.messageId, sent_at: r.sentAt?.toISOString() ?? null })),
+    recipients: rows.map((r) => ({ wa_id: r.address, customer_id: r.customerId, status: r.status, batch: r.batch, reason: r.reason, detail: r.detail, message_id: r.messageId, sent_at: r.sentAt?.toISOString() ?? null })),
     next_after: rows.length === limit ? rows.at(-1)!.id : null,
   };
 }
@@ -334,7 +349,7 @@ async function begin(ctx: Ctx, b: Broadcast) {
 }
 
 export async function startBroadcast(ctx: Ctx, actor: Actor, id: string, input: { scheduled_at?: string } = {}) {
-  const b = await load(ctx, actor.accountId, id);
+  const b = await load(ctx, actor.workspaceId, id);
   if (b.status !== "draft" && b.status !== "scheduled") throw new AppError("already_started", `This broadcast is ${b.status}.`, "Use broadcast_resume for a paused broadcast.");
   const c = await counts(ctx, id);
   if (!c.total) throw new AppError("no_recipients", "This broadcast has no recipients.", "Add people with broadcast_add_recipients first.");
@@ -343,30 +358,30 @@ export async function startBroadcast(ctx: Ctx, actor: Actor, id: string, input: 
     if (Number.isNaN(at.getTime())) throw new AppError("invalid_schedule", "scheduled_at must be an ISO date and time.");
     if (at > ctx.now()) {
       await update(ctx, b, { status: "scheduled", scheduledAt: at });
-      await audit(ctx, actor.accountId, actorLabel(actor), "broadcast.scheduled", id, { at: at.toISOString() });
-      return getBroadcast(ctx, actor.accountId, id);
+      await audit(ctx, actor.workspaceId, actorLabel(actor), "broadcast.scheduled", id, { at: at.toISOString() });
+      return getBroadcast(ctx, actor.workspaceId, id);
     }
   }
   await begin(ctx, b);
-  await audit(ctx, actor.accountId, actorLabel(actor), "broadcast.started", id, { recipients: c.total });
+  await audit(ctx, actor.workspaceId, actorLabel(actor), "broadcast.started", id, { recipients: c.total });
   return {
-    ...(await getBroadcast(ctx, actor.accountId, id)),
+    ...(await getBroadcast(ctx, actor.workspaceId, id)),
     next: "It runs on the server. Watch broadcast_get (or broadcast.* events). It pauses itself if failures or opt-outs spike; tell the human why before resuming.",
   };
 }
 
-export async function pauseBroadcast(ctx: Ctx, accountId: string, by: string, id: string, reason?: string) {
-  const b = await load(ctx, accountId, id);
+export async function pauseBroadcast(ctx: Ctx, workspaceId: string, by: string, id: string, reason?: string) {
+  const b = await load(ctx, workspaceId, id);
   if (!["testing", "running", "scheduled", "awaiting_approval"].includes(b.status)) throw new AppError("not_running", `This broadcast is ${b.status}.`);
   const u = await update(ctx, b, { status: "paused", pauseReason: reason || "Paused by request.", pausedBy: by });
   await ctx.db.update(recips).set({ status: "pending" }).where(and(eq(recips.broadcastId, id), eq(recips.status, "sending")));
-  await audit(ctx, accountId, by, "broadcast.paused", id, { reason });
+  await audit(ctx, workspaceId, by, "broadcast.paused", id, { reason });
   await event(ctx, u, "broadcast.paused", { reason: u.pauseReason, by });
-  return getBroadcast(ctx, accountId, id);
+  return getBroadcast(ctx, workspaceId, id);
 }
 
-export async function resumeBroadcast(ctx: Ctx, accountId: string, by: string, id: string) {
-  const b = await load(ctx, accountId, id);
+export async function resumeBroadcast(ctx: Ctx, workspaceId: string, by: string, id: string) {
+  const b = await load(ctx, workspaceId, id);
   if (b.status !== "paused" && b.status !== "awaiting_approval") throw new AppError("not_paused", `This broadcast is ${b.status}.`);
   if (!b.startedAt) {
     await begin(ctx, b);
@@ -376,24 +391,24 @@ export async function resumeBroadcast(ctx: Ctx, accountId: string, by: string, i
     // Resume at a cautious rate: whatever paused it may not be fully fixed.
     await update(ctx, b, { status: testLeft ? "testing" : "running", pauseReason: null, pausedBy: null, nextRunAt: null, waitReason: null, rate: Math.max(START_RATE, Math.floor(b.rate / 2)), rampedAt: ctx.now() });
   }
-  await audit(ctx, accountId, by, "broadcast.resumed", id);
-  return getBroadcast(ctx, accountId, id);
+  await audit(ctx, workspaceId, by, "broadcast.resumed", id);
+  return getBroadcast(ctx, workspaceId, id);
 }
 
-export async function cancelBroadcast(ctx: Ctx, accountId: string, by: string, id: string) {
-  const b = await load(ctx, accountId, id);
+export async function cancelBroadcast(ctx: Ctx, workspaceId: string, by: string, id: string) {
+  const b = await load(ctx, workspaceId, id);
   if (b.status === "completed" || b.status === "cancelled") throw new AppError("finished", `This broadcast is already ${b.status}.`);
   await ctx.db.update(recips).set({ status: "skipped", reason: "cancelled", updatedAt: ctx.now() }).where(and(eq(recips.broadcastId, id), inArray(recips.status, ["pending", "sending"])));
   const u = await update(ctx, b, { status: "cancelled", finishedAt: ctx.now() });
-  await audit(ctx, accountId, by, "broadcast.cancelled", id);
+  await audit(ctx, workspaceId, by, "broadcast.cancelled", id);
   await event(ctx, u, "broadcast.cancelled", { by });
-  return getBroadcast(ctx, accountId, id);
+  return getBroadcast(ctx, workspaceId, id);
 }
 
 async function autoPause(ctx: Ctx, b: Broadcast, reason: string) {
   const u = await update(ctx, b, { status: "paused", pauseReason: reason, pausedBy: "system" });
   await ctx.db.update(recips).set({ status: "pending" }).where(and(eq(recips.broadcastId, b.id), eq(recips.status, "sending")));
-  await audit(ctx, b.accountId, "system", "broadcast.paused", b.id, { reason });
+  await audit(ctx, b.workspaceId, "system", "broadcast.paused", b.id, { reason });
   await event(ctx, u, "broadcast.paused", { reason, by: "system" });
 }
 
@@ -427,23 +442,26 @@ async function claim(ctx: Ctx, b: Broadcast, n: number, batch: "test" | null) {
 }
 
 async function sendBatch(ctx: Ctx, b: Broadcast, batch: "test" | null) {
-  const acct = await ctx.db.query.accounts.findFirst({ where: eq(accounts.id, b.accountId) });
+  const acct = await ctx.db.query.workspaces.findFirst({ where: eq(workspaces.id, b.workspaceId) });
   const limits = await limitsFor(ctx, acct!);
   const since = new Date(ctx.now().getTime() - 60_000);
   const [recent] = await ctx.db.select({ n: count() }).from(recips).where(and(eq(recips.broadcastId, b.id), gt(recips.sentAt, since)));
   const allowance = Math.min(MAX_PER_TICK, Math.min(b.rate, limits.messages_per_minute) - (recent?.n ?? 0));
   if (allowance <= 0) return { sent: 0, stop: null as string | null };
+  const metaPn = await metaPhoneId(ctx, b);
+  if (!metaPn) return { sent: 0, stop: "The number was disconnected." as string | null };
   const rows = await claim(ctx, b, allowance, batch);
-  const actor: Actor = { accountId: b.accountId, via: "broadcast", credentialId: b.id, scopes: ["messages.send"] };
+  const actor: Actor = { workspaceId: b.workspaceId, via: "broadcast", credentialId: b.id, scopes: ["messages.send"] };
   let sent = 0;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]!;
     const p = r.params as Omit<RecipientInput, "wa_id">;
     try {
       const m = await sendMessage(ctx, actor, {
-        phone_number_id: b.phoneNumberId,
-        to: r.waId,
-        idempotency_key: `bc:${b.id}:${r.waId}`,
+        phone_number_id: metaPn,
+        to: r.address,
+        broadcast_id: b.id,
+        idempotency_key: `bc:${b.id}:${r.customerId}`,
         message: { type: "template", template_name: b.templateName, language: b.language, body_params: p.body_params, header_param: p.header_param as never, button_url_params: p.button_url_params },
       });
       await ctx.db.update(recips).set({ status: "sent", messageId: m.id, wamid: m.wamid, sentAt: ctx.now(), updatedAt: ctx.now() }).where(eq(recips.id, r.id));
@@ -481,10 +499,10 @@ async function finishIfDone(ctx: Ctx, b: Broadcast) {
 
 async function step(ctx: Ctx, b: Broadcast) {
   const now = ctx.now();
-  const phone = await ctx.db.query.phoneNumbers.findFirst({ where: eq(phoneNumbers.phoneNumberId, b.phoneNumberId) });
+  const phone = await ctx.db.query.phoneNumbers.findFirst({ where: and(eq(phoneNumbers.id, b.phoneNumberId), eq(phoneNumbers.status, "connected")) });
   if (!phone) return autoPause(ctx, b, "The number was disconnected.");
-  if (b.category === "MARKETING" && phone.sendingPausedReason) return autoPause(ctx, b, `Marketing is paused on this number: ${phone.sendingPausedReason}`);
-  if (phone.qualityRating === "RED") return autoPause(ctx, b, "Meta rated this number's quality low (red). Sending more now risks a lower messaging limit or a block.");
+  if (b.category === "MARKETING" && phone.marketingPausedReason) return autoPause(ctx, b, `Marketing is paused on this number: ${phone.marketingPausedReason}`);
+  if (phone.metaQualityRating === "RED") return autoPause(ctx, b, "Meta rated this number's quality low (red). Sending more now risks a lower messaging limit or a block.");
 
   if (b.status === "testing") {
     const c = await counts(ctx, b.id);
@@ -521,7 +539,7 @@ async function step(ctx: Ctx, b: Broadcast) {
   const s = await stats(ctx, b);
   const bad = unhealthy(b, s);
   if (bad) return autoPause(ctx, b, bad);
-  const acct = await ctx.db.query.accounts.findFirst({ where: eq(accounts.id, b.accountId) });
+  const acct = await ctx.db.query.workspaces.findFirst({ where: eq(workspaces.id, b.workspaceId) });
   const limits = await limitsFor(ctx, acct!);
   if (b.rampedAt && now.getTime() - b.rampedAt.getTime() >= RAMP_EVERY_MS && b.rate < limits.messages_per_minute) {
     b = await update(ctx, b, { rate: Math.min(b.rate * 2, limits.messages_per_minute), rampedAt: now });

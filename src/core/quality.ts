@@ -10,7 +10,7 @@ import { emitEvent } from "./events.js";
 import { CUSTOMER_REASONS } from "./compliance.js";
 import { limitsFor, newConversations, HEALTH } from "./safety.js";
 
-const { messages, phoneNumbers, templates, events, accounts, suppressions } = schema;
+const { messages, phoneNumbers, templates, events, workspaces, suppressions } = schema;
 const DAY = 86400_000;
 
 export type Severity = "info" | "warn" | "critical";
@@ -40,7 +40,7 @@ const CUSTOMER = sql.raw(CUSTOMER_REASONS.map((r) => `'${r}'`).join(","));
 const ratio = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 1000 : 0);
 
 /** Outbound sends with outcomes over a window, grouped by number (and optionally template). */
-async function outcomes(ctx: Ctx, accountId: string, since: Date, byTemplate: boolean) {
+async function outcomes(ctx: Ctx, workspaceId: string, since: Date, byTemplate: boolean) {
   const tplName = sql<string | null>`${messages.payload} -> 'template' ->> 'name'`;
   const res = await ctx.db
     .select({
@@ -53,11 +53,11 @@ async function outcomes(ctx: Ctx, accountId: string, since: Date, byTemplate: bo
       undeliverable: sql<number>`count(*) filter (where ${messages.error}::text like '%131026%')::int`,
       engagement_limited: sql<number>`count(*) filter (where ${messages.error}::text like '%131049%')::int`,
       // Outer columns are spelled out: drizzle leaves them unqualified, which would bind them to the subquery's table.
-      replied: sql<number>`count(*) filter (where exists (select 1 from messages i where i.account_id = "messages"."account_id" and i.phone_number_id = "messages"."phone_number_id" and i.wa_id = "messages"."wa_id" and i.direction = 'in' and i.created_at > "messages"."created_at" and i.created_at < "messages"."created_at" + interval '24 hours'))::int`,
-      opted_out: sql<number>`count(*) filter (where exists (select 1 from suppressions s where s.account_id = "messages"."account_id" and s.wa_id = "messages"."wa_id" and s.reason in (${CUSTOMER}) and s.created_at >= "messages"."created_at" and s.created_at < "messages"."created_at" + interval '24 hours'))::int`,
+      replied: sql<number>`count(*) filter (where exists (select 1 from messages i where i.chat_id = "messages"."chat_id" and i.direction = 'in' and i.created_at > "messages"."created_at" and i.created_at < "messages"."created_at" + interval '24 hours'))::int`,
+      opted_out: sql<number>`count(*) filter (where exists (select 1 from suppressions s where s.customer_id = "messages"."customer_id" and s.reason in (${CUSTOMER}) and s.created_at >= "messages"."created_at" and s.created_at < "messages"."created_at" + interval '24 hours'))::int`,
     })
     .from(messages)
-    .where(and(eq(messages.accountId, accountId), eq(messages.direction, "out"), byTemplate ? eq(messages.type, "template") : sql`true`, gt(messages.createdAt, since)))
+    .where(and(eq(messages.workspaceId, workspaceId), eq(messages.direction, "out"), byTemplate ? eq(messages.type, "template") : sql`true`, gt(messages.createdAt, since)))
     .groupBy(messages.phoneNumberId, ...(byTemplate ? [tplName] : []));
   return res.map((r) => ({
     ...r,
@@ -71,7 +71,8 @@ async function outcomes(ctx: Ctx, accountId: string, since: Date, byTemplate: bo
   }));
 }
 
-async function daily(ctx: Ctx, accountId: string, phoneNumberId: string, days: number) {
+/** phoneNumberId is our id (pn_…). */
+async function daily(ctx: Ctx, workspaceId: string, phoneNumberId: string, days: number) {
   const since = new Date(ctx.now().getTime() - days * DAY);
   const day = sql<string>`to_char(${messages.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`;
   return ctx.db
@@ -84,7 +85,7 @@ async function daily(ctx: Ctx, accountId: string, phoneNumberId: string, days: n
       received: sql<number>`count(*) filter (where ${messages.direction} = 'in')::int`,
     })
     .from(messages)
-    .where(and(eq(messages.accountId, accountId), eq(messages.phoneNumberId, phoneNumberId), gt(messages.createdAt, since)))
+    .where(and(eq(messages.workspaceId, workspaceId), eq(messages.phoneNumberId, phoneNumberId), gt(messages.createdAt, since)))
     .groupBy(day)
     .orderBy(day);
 }
@@ -92,26 +93,26 @@ async function daily(ctx: Ctx, accountId: string, phoneNumberId: string, days: n
 const CB = (name: string) => `waba://cookbook/${name}`;
 
 /** Signals that come before a downgrade, with what to do. Newest data: the last 24 hours. */
-export async function qualityWarnings(ctx: Ctx, accountId: string): Promise<Warning[]> {
+export async function qualityWarnings(ctx: Ctx, workspaceId: string): Promise<Warning[]> {
   const now = ctx.now();
-  const phones = await ctx.db.select().from(phoneNumbers).where(eq(phoneNumbers.accountId, accountId));
+  const phones = await ctx.db.select().from(phoneNumbers).where(and(eq(phoneNumbers.workspaceId, workspaceId), eq(phoneNumbers.status, "connected")));
   const out: Warning[] = [];
-  const last24 = await outcomes(ctx, accountId, new Date(now.getTime() - DAY), false);
+  const last24 = await outcomes(ctx, workspaceId, new Date(now.getTime() - DAY), false);
   for (const p of phones) {
-    const label = p.displayPhoneNumber ?? p.phoneNumberId;
-    const pn = p.phoneNumberId;
-    if (p.qualityRating === "RED" || p.sendingPausedReason)
+    const label = p.displayPhoneNumber ?? p.metaPhoneNumberId;
+    const pn = p.metaPhoneNumberId;
+    if (p.metaQualityRating === "RED" || p.marketingPausedReason)
       out.push({
         key: `rating_red:${pn}`,
         severity: "critical",
         phone_number_id: pn,
         template: null,
         title: `${label}: quality is low`,
-        detail: p.sendingPausedReason ?? "Meta rates this number's quality low (red), based on blocks and reports from recipients over the last 7 days.",
+        detail: p.marketingPausedReason ?? "Meta rates this number's quality low (red), based on blocks and reports from recipients over the last 7 days.",
         what_to_do: "Stop marketing from this number. Only reply to customers and send expected utility messages until Meta raises the rating (usually 7 days of clean sending). Review who was messaged and why they blocked.",
         cookbook: CB("number-health"),
       });
-    else if (p.qualityRating === "YELLOW")
+    else if (p.metaQualityRating === "YELLOW")
       out.push({
         key: `rating_yellow:${pn}`,
         severity: "warn",
@@ -122,7 +123,7 @@ export async function qualityWarnings(ctx: Ctx, accountId: string): Promise<Warn
         what_to_do: "Slow down marketing, send only to people who opted in recently and engage, and make messages more relevant. Pause broadcasts to cold segments.",
         cookbook: CB("number-health"),
       });
-    const o = last24.find((x) => x.pn === pn);
+    const o = last24.find((x) => x.pn === p.id);
     if (!o || o.sent < WARN.minSends) continue;
     if (o.rates.opt_out >= WARN.optOutRate)
       out.push({
@@ -171,22 +172,22 @@ export async function qualityWarnings(ctx: Ctx, accountId: string): Promise<Warn
         cookbook: CB("formatting"),
       });
   }
-  const tpls = await ctx.db.select().from(templates).where(and(eq(templates.accountId, accountId), inArray(templates.qualityScore, ["RED", "YELLOW"])));
+  const tpls = await ctx.db.select().from(templates).where(and(eq(templates.workspaceId, workspaceId), inArray(templates.metaQualityScore, ["RED", "YELLOW"])));
   for (const t of tpls)
     out.push({
       key: `template_quality:${t.name}:${t.language}`,
-      severity: t.qualityScore === "RED" ? "warn" : "info",
+      severity: t.metaQualityScore === "RED" ? "warn" : "info",
       phone_number_id: null,
       template: t.name,
-      title: `Template ${t.name} (${t.language}) has ${t.qualityScore === "RED" ? "low" : "medium"} quality`,
+      title: `Template ${t.name} (${t.language}) has ${t.metaQualityScore === "RED" ? "low" : "medium"} quality`,
       detail: "Meta scores each template from recipients' blocks, reports and reads. Low-quality templates get paused (first for 3 hours, then 6, then disabled).",
       what_to_do: "Stop sending this template to broad audiences. Rewrite it to be shorter and more relevant, with a clear reason to read, and send it only to people who asked.",
       cookbook: CB("templates"),
     });
-  const acct = await ctx.db.query.accounts.findFirst({ where: eq(accounts.id, accountId) });
+  const acct = await ctx.db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) });
   if (acct) {
     const limits = await limitsFor(ctx, acct);
-    const used = await newConversations(ctx, accountId);
+    const used = await newConversations(ctx, workspaceId);
     if (used >= limits.new_conversations_per_day * WARN.dailyLimitShare)
       out.push({
         key: "daily_limit",
@@ -205,46 +206,47 @@ export async function qualityWarnings(ctx: Ctx, accountId: string): Promise<Warn
   return out.sort((a, b) => rank[a.severity] - rank[b.severity]);
 }
 
-export async function qualityReport(ctx: Ctx, accountId: string, q: { phone_number_id?: string; days?: number } = {}) {
+export async function qualityReport(ctx: Ctx, workspaceId: string, q: { phone_number_id?: string; days?: number } = {}) {
   const days = Math.min(Math.max(q.days ?? 7, 1), 30);
   const since = new Date(ctx.now().getTime() - days * DAY);
-  const phones = (await ctx.db.select().from(phoneNumbers).where(eq(phoneNumbers.accountId, accountId))).filter((p) => !q.phone_number_id || p.phoneNumberId === q.phone_number_id);
+  const phones = (await ctx.db.select().from(phoneNumbers).where(and(eq(phoneNumbers.workspaceId, workspaceId), eq(phoneNumbers.status, "connected")))).filter((p) => !q.phone_number_id || p.metaPhoneNumberId === q.phone_number_id);
   const [byNumber, byTemplate, tplRows, history] = await Promise.all([
-    outcomes(ctx, accountId, since, false),
-    outcomes(ctx, accountId, since, true),
-    ctx.db.select().from(templates).where(eq(templates.accountId, accountId)),
+    outcomes(ctx, workspaceId, since, false),
+    outcomes(ctx, workspaceId, since, true),
+    ctx.db.select().from(templates).where(eq(templates.workspaceId, workspaceId)),
     ctx.db
       .select()
       .from(events)
-      .where(and(eq(events.accountId, accountId), inArray(events.type, ["phone_number.quality_updated", "template.quality_updated"]), gt(events.createdAt, new Date(ctx.now().getTime() - 30 * DAY))))
+      .where(and(eq(events.workspaceId, workspaceId), inArray(events.type, ["phone_number.quality_updated", "template.quality_updated"]), gt(events.createdAt, new Date(ctx.now().getTime() - 30 * DAY))))
       .orderBy(desc(events.createdAt))
       .limit(50),
   ]);
   const numbers = [];
   for (const p of phones) {
-    const o = byNumber.find((x) => x.pn === p.phoneNumberId);
+    const o = byNumber.find((x) => x.pn === p.id);
     numbers.push({
-      phone_number_id: p.phoneNumberId,
+      phone_number_id: p.metaPhoneNumberId,
       display_phone_number: p.displayPhoneNumber,
-      quality_rating: p.qualityRating,
-      messaging_limit: p.messagingLimit,
-      marketing_paused: p.sendingPausedReason,
+      quality_rating: p.metaQualityRating,
+      messaging_limit: p.metaMessagingLimit,
+      marketing_paused: p.marketingPausedReason,
       totals: o ? { sent: o.sent, delivered: o.delivered, read: o.read, failed: o.failed, replied: o.replied, opted_out: o.opted_out, rates: o.rates } : null,
-      daily: await daily(ctx, accountId, p.phoneNumberId, days),
+      daily: await daily(ctx, workspaceId, p.id, days),
       rating_history: history
-        .filter((e) => e.type === "phone_number.quality_updated" && (e.phoneNumberId === p.phoneNumberId || !e.phoneNumberId))
+        .filter((e) => e.type === "phone_number.quality_updated" && (e.metaPhoneNumberId === p.metaPhoneNumberId || !e.metaPhoneNumberId))
         .map((e) => ({ at: e.createdAt.toISOString(), event: (e.data as { event?: string }).event ?? null, limit: (e.data as { current_limit?: string }).current_limit ?? null })),
     });
   }
+  const metaOf = new Map(phones.map((p) => [p.id, p.metaPhoneNumberId]));
   const tpl = byTemplate
-    .filter((x) => x.template && (!q.phone_number_id || x.pn === q.phone_number_id))
+    .filter((x) => x.template && (!q.phone_number_id || metaOf.get(x.pn) === q.phone_number_id))
     .map((x) => {
       const meta = tplRows.find((t) => t.name === x.template);
       return {
         template: x.template,
-        phone_number_id: x.pn,
+        phone_number_id: metaOf.get(x.pn) ?? null,
         category: meta?.category ?? null,
-        meta_quality: meta?.qualityScore ?? null,
+        meta_quality: meta?.metaQualityScore ?? null,
         sent: x.sent,
         delivered: x.delivered,
         read: x.read,
@@ -255,7 +257,7 @@ export async function qualityReport(ctx: Ctx, accountId: string, q: { phone_numb
       };
     })
     .sort((a, b) => b.sent - a.sent);
-  const warnings = (await qualityWarnings(ctx, accountId)).filter((w) => !q.phone_number_id || !w.phone_number_id || w.phone_number_id === q.phone_number_id);
+  const warnings = (await qualityWarnings(ctx, workspaceId)).filter((w) => !q.phone_number_id || !w.phone_number_id || w.phone_number_id === q.phone_number_id);
   return {
     window_days: days,
     warnings,
@@ -267,12 +269,12 @@ export async function qualityReport(ctx: Ctx, accountId: string, q: { phone_numb
 
 /** Hourly: emit quality.warning for new warn/critical signals (once per signal per day). */
 export async function scanQuality(ctx: Ctx) {
-  const accts = await ctx.db.selectDistinct({ id: phoneNumbers.accountId }).from(phoneNumbers);
+  const accts = await ctx.db.selectDistinct({ id: phoneNumbers.workspaceId }).from(phoneNumbers);
   const day = ctx.now().toISOString().slice(0, 10);
   for (const a of accts) {
     for (const w of await qualityWarnings(ctx, a.id)) {
       if (w.severity === "info") continue;
-      await emitEvent(ctx, { accountId: a.id, type: "quality.warning", phoneNumberId: w.phone_number_id, data: { ...w }, dedupeKey: `qw:${w.key}:${day}` });
+      await emitEvent(ctx, { workspaceId: a.id, type: "quality.warning", metaPhoneNumberId: w.phone_number_id, data: { ...w }, dedupeKey: `qw:${w.key}:${day}` });
     }
   }
 }

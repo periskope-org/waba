@@ -9,7 +9,7 @@ import type { Ctx } from "../context.js";
 import { mcpUrl } from "../config.js";
 import { schema } from "../db/client.js";
 import { newId, newSecret, sha256 } from "../lib/ids.js";
-import { ALL_SCOPES, verifyApiKey } from "../core/accounts.js";
+import { ALL_SCOPES, verifyApiKey } from "../core/access.js";
 import { assertDeliverableUrl } from "../core/webhooks.js";
 
 const { oauthClients, oauthRequests, oauthCodes, oauthTokens } = schema;
@@ -64,7 +64,7 @@ export class ClientsStore implements OAuthRegisteredClientsStore {
   }
 
   async registerClient(client: Omit<OAuthClientInformationFull, "client_id" | "client_id_issued_at">): Promise<OAuthClientInformationFull> {
-    const full = { ...client, client_id: newId("cli", 16), client_id_issued_at: Math.floor(this.ctx.now().getTime() / 1000) } as OAuthClientInformationFull;
+    const full = { ...client, client_id: newId("cli"), client_id_issued_at: Math.floor(this.ctx.now().getTime() / 1000) } as OAuthClientInformationFull;
     await this.ctx.db.insert(oauthClients).values({ clientId: full.client_id, info: full as unknown as Record<string, unknown>, source: "dcr" });
     return full;
   }
@@ -97,13 +97,14 @@ export class OAuthProvider implements OAuthServerProvider {
   /** Called by our consent page once the human has signed in and approved. Returns the redirect URL. */
   async approve(requestId: string): Promise<string> {
     const req = await this.ctx.db.query.oauthRequests.findFirst({ where: eq(oauthRequests.id, requestId) });
-    if (!req || !req.accountId || req.expiresAt < this.ctx.now()) throw new InvalidGrantError("Authorization request expired");
+    if (!req || !req.workspaceId || req.expiresAt < this.ctx.now()) throw new InvalidGrantError("Authorization request expired");
     const code = newSecret("code");
     const scopes = grantScopes(req.params.scopes);
     await this.ctx.db.insert(oauthCodes).values({
       codeHash: sha256(code),
       clientId: req.clientId,
-      accountId: req.accountId,
+      workspaceId: req.workspaceId,
+      userId: req.userId,
       codeChallenge: req.params.codeChallenge,
       redirectUri: req.params.redirectUri,
       scopes,
@@ -147,7 +148,7 @@ export class OAuthProvider implements OAuthServerProvider {
     if (redirectUri && redirectUri !== row.redirectUri) throw new InvalidGrantError("redirect_uri mismatch");
     if (resource && row.resource && resource.toString() !== row.resource) throw new InvalidGrantError("resource mismatch");
     await this.ctx.db.update(oauthCodes).set({ usedAt: this.ctx.now() }).where(eq(oauthCodes.codeHash, row.codeHash));
-    return this.issue(client.client_id, row.accountId, row.scopes, row.resource, `code:${row.codeHash}`);
+    return this.issue(client.client_id, row.workspaceId, row.userId, row.scopes, row.resource, `code:${row.codeHash}`);
   }
 
   async exchangeRefreshToken(client: OAuthClientInformationFull, refreshToken: string, scopes?: string[], resource?: URL): Promise<OAuthTokens> {
@@ -162,16 +163,16 @@ export class OAuthProvider implements OAuthServerProvider {
     if (resource && row.resource && resource.toString() !== row.resource) throw new InvalidGrantError("resource mismatch");
     const granted = scopes?.length ? scopes.filter((s) => row.scopes.includes(s)) : row.scopes;
     await this.ctx.db.update(oauthTokens).set({ revokedAt: this.ctx.now() }).where(eq(oauthTokens.tokenHash, row.tokenHash));
-    return this.issue(client.client_id, row.accountId, granted, row.resource, row.familyId);
+    return this.issue(client.client_id, row.workspaceId, row.userId, granted, row.resource, row.familyId);
   }
 
-  private async issue(clientId: string, accountId: string, scopes: string[], resource: string | null, familyId: string): Promise<OAuthTokens> {
+  private async issue(clientId: string, workspaceId: string, userId: string | null, scopes: string[], resource: string | null, familyId: string): Promise<OAuthTokens> {
     const access = newSecret("wat");
     const refresh = newSecret("wrt");
     const now = this.ctx.now().getTime();
     await this.ctx.db.insert(oauthTokens).values([
-      { tokenHash: sha256(access), kind: "access", clientId, accountId, scopes, resource, familyId, expiresAt: new Date(now + ACCESS_TTL_S * 1000) },
-      { tokenHash: sha256(refresh), kind: "refresh", clientId, accountId, scopes, resource, familyId, expiresAt: new Date(now + REFRESH_TTL_S * 1000) },
+      { tokenHash: sha256(access), kind: "access", clientId, workspaceId, userId, scopes, resource, familyId, expiresAt: new Date(now + ACCESS_TTL_S * 1000) },
+      { tokenHash: sha256(refresh), kind: "refresh", clientId, workspaceId, userId, scopes, resource, familyId, expiresAt: new Date(now + REFRESH_TTL_S * 1000) },
     ]);
     return { access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: refresh, scope: scopes.join(" ") };
   }
@@ -189,15 +190,20 @@ export class OAuthProvider implements OAuthServerProvider {
       where: and(eq(oauthTokens.tokenHash, sha256(token)), eq(oauthTokens.kind, "access"), isNull(oauthTokens.revokedAt)),
     });
     if (!row || row.expiresAt < this.ctx.now()) throw new InvalidTokenError("Invalid or expired token");
-    const acct = await this.ctx.db.query.accounts.findFirst({ where: eq(schema.accounts.id, row.accountId) });
-    if (!acct || acct.status !== "active") throw new InvalidTokenError("Account is not active");
+    const acct = await this.ctx.db.query.workspaces.findFirst({ where: eq(schema.workspaces.id, row.workspaceId) });
+    if (!acct || acct.status !== "active") throw new InvalidTokenError("Workspace is not active");
+    // A grant made by a person stops working when they leave the workspace.
+    if (row.userId) {
+      const m = await this.ctx.db.query.workspaceMembers.findFirst({ where: and(eq(schema.workspaceMembers.workspaceId, row.workspaceId), eq(schema.workspaceMembers.userId, row.userId)) });
+      if (!m) throw new InvalidTokenError("The person who connected this app is no longer in the workspace");
+    }
     return {
       token,
       clientId: row.clientId,
       scopes: row.scopes,
       expiresAt: Math.floor(row.expiresAt.getTime() / 1000),
       resource: row.resource ? new URL(row.resource) : undefined,
-      extra: { actor: { accountId: row.accountId, via: "oauth", credentialId: row.clientId, scopes: row.scopes } },
+      extra: { actor: { workspaceId: row.workspaceId, via: "oauth", credentialId: row.clientId, scopes: row.scopes, ...(row.userId ? { userId: row.userId } : {}) } },
     };
   }
 

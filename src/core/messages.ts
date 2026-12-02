@@ -1,4 +1,4 @@
-import { and, eq, desc, lt, or } from "drizzle-orm";
+import { and, eq, desc, lt, inArray, isNull } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -7,16 +7,16 @@ import { AppError } from "../lib/errors.js";
 import { MetaApiError } from "../meta/graph.js";
 import { defaultPhone, phoneFor } from "./waba.js";
 import { findTemplate } from "./templates.js";
-import { audit, actorLabel } from "./accounts.js";
-import { isBsuid, isValidRecipient, linkIdentity, recipientKey } from "./identity.js";
+import { audit, actorLabel } from "./access.js";
+import { chatFor, customerIdsFor, findCustomer, identitiesOf, isBsuid, isValidAddress, normAddress, publicCustomer, resolveCustomer, sendAddress, addressKind } from "./customers.js";
 import { CLOUD_MARKETING_DISABLED, noteCloudMarketingDisabled, useMarketingApi } from "./marketing.js";
 import { activeSuppression, addSuppressions, checkSuppression, liftSuppression, publicSuppression } from "./compliance.js";
 
-const { messages, contacts, accounts } = schema;
+const { messages, chats, consents, workspaces, phoneNumbers } = schema;
 export const SERVICE_WINDOW_MS = 24 * 3600_000;
 
 /** Phone numbers become digits; business-scoped user ids (BSUIDs) are kept exactly. */
-export const normalizeWaId = recipientKey;
+export const normalizeWaId = normAddress;
 
 export type OutboundMessage =
   | { type: "text"; text: string; preview_url?: boolean }
@@ -48,6 +48,8 @@ export interface SendInput {
   idempotency_key?: string;
   /** Send even though the contact is on the do-not-contact list. Logged; the human must have asked for it. */
   override_suppression_reason?: string;
+  /** Set by the broadcast engine. */
+  broadcast_id?: string;
   /** Marketing Messages API only: share message activity (reads, clicks) with Meta for optimisation. Default: the WABA's setting. */
   message_activity_sharing?: boolean;
 }
@@ -109,39 +111,47 @@ function toMetaPayload(input: SendInput, to: string): Record<string, unknown> {
   }
 }
 
-async function contactFor(ctx: Ctx, accountId: string, phoneNumberId: string, waId: string) {
-  return ctx.db.query.contacts.findFirst({ where: and(eq(contacts.phoneNumberId, phoneNumberId), or(eq(contacts.waId, waId), eq(contacts.userId, waId))) });
+/** The customer's active marketing consent, if any. */
+export async function activeConsent(ctx: Ctx, customerId: string) {
+  return ctx.db.query.consents.findFirst({ where: and(eq(consents.customerId, customerId), eq(consents.kind, "marketing"), isNull(consents.withdrawnAt)) });
 }
 
-export async function upsertContact(
-  ctx: Ctx,
-  accountId: string,
-  phoneNumberId: string,
-  waId: string,
-  patch: Partial<Pick<typeof contacts.$inferInsert, "profileName" | "lastInboundAt" | "optInAt" | "optInSource" | "userId" | "username">>,
-) {
-  await ctx.db
-    .insert(contacts)
-    .values({ id: newId("ct"), accountId, phoneNumberId, waId, ...patch })
-    .onConflictDoUpdate({ target: [contacts.phoneNumberId, contacts.waId], set: { ...patch, updatedAt: ctx.now() } });
-}
+type MessageRow = typeof messages.$inferSelect;
 
-const publicMessage = (m: typeof messages.$inferSelect) => ({
-  id: m.id,
-  wamid: m.wamid,
-  direction: m.direction,
-  phone_number_id: m.phoneNumberId,
-  wa_id: m.waId,
-  ...(m.userId && m.userId !== m.waId ? { user_id: m.userId } : {}),
-  type: m.type,
-  ...(m.api === "marketing_messages" ? { sent_via: "marketing_messages_api" } : {}),
-  status: m.status,
-  content: m.payload,
-  error: m.error,
-  pricing: m.pricing,
-  created_at: m.createdAt.toISOString(),
-  updated_at: m.updatedAt.toISOString(),
-});
+/** API shape. phone_number_id is Meta's id (what agents use); wa_id is the address used (phone or user id). */
+async function publicMessages(ctx: Ctx, rows: MessageRow[]) {
+  const pnIds = [...new Set(rows.map((r) => r.phoneNumberId))];
+  const pns = pnIds.length ? await ctx.db.select({ id: phoneNumbers.id, meta: phoneNumbers.metaPhoneNumberId }).from(phoneNumbers).where(inArray(phoneNumbers.id, pnIds)) : [];
+  const meta = new Map(pns.map((p) => [p.id, p.meta]));
+  // wa_id is the person's current id (phone once known), so a thread reads as one person even if it
+  // began under their user id. `address` is what this particular message was sent to or from.
+  const cIds = [...new Set(rows.map((r) => r.customerId).filter((c): c is string => !!c))];
+  const ids = cIds.length ? await ctx.db.select().from(schema.customerIdentities).where(inArray(schema.customerIdentities.customerId, cIds)) : [];
+  const current = (cid: string | null) => ids.find((i) => i.customerId === cid && i.kind === "phone")?.value ?? ids.find((i) => i.customerId === cid && i.kind === "bsuid")?.value;
+  return rows.map((m) => ({
+    id: m.id,
+    wamid: m.wamid,
+    direction: m.direction,
+    phone_number_id: meta.get(m.phoneNumberId) ?? null,
+    customer_id: m.customerId,
+    wa_id: current(m.customerId) ?? m.address,
+    address: m.address,
+    type: m.type,
+    ...(m.api === "marketing_messages" ? { sent_via: "marketing_messages_api" } : {}),
+    ...(m.broadcastId ? { broadcast_id: m.broadcastId } : {}),
+    status: m.status,
+    content: m.payload,
+    ...(m.contentPurgedAt ? { content_removed_at: m.contentPurgedAt.toISOString() } : {}),
+    error: m.error,
+    pricing: m.pricing,
+    sent_at: m.sentAt?.toISOString() ?? null,
+    delivered_at: m.deliveredAt?.toISOString() ?? null,
+    read_at: m.readAt?.toISOString() ?? null,
+    created_at: m.createdAt.toISOString(),
+    updated_at: m.updatedAt.toISOString(),
+  }));
+}
+const publicMessage = async (ctx: Ctx, m: MessageRow) => (await publicMessages(ctx, [m]))[0]!;
 
 /**
  * Send a message, enforcing WhatsApp policy server-side so an agent can't get a customer's
@@ -152,41 +162,43 @@ const publicMessage = (m: typeof messages.$inferSelect) => ({
  *  - idempotency keys make retries safe.
  */
 export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
-  const { phone, waba, token } = await defaultPhone(ctx, actor.accountId, input.phone_number_id);
+  const { phone, waba, token } = await defaultPhone(ctx, actor.workspaceId, input.phone_number_id);
   let to = normalizeWaId(input.to);
-  if (!isValidRecipient(to))
+  if (!isValidAddress(to))
     throw new AppError("invalid_recipient", `'${input.to}' is not a valid phone number or WhatsApp user id.`, "Use the full international number (e.g. +14155550123) or the user_id from their message (e.g. US.13491208655302741918), exactly as received.");
 
   if (input.idempotency_key) {
-    const prior = await ctx.db.query.messages.findFirst({ where: and(eq(messages.accountId, actor.accountId), eq(messages.idempotencyKey, input.idempotency_key)) });
-    if (prior) return { ...publicMessage(prior), idempotent_replay: true };
+    const prior = await ctx.db.query.messages.findFirst({ where: and(eq(messages.workspaceId, actor.workspaceId), eq(messages.idempotencyKey, input.idempotency_key)) });
+    if (prior) return { ...(await publicMessage(ctx, prior)), idempotent_replay: true };
   }
 
   const m = input.message;
-  const contact = await contactFor(ctx, actor.accountId, phone.phoneNumberId, to);
+  const kind = addressKind(to);
+  const customer = await resolveCustomer(ctx, actor.workspaceId, kind === "phone" ? { phone: to } : kind === "bsuid" ? { bsuid: to } : { parentBsuid: to });
   // Sending to someone's user id when we know their phone: use the phone (Meta's advice, and authentication templates need it).
-  if (contact && contact.waId !== to && !isBsuid(contact.waId)) to = contact.waId;
+  to = await sendAddress(ctx, customer.id, to);
+  const chat = await chatFor(ctx, actor.workspaceId, phone.id, customer.id);
   let warning: string | null = null;
 
   let marketing = false;
   let businessInitiated = false;
-  const windowOpen = ctx.now().getTime() - (contact?.lastInboundAt?.getTime() ?? 0) <= SERVICE_WINDOW_MS;
+  const windowOpen = ctx.now().getTime() - (chat.lastInboundAt?.getTime() ?? 0) <= SERVICE_WINDOW_MS;
   if (m.type === "template") {
-    const t = await findTemplate(ctx, actor.accountId, waba.id, waba.wabaId, token, m.template_name, m.language);
+    const t = await findTemplate(ctx, actor.workspaceId, waba.id, waba.metaWabaId, token, m.template_name, m.language);
     if (!t) throw new AppError("template_not_found", `No template '${m.template_name}' in ${m.language}.`, "Call template_list to see available templates and languages.");
-    if (t.status !== "APPROVED") throw new AppError("template_not_approved", `Template '${m.template_name}' is ${t.status}.`, "Only APPROVED templates can be sent. Check template_get for the reason.");
+    if (t.metaStatus !== "APPROVED") throw new AppError("template_not_approved", `Template '${m.template_name}' is ${t.metaStatus}.`, "Only APPROVED templates can be sent. Check template_get for the reason.");
     marketing = t.category === "MARKETING";
     if (t.category === "AUTHENTICATION" && isBsuid(to))
       throw new AppError("phone_required", "Authentication templates can only go to a phone number, and this person is only known by their WhatsApp user id.", "Ask them for their number, or send a template with a request-contact-info button so they can share it.", 400);
     businessInitiated = !windowOpen;
     // Account-level restrictions and limits first: they explain more than a per-contact rule would.
-    await checkSend(ctx, actor.accountId, { phoneNumberId: phone.phoneNumberId, waId: to, marketing, businessInitiated });
-    warning = await checkSuppression(ctx, actor, to, { marketing, businessInitiated, overrideReason: input.override_suppression_reason });
+    await checkSend(ctx, actor.workspaceId, { phone, customerId: customer.id, marketing, businessInitiated });
+    warning = await checkSuppression(ctx, actor, customer.id, { marketing, businessInitiated, overrideReason: input.override_suppression_reason });
     if (t.category === "MARKETING") {
-      if (phone.sendingPausedReason) throw new AppError("marketing_paused", `Marketing is paused on this number: ${phone.sendingPausedReason}`, "Wait for quality to recover (phone_get) before sending marketing.");
-      const acct = await ctx.db.query.accounts.findFirst({ where: eq(accounts.id, actor.accountId) });
+      if (phone.marketingPausedReason) throw new AppError("marketing_paused", `Marketing is paused on this number: ${phone.marketingPausedReason}`, "Wait for quality to recover (phone_get) before sending marketing.");
+      const acct = await ctx.db.query.workspaces.findFirst({ where: eq(workspaces.id, actor.workspaceId) });
       const requireOptIn = (acct?.policy?.require_opt_in_for_marketing ?? true) !== false;
-      if (requireOptIn && !contact?.optInAt) {
+      if (requireOptIn && !(await activeConsent(ctx, customer.id))) {
         throw new AppError(
           "opt_in_required",
           "Marketing templates need a recorded opt-in for this contact.",
@@ -196,19 +208,19 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
       }
     }
   } else if (m.type !== "reaction") {
-    const last = contact?.lastInboundAt?.getTime() ?? 0;
+    const last = chat.lastInboundAt?.getTime() ?? 0;
     if (ctx.now().getTime() - last > SERVICE_WINDOW_MS) {
       throw new AppError(
         "window_closed",
         last ? "More than 24h since this customer last messaged; free-form messages are blocked." : "This customer has never messaged this number; free-form messages are blocked.",
         "Send an approved template instead (message_send with message.type=template). Free-form is allowed for 24h after they reply.",
         409,
-        { last_inbound_at: contact?.lastInboundAt?.toISOString() ?? null },
+        { last_inbound_at: chat.lastInboundAt?.toISOString() ?? null },
       );
     }
   }
 
-  if (m.type !== "template") await checkSend(ctx, actor.accountId, { phoneNumberId: phone.phoneNumberId, waId: to, marketing, businessInitiated });
+  if (m.type !== "template") await checkSend(ctx, actor.workspaceId, { phone, customerId: customer.id, marketing, businessInitiated });
 
   const payload = toMetaPayload(input, to);
   // Marketing templates go through the Marketing Messages API once the WABA is onboarded.
@@ -218,10 +230,11 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
     .insert(messages)
     .values({
       id: newId("msg"),
-      accountId: actor.accountId,
-      phoneNumberId: phone.phoneNumberId,
-      waId: to,
-      userId: isBsuid(to) ? to : (contact?.userId ?? null),
+      workspaceId: actor.workspaceId,
+      phoneNumberId: phone.id,
+      chatId: chat.id,
+      customerId: customer.id,
+      address: to,
       direction: "out",
       type: m.type,
       payload,
@@ -229,30 +242,33 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
       idempotencyKey: input.idempotency_key,
       businessInitiated,
       api,
+      broadcastId: input.broadcast_id ?? null,
+      sentBy: actorLabel(actor),
       createdAt: ctx.now(),
     })
     .returning();
   try {
     let res;
-    if (api === "marketing_messages") res = await ctx.graph.sendMarketingMessage(phone.phoneNumberId, token, mmBody());
+    if (api === "marketing_messages") res = await ctx.graph.sendMarketingMessage(phone.metaPhoneNumberId, token, mmBody());
     else {
       try {
-        res = await ctx.graph.sendMessage(phone.phoneNumberId, token, payload);
+        res = await ctx.graph.sendMessage(phone.metaPhoneNumberId, token, payload);
       } catch (e) {
         // Meta turned off marketing on Cloud API for this WABA: send it through the Marketing Messages API instead.
         if (!(marketing && e instanceof MetaApiError && e.meta.code === CLOUD_MARKETING_DISABLED)) throw e;
         await noteCloudMarketingDisabled(ctx, waba);
         api = "marketing_messages";
         await ctx.db.update(messages).set({ api }).where(eq(messages.id, row!.id));
-        res = await ctx.graph.sendMarketingMessage(phone.phoneNumberId, token, mmBody());
+        res = await ctx.graph.sendMarketingMessage(phone.metaPhoneNumberId, token, mmBody());
       }
     }
     const wamid = res.messages[0]?.id ?? null;
     const who = res.contacts?.[0];
-    if (who?.user_id) await linkIdentity(ctx, actor.accountId, phone.phoneNumberId, { waId: who.wa_id ?? (isBsuid(to) ? null : to), userId: who.user_id });
+    if (who?.user_id) await resolveCustomer(ctx, actor.workspaceId, { phone: who.wa_id ?? (isBsuid(to) ? null : to), bsuid: who.user_id, metaBusinessId: waba.metaBusinessId });
     const [upd] = await ctx.db.update(messages).set({ wamid, status: "accepted", updatedAt: ctx.now() }).where(eq(messages.id, row!.id)).returning();
-    await audit(ctx, actor.accountId, actorLabel(actor), "message.sent", wamid ?? row!.id, { to, type: m.type, ...(api === "marketing_messages" ? { api } : {}) });
-    return { ...publicMessage(upd!), ...(warning ? { warning } : {}), next: "Delivery updates arrive as message.sent / delivered / read / failed events." };
+    await ctx.db.update(chats).set({ lastMessageAt: ctx.now(), updatedAt: ctx.now() }).where(eq(chats.id, chat.id));
+    await audit(ctx, actor.workspaceId, actorLabel(actor), "message.sent", wamid ?? row!.id, { to, type: m.type, ...(api === "marketing_messages" ? { api } : {}) });
+    return { ...(await publicMessage(ctx, upd!)), ...(warning ? { warning } : {}), next: "Delivery updates arrive as message.sent / delivered / read / failed events." };
   } catch (e) {
     const error = e instanceof MetaApiError ? e.toJSON() : { message: (e as Error).message };
     await ctx.db.update(messages).set({ status: "failed", error, updatedAt: ctx.now() }).where(eq(messages.id, row!.id));
@@ -261,45 +277,53 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
 }
 
 export async function markRead(ctx: Ctx, actor: Actor, phoneNumberId: string, wamid: string, showTyping = false) {
-  const { token } = await phoneFor(ctx, actor.accountId, phoneNumberId);
+  const { token } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
   await ctx.graph.markRead(phoneNumberId, token, wamid, showTyping);
   return { ok: true };
 }
 
-export async function listMessages(ctx: Ctx, accountId: string, q: { phoneNumberId?: string; waId?: string; before?: string; limit?: number }) {
-  const conds = [eq(messages.accountId, accountId)];
-  if (q.phoneNumberId) conds.push(eq(messages.phoneNumberId, q.phoneNumberId));
-  if (q.waId) conds.push(or(eq(messages.waId, normalizeWaId(q.waId)), eq(messages.userId, normalizeWaId(q.waId)))!);
+/** q.phoneNumberId is Meta's phone number id; q.waId a phone, user id or customer id. */
+export async function listMessages(ctx: Ctx, workspaceId: string, q: { phoneNumberId?: string; waId?: string; before?: string; limit?: number }) {
+  const conds = [eq(messages.workspaceId, workspaceId)];
+  if (q.phoneNumberId) conds.push(eq(messages.phoneNumberId, (await phoneFor(ctx, workspaceId, q.phoneNumberId)).phone.id));
+  if (q.waId) {
+    const ids = await customerIdsFor(ctx, workspaceId, q.waId);
+    if (!ids.length) return [];
+    conds.push(inArray(messages.customerId, ids));
+  }
   if (q.before) conds.push(lt(messages.createdAt, new Date(q.before)));
   const rows = await ctx.db.select().from(messages).where(and(...conds)).orderBy(desc(messages.createdAt)).limit(Math.min(q.limit ?? 30, 100));
-  return rows.map(publicMessage);
+  return publicMessages(ctx, rows);
 }
 
-export async function getMessage(ctx: Ctx, accountId: string, idOrWamid: string) {
+export async function getMessage(ctx: Ctx, workspaceId: string, idOrWamid: string) {
   const m =
-    (await ctx.db.query.messages.findFirst({ where: and(eq(messages.accountId, accountId), eq(messages.id, idOrWamid)) })) ??
-    (await ctx.db.query.messages.findFirst({ where: and(eq(messages.accountId, accountId), eq(messages.wamid, idOrWamid)) }));
+    (await ctx.db.query.messages.findFirst({ where: and(eq(messages.workspaceId, workspaceId), eq(messages.id, idOrWamid)) })) ??
+    (await ctx.db.query.messages.findFirst({ where: and(eq(messages.workspaceId, workspaceId), eq(messages.wamid, idOrWamid)) }));
   if (!m) throw new AppError("not_found", `Message ${idOrWamid} not found`, "Use message_list to find messages.", 404);
-  return publicMessage(m);
+  return publicMessage(ctx, m);
 }
 
-export async function contactInfo(ctx: Ctx, accountId: string, phoneNumberId: string | undefined, waId: string) {
-  const { phone } = await defaultPhone(ctx, accountId, phoneNumberId);
-  const c = await contactFor(ctx, accountId, phone.phoneNumberId, normalizeWaId(waId));
-  const last = c?.lastInboundAt?.getTime();
+/** What we know about a person and what can be sent to them from this number. */
+export async function contactInfo(ctx: Ctx, workspaceId: string, phoneNumberId: string | undefined, address: string) {
+  const { phone } = await defaultPhone(ctx, workspaceId, phoneNumberId);
+  const key = normalizeWaId(address);
+  const c = key.startsWith("cus_") ? await ctx.db.query.customers.findFirst({ where: eq(schema.customers.id, key) }) : await findCustomer(ctx, workspaceId, key);
+  const ids = c ? await identitiesOf(ctx, c.id) : [{ kind: addressKind(key), value: key }];
+  const chat = c ? await ctx.db.query.chats.findFirst({ where: and(eq(chats.phoneNumberId, phone.id), eq(chats.customerId, c.id)) }) : undefined;
+  const consent = c ? await activeConsent(ctx, c.id) : undefined;
+  const last = chat?.lastInboundAt?.getTime();
   const open = !!last && ctx.now().getTime() - last < SERVICE_WINDOW_MS;
-  const dnc = await activeSuppression(ctx, accountId, normalizeWaId(waId));
+  const dnc = c ? await activeSuppression(ctx, workspaceId, c.id) : undefined;
+  const who = c ? publicCustomer(c, ids) : { customer_id: null, wa_id: key, phone: isBsuid(key) ? null : key, user_id: isBsuid(key) ? key : null, parent_user_id: null, username: null, profile_name: null };
   return {
-    phone_number_id: phone.phoneNumberId,
-    wa_id: c?.waId ?? normalizeWaId(waId),
-    user_id: c?.userId ?? (isBsuid(normalizeWaId(waId)) ? normalizeWaId(waId) : null),
-    username: c?.username ?? null,
-    phone_known: !!c && !isBsuid(c.waId) ? true : !isBsuid(normalizeWaId(waId)),
-    profile_name: c?.profileName ?? null,
-    last_inbound_at: c?.lastInboundAt?.toISOString() ?? null,
+    phone_number_id: phone.metaPhoneNumberId,
+    ...who,
+    phone_known: !!who.phone,
+    last_inbound_at: chat?.lastInboundAt?.toISOString() ?? null,
     service_window_open: open,
     service_window_expires_at: open ? new Date(last! + SERVICE_WINDOW_MS).toISOString() : null,
-    marketing_opt_in: c?.optInAt ? { at: c.optInAt.toISOString(), source: c.optInSource } : null,
+    marketing_opt_in: consent ? { at: consent.grantedAt.toISOString(), source: consent.source } : null,
     do_not_contact: dnc ? publicSuppression(dnc) : null,
     can_send: dnc
       ? dnc.scope === "all"
@@ -315,43 +339,54 @@ export async function contactInfo(ctx: Ctx, accountId: string, phoneNumberId: st
   };
 }
 
-export async function recordOptIn(ctx: Ctx, actor: Actor, input: { phone_number_id?: string; wa_id: string; source: string; opted_in?: boolean }) {
-  const { phone } = await defaultPhone(ctx, actor.accountId, input.phone_number_id);
-  const waId = normalizeWaId(input.wa_id);
+/** Record marketing consent (or its withdrawal). Consent is per workspace, kept as history. */
+export async function recordOptIn(ctx: Ctx, actor: Actor, input: { phone_number_id?: string; wa_id: string; source: string; opted_in?: boolean; at?: Date }) {
+  const { phone } = await defaultPhone(ctx, actor.workspaceId, input.phone_number_id);
+  const key = normalizeWaId(input.wa_id);
+  if (!isValidAddress(key)) throw new AppError("invalid_recipient", `'${input.wa_id}' is not a valid phone number or WhatsApp user id.`);
+  const kind = addressKind(key);
+  const customer = await resolveCustomer(ctx, actor.workspaceId, kind === "phone" ? { phone: key } : kind === "bsuid" ? { bsuid: key } : { parentBsuid: key });
   const by = actorLabel(actor);
   let note: string | undefined;
   if (input.opted_in === false) {
-    await addSuppressions(ctx, actor.accountId, by, { wa_ids: [waId], scope: "marketing", reason: "opted_out", source: input.source });
+    await ctx.db.update(consents).set({ withdrawnAt: ctx.now(), withdrawnReason: input.source }).where(and(eq(consents.customerId, customer.id), isNull(consents.withdrawnAt)));
+    await addSuppressions(ctx, actor.workspaceId, by, { wa_ids: [key], scope: "marketing", reason: "opted_out", source: input.source });
   } else {
-    await upsertContact(ctx, actor.accountId, phone.phoneNumberId, waId, { optInAt: ctx.now(), optInSource: input.source });
-    const dnc = await activeSuppression(ctx, actor.accountId, waId);
+    await grantConsent(ctx, actor.workspaceId, customer.id, { source: input.source, at: input.at ?? ctx.now(), by });
+    const dnc = await activeSuppression(ctx, actor.workspaceId, customer.id);
     if (dnc?.reason === "opted_out" && dnc.scope === "marketing") {
-      await liftSuppression(ctx, actor.accountId, by, waId, `new opt-in: ${input.source}`);
+      await liftSuppression(ctx, actor.workspaceId, by, key, `new opt-in: ${input.source}`);
       note = "They had opted out before; this new opt-in takes them off the do-not-contact list.";
     } else if (dnc) {
       note = `Opt-in recorded, but they stay on the do-not-contact list (${dnc.reason}: ${dnc.source}). Remove them with suppression_remove only if they asked to hear from you again.`;
     }
   }
-  await audit(ctx, actor.accountId, by, input.opted_in === false ? "contact.opted_out" : "contact.opted_in", waId, { source: input.source });
-  return { ...(await contactInfo(ctx, actor.accountId, phone.phoneNumberId, waId)), ...(note ? { note } : {}) };
+  await audit(ctx, actor.workspaceId, by, input.opted_in === false ? "contact.opted_out" : "contact.opted_in", customer.id, { source: input.source, address: key });
+  return { ...(await contactInfo(ctx, actor.workspaceId, phone.metaPhoneNumberId, customer.id)), ...(note ? { note } : {}) };
+}
+
+/** A new consent replaces the active one (kept as history). */
+export async function grantConsent(ctx: Ctx, workspaceId: string, customerId: string, c: { source: string; at: Date; by: string }) {
+  await ctx.db.update(consents).set({ withdrawnAt: ctx.now(), withdrawnReason: "replaced by a newer consent" }).where(and(eq(consents.customerId, customerId), eq(consents.kind, "marketing"), isNull(consents.withdrawnAt)));
+  await ctx.db.insert(consents).values({ id: newId("cns"), workspaceId, customerId, kind: "marketing", source: c.source, grantedAt: c.at, createdBy: c.by, createdAt: ctx.now() });
 }
 
 // ───────────────────────────── Media ─────────────────────────────
 
 export async function uploadMediaFromUrl(ctx: Ctx, actor: Actor, input: { phone_number_id?: string; url: string; filename?: string }) {
-  const { phone, token } = await defaultPhone(ctx, actor.accountId, input.phone_number_id);
+  const { phone, token } = await defaultPhone(ctx, actor.workspaceId, input.phone_number_id);
   const res = await ctx.fetch(input.url, { signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new AppError("fetch_failed", `Could not download ${input.url}: HTTP ${res.status}`);
   const type = (res.headers.get("content-type") ?? "application/octet-stream").split(";")[0]!.trim();
   const blob = await res.blob();
   if (blob.size > 100 * 1024 * 1024) throw new AppError("too_large", "Media must be under 100MB.");
   const filename = input.filename ?? (new URL(input.url).pathname.split("/").pop() || "file");
-  const up = await ctx.graph.uploadMedia(phone.phoneNumberId, token, blob, filename, type);
+  const up = await ctx.graph.uploadMedia(phone.metaPhoneNumberId, token, blob, filename, type);
   return { media_id: up.id, mime_type: type, size_bytes: blob.size, note: "Media IDs expire after 30 days." };
 }
 
 export async function getMediaInfo(ctx: Ctx, actor: Actor, phoneNumberId: string | undefined, mediaId: string) {
-  const { token } = await defaultPhone(ctx, actor.accountId, phoneNumberId);
+  const { token } = await defaultPhone(ctx, actor.workspaceId, phoneNumberId);
   const m = await ctx.graph.getMedia(mediaId, token);
   return {
     media_id: m.id,

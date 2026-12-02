@@ -3,7 +3,7 @@ import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/
 import type { z } from "zod";
 import type { Ctx, Actor } from "../context.js";
 import { AppError } from "../lib/errors.js";
-import { requireScope, type Scope } from "../core/accounts.js";
+import { requireScope, type Scope } from "../core/access.js";
 import { logRequest } from "../core/requestlog.js";
 
 type Shape = Record<string, z.ZodType>;

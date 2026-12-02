@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { eq } from "drizzle-orm";
-import { makeCtx, makeAccount, seedNumber } from "./helpers.js";
+import { makeCtx, makeWorkspace, seedNumber } from "./helpers.js";
 import type { Actor } from "../src/context.js";
 import { processMetaPayload } from "../src/core/ingest.js";
 import { pollEvents } from "../src/core/events.js";
@@ -14,8 +14,8 @@ let actor: Actor;
 let n = 0;
 beforeEach(async () => {
   t = await makeCtx();
-  actor = await makeAccount(t.ctx);
-  await seedNumber(t.ctx, actor.accountId);
+  actor = await makeWorkspace(t.ctx);
+  await seedNumber(t.ctx, actor.workspaceId);
   t.meta.on("POST", /^\/222\/messages$/, (r) => ({ messages: [{ id: `wamid.${r.body.to}.${++n}` }] }));
   t.meta.on("GET", /^\/111\/message_templates$/, (r) => ({
     data: [{ id: `tpl_${r.query.get("name")}`, name: r.query.get("name"), language: "en_US", category: r.query.get("name") === "promo" ? "MARKETING" : "UTILITY", status: "APPROVED", components: [] }],
@@ -37,11 +37,11 @@ const status = (wamid: string, s: string, to: string, code?: number) => ({
 async function run(id: string, minutes: number, until?: (s: string) => boolean) {
   for (let i = 0; i < minutes; i++) {
     await bc.tickBroadcasts(t.ctx);
-    const b = await bc.getBroadcast(t.ctx, actor.accountId, id);
+    const b = await bc.getBroadcast(t.ctx, actor.workspaceId, id);
     if (until?.(b.status)) return b;
     t.advance(61_000);
   }
-  return bc.getBroadcast(t.ctx, actor.accountId, id);
+  return bc.getBroadcast(t.ctx, actor.workspaceId, id);
 }
 const rows = (id: string) => t.ctx.db.select().from(schema.broadcastRecipients).where(eq(schema.broadcastRecipients.broadcastId, id));
 
@@ -53,7 +53,7 @@ describe("broadcasts", () => {
     expect(t.meta.called("POST", /messages$/)).toHaveLength(0);
 
     await bc.startBroadcast(t.ctx, actor, d.id);
-    let b = await bc.getBroadcast(t.ctx, actor.accountId, d.id);
+    let b = await bc.getBroadcast(t.ctx, actor.workspaceId, d.id);
     expect(b.status).toBe("testing");
     expect(b.test.size).toBe(20);
 
@@ -70,13 +70,13 @@ describe("broadcasts", () => {
     const sent = t.meta.called("POST", /messages$/);
     expect(sent).toHaveLength(120);
     expect(sent[0]!.body.template.components[0].parameters[0].text).toBe("Name 0");
-    const types = (await pollEvents(t.ctx, actor.accountId, { types: ["broadcast.*"] })).events.map((e) => e.type);
+    const types = (await pollEvents(t.ctx, actor.workspaceId, { types: ["broadcast.*"] })).events.map((e) => e.type);
     expect(types).toEqual(["broadcast.started", "broadcast.test_completed", "broadcast.completed"]);
   });
 
   it("skips people on the do-not-contact list and marketing without opt-in", async () => {
     const list = people(5);
-    await compliance.addSuppressions(t.ctx, actor.accountId, "test", { wa_ids: [list[0]!.wa_id], scope: "marketing", reason: "opted_out", source: "STOP" });
+    await compliance.addSuppressions(t.ctx, actor.workspaceId, "test", { wa_ids: [list[0]!.wa_id], scope: "marketing", reason: "opted_out", source: "STOP" });
     for (const p of list.slice(1, 3)) await msg.recordOptIn(t.ctx, actor, { wa_id: p.wa_id, source: "checkout" });
     const d = await bc.createBroadcast(t.ctx, actor, { name: "Sale", template_name: "promo", language: "en_US", recipients: list });
     expect(d.preflight!.will_skip).toEqual({ do_not_contact: 1, no_opt_in: 3 });
@@ -84,7 +84,7 @@ describe("broadcasts", () => {
     await bc.startBroadcast(t.ctx, actor, d.id);
     const b = await run(d.id, 3, (s) => s === "completed");
     expect(b.stats).toMatchObject({ sent: 2, skipped: 3 });
-    const skipped = await bc.listRecipients(t.ctx, actor.accountId, d.id, { status: "skipped" });
+    const skipped = await bc.listRecipients(t.ctx, actor.workspaceId, d.id, { status: "skipped" });
     expect(skipped.recipients.map((r) => r.reason).sort()).toEqual(["do_not_contact", "opt_in_required", "opt_in_required"]);
   });
 
@@ -94,8 +94,8 @@ describe("broadcasts", () => {
     await run(d.id, 3);
     const test = (await rows(d.id)).filter((r) => r.batch === "test" && r.status === "sent");
     expect(test).toHaveLength(20);
-    for (const r of test.slice(0, 6)) await processMetaPayload(t.ctx, status(r.wamid!, "failed", r.waId, 131026));
-    for (const r of test.slice(6)) await processMetaPayload(t.ctx, status(r.wamid!, "delivered", r.waId));
+    for (const r of test.slice(0, 6)) await processMetaPayload(t.ctx, status(r.wamid!, "failed", r.address, 131026));
+    for (const r of test.slice(6)) await processMetaPayload(t.ctx, status(r.wamid!, "delivered", r.address));
     const b = await run(d.id, 15, (s) => s === "paused");
     expect(b.status).toBe("paused");
     expect(b.paused_by).toBe("system");
@@ -120,7 +120,7 @@ describe("broadcasts", () => {
     await run(d.id, 3);
     expect(t.meta.called("POST", /messages$/)).toHaveLength(sentBefore);
 
-    await bc.resumeBroadcast(t.ctx, actor.accountId, "test", d.id);
+    await bc.resumeBroadcast(t.ctx, actor.workspaceId, "test", d.id);
     b = await run(d.id, 2);
     expect(b.status).toBe("running");
     // Several people reply STOP.
@@ -128,7 +128,7 @@ describe("broadcasts", () => {
     for (const [i, r] of sent.entries())
       await processMetaPayload(t.ctx, {
         object: "whatsapp_business_account",
-        entry: [{ id: "111", changes: [{ field: "messages", value: { metadata: { phone_number_id: "222" }, messages: [{ from: r.waId, id: `wamid.stop${i}`, timestamp: String(Math.floor(t.ctx.now().getTime() / 1000)), type: "text", text: { body: "STOP" } }] } }] }],
+        entry: [{ id: "111", changes: [{ field: "messages", value: { metadata: { phone_number_id: "222" }, messages: [{ from: r.address, id: `wamid.stop${i}`, timestamp: String(Math.floor(t.ctx.now().getTime() / 1000)), type: "text", text: { body: "STOP" } }] } }] }],
       });
     b = await run(d.id, 3, (s) => s === "paused");
     expect(b.status).toBe("paused");
@@ -137,7 +137,7 @@ describe("broadcasts", () => {
   });
 
   it("holds when the daily limit is reached and continues later; can be cancelled", async () => {
-    await t.ctx.db.update(schema.accounts).set({ policy: { new_conversations_per_day: 25 } }).where(eq(schema.accounts.id, actor.accountId));
+    await t.ctx.db.update(schema.workspaces).set({ policy: { new_conversations_per_day: 25 } }).where(eq(schema.workspaces.id, actor.workspaceId));
     const d = await bc.createBroadcast(t.ctx, actor, { name: "Big", template_name: "order_update", language: "en_US", recipients: people(40), test_size: 0 });
     expect(d.preflight!.warnings.join(" ")).toMatch(/25 new conversations a day/);
     await bc.startBroadcast(t.ctx, actor, d.id);
@@ -145,8 +145,8 @@ describe("broadcasts", () => {
     expect(b.status).toBe("running");
     expect(b.stats.sent).toBe(25);
     expect(b.waiting).toMatch(/Daily limit/);
-    await bc.cancelBroadcast(t.ctx, actor.accountId, "test", d.id);
-    b = await bc.getBroadcast(t.ctx, actor.accountId, d.id);
+    await bc.cancelBroadcast(t.ctx, actor.workspaceId, "test", d.id);
+    b = await bc.getBroadcast(t.ctx, actor.workspaceId, d.id);
     expect(b.status).toBe("cancelled");
     expect(b.stats.skipped).toBe(15);
   });
@@ -156,15 +156,15 @@ describe("broadcasts", () => {
     await bc.startBroadcast(t.ctx, actor, d.id);
     await run(d.id, 2, (s) => s === "completed");
     const [a, b2] = await rows(d.id);
-    await processMetaPayload(t.ctx, status(a!.wamid!, "delivered", a!.waId));
-    await processMetaPayload(t.ctx, status(a!.wamid!, "read", a!.waId));
-    await processMetaPayload(t.ctx, status(b2!.wamid!, "read", b2!.waId));
-    await processMetaPayload(t.ctx, status(b2!.wamid!, "delivered", b2!.waId)); // late, out of order: stays read
+    await processMetaPayload(t.ctx, status(a!.wamid!, "delivered", a!.address));
+    await processMetaPayload(t.ctx, status(a!.wamid!, "read", a!.address));
+    await processMetaPayload(t.ctx, status(b2!.wamid!, "read", b2!.address));
+    await processMetaPayload(t.ctx, status(b2!.wamid!, "delivered", b2!.address)); // late, out of order: stays read
     await processMetaPayload(t.ctx, {
       object: "whatsapp_business_account",
-      entry: [{ id: "111", changes: [{ field: "messages", value: { metadata: { phone_number_id: "222" }, messages: [{ from: a!.waId, id: "wamid.reply", timestamp: String(Math.floor(t.ctx.now().getTime() / 1000) + 5), type: "text", text: { body: "Thanks!" } }] } }] }],
+      entry: [{ id: "111", changes: [{ field: "messages", value: { metadata: { phone_number_id: "222" }, messages: [{ from: a!.address, id: "wamid.reply", timestamp: String(Math.floor(t.ctx.now().getTime() / 1000) + 5), type: "text", text: { body: "Thanks!" } }] } }] }],
     });
-    const s = (await bc.getBroadcast(t.ctx, actor.accountId, d.id)).stats;
+    const s = (await bc.getBroadcast(t.ctx, actor.workspaceId, d.id)).stats;
     expect(s).toMatchObject({ sent: 3, delivered: 2, read: 2, replied: 1 });
     expect(s.rates.reply).toBeCloseTo(0.333, 2);
   });

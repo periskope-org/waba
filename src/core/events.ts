@@ -3,7 +3,7 @@ import type { Ctx } from "../context.js";
 import { schema, type Db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 
-const { events, webhookEndpoints, webhookDeliveries } = schema;
+const { events, eventDedupeKeys, webhookEndpoints, webhookDeliveries } = schema;
 
 /**
  * Event catalog. Customers subscribe webhook endpoints to these (wildcards like `message.*` work),
@@ -21,13 +21,13 @@ export const EVENT_TYPES = {
   "template.quality_updated": "A template's quality score changed.",
   "phone_number.quality_updated": "A number's quality rating or messaging limit changed.",
   "phone_number.name_updated": "A display name review finished.",
-  "waba.updated": "Account-level update from Meta (review, restrictions, offboarding, …).",
-  "waba.disconnected": "The customer removed our access, or the coexistence link broke.",
-  "account.alert": "Meta sent an account alert (e.g. messaging limit request denied).",
-  "account.restricted": "This service restricted part of the account (sending, marketing or templates), automatically or by an operator. data.until says when it lifts.",
+  "whatsapp_account.updated": "Account-level update from Meta (review, restrictions, offboarding, …).",
+  "whatsapp_account.disconnected": "The customer removed our access, or the coexistence link broke.",
+  "whatsapp_account.alert": "Meta sent an account alert (e.g. messaging limit request denied).",
+  "workspace.restricted": "This service restricted part of the account (sending, marketing or templates), automatically or by an operator. data.until says when it lifts.",
   "contact.opted_out": "A customer asked to stop (replied STOP or turned off marketing in WhatsApp). They're on the do-not-contact list for marketing.",
   "contact.opted_in": "A customer who had replied STOP replied START; they're off the do-not-contact list.",
-  "waba.marketing_messages_onboarded": "The business accepted the Marketing Messages API terms for this WABA; marketing templates now go through it.",
+  "whatsapp_account.marketing_messages_onboarded": "The business accepted the Marketing Messages API terms for this WABA; marketing templates now go through it.",
   "message.link_clicked": "A customer tapped a link or button in a marketing message sent through the Marketing Messages API. data.click has Meta's click details (component, click_id, tracking_token).",
   "contact.identity_changed": "WhatsApp gave a customer a new business-scoped user id (they changed number, or their id was regenerated). data.previous_user_id and data.user_id; history and the do-not-contact list follow the new id.",
   "contact.phone_shared": "A customer who uses a username shared their phone number (tapped a request-contact-info button). data.wa_id and data.user_id are now linked.",
@@ -62,9 +62,9 @@ export const toPublic = (e: typeof events.$inferSelect): PublicEvent => ({
   cursor: String(e.seq),
   type: e.type,
   created_at: e.createdAt.toISOString(),
-  account_id: e.accountId,
-  waba_id: e.wabaId,
-  phone_number_id: e.phoneNumberId,
+  account_id: e.workspaceId,
+  waba_id: e.metaWabaId,
+  phone_number_id: e.metaPhoneNumberId,
   data: e.data,
 });
 
@@ -81,11 +81,14 @@ export function typeMatches(filters: string[], type: string): boolean {
 export async function emitEvent(
   ctx: Ctx,
   e: {
-    accountId: string;
+    workspaceId: string;
     type: EventType;
     data: Record<string, unknown>;
-    wabaId?: string | null;
-    phoneNumberId?: string | null;
+    /** Meta's ids, so events and webhook filters speak the ids agents use. */
+    metaWabaId?: string | null;
+    metaPhoneNumberId?: string | null;
+    customerId?: string | null;
+    /** Source key (e.g. `st:<wamid>:delivered`): the same key never fires twice (kept 7 days). */
     dedupeKey?: string;
     /** Deliver only to this endpoint (used by webhook_test). */
     onlyEndpointId?: string;
@@ -93,29 +96,32 @@ export async function emitEvent(
   db: Db = ctx.db,
 ): Promise<PublicEvent | null> {
   return db.transaction(async (tx) => {
+    if (e.dedupeKey) {
+      const fresh = await tx.insert(eventDedupeKeys).values({ workspaceId: e.workspaceId, dedupeKey: e.dedupeKey, createdAt: ctx.now() }).onConflictDoNothing().returning();
+      if (!fresh.length) return null; // duplicate
+    }
     const inserted = await tx
       .insert(events)
       .values({
         id: newId("evt"),
-        accountId: e.accountId,
+        workspaceId: e.workspaceId,
         type: e.type,
-        wabaId: e.wabaId ?? null,
-        phoneNumberId: e.phoneNumberId ?? null,
+        metaWabaId: e.metaWabaId ?? null,
+        metaPhoneNumberId: e.metaPhoneNumberId ?? null,
+        customerId: e.customerId ?? null,
         data: e.data,
         dedupeKey: e.dedupeKey ?? null,
         createdAt: ctx.now(),
       })
-      .onConflictDoNothing()
       .returning();
-    const ev = inserted[0];
-    if (!ev) return null; // duplicate
+    const ev = inserted[0]!;
 
     const endpoints = await tx
       .select()
       .from(webhookEndpoints)
       .where(
         and(
-          eq(webhookEndpoints.accountId, e.accountId),
+          eq(webhookEndpoints.workspaceId, e.workspaceId),
           isNull(webhookEndpoints.deletedAt),
           inArray(webhookEndpoints.status, ["active", "paused"]),
           e.onlyEndpointId ? eq(webhookEndpoints.id, e.onlyEndpointId) : sql`true`,
@@ -125,11 +131,11 @@ export async function emitEvent(
       (ep) =>
         (e.onlyEndpointId || e.type !== "webhook.test") &&
         typeMatches(ep.eventTypes, e.type) &&
-        (!ep.phoneNumberIds.length || (e.phoneNumberId && ep.phoneNumberIds.includes(e.phoneNumberId))),
+        (!ep.metaPhoneNumberIds.length || (e.metaPhoneNumberId && ep.metaPhoneNumberIds.includes(e.metaPhoneNumberId))),
     );
     if (targets.length) {
       await tx.insert(webhookDeliveries).values(
-        targets.map((ep) => ({ id: newId("dlv"), accountId: e.accountId, endpointId: ep.id, eventSeq: ev.seq, nextAttemptAt: ctx.now() })),
+        targets.map((ep) => ({ id: newId("dlv"), workspaceId: e.workspaceId, endpointId: ep.id, eventSeq: ev.seq, nextAttemptAt: ctx.now(), createdAt: ctx.now() })),
       );
     }
     return toPublic(ev);
@@ -137,7 +143,7 @@ export async function emitEvent(
 }
 
 /** Cursor-based pull for agents that can't host a webhook URL. */
-export async function pollEvents(ctx: Ctx, accountId: string, q: { after?: string; types?: string[]; phoneNumberId?: string; limit?: number }) {
+export async function pollEvents(ctx: Ctx, workspaceId: string, q: { after?: string; types?: string[]; phoneNumberId?: string; limit?: number }) {
   const limit = Math.min(Math.max(q.limit ?? 50, 1), 200);
   const after = q.after ? Number(q.after) : 0;
   // Over-fetch so type filtering in JS still fills the page; types are few, so this stays cheap.
@@ -146,9 +152,9 @@ export async function pollEvents(ctx: Ctx, accountId: string, q: { after?: strin
     .from(events)
     .where(
       and(
-        eq(events.accountId, accountId),
+        eq(events.workspaceId, workspaceId),
         gt(events.seq, Number.isFinite(after) ? after : 0),
-        q.phoneNumberId ? eq(events.phoneNumberId, q.phoneNumberId) : sql`true`,
+        q.phoneNumberId ? eq(events.metaPhoneNumberId, q.phoneNumberId) : sql`true`,
       ),
     )
     .orderBy(asc(events.seq))
@@ -163,7 +169,7 @@ export async function pollEvents(ctx: Ctx, accountId: string, q: { after?: strin
   return { events: out, next_cursor: String(lastSeen), has_more: rows.length === limit * 4 || out.length >= limit };
 }
 
-export async function getEvent(ctx: Ctx, accountId: string, id: string) {
-  const e = await ctx.db.query.events.findFirst({ where: and(eq(events.accountId, accountId), eq(events.id, id)) });
+export async function getEvent(ctx: Ctx, workspaceId: string, id: string) {
+  const e = await ctx.db.query.events.findFirst({ where: and(eq(events.workspaceId, workspaceId), eq(events.id, id)) });
   return e ? toPublic(e) : null;
 }

@@ -93,7 +93,7 @@ describe("OAuth + MCP", () => {
     expect(tokens.access_token).toMatch(/^wat_/);
   });
 
-  it("lists tools with annotations and calls account_get", async () => {
+  it("lists tools with annotations and calls workspace_get", async () => {
     const client = await mcp(tokens.access_token);
     const { tools } = await client.listTools();
     const { resources } = await client.listResources();
@@ -109,9 +109,9 @@ describe("OAuth + MCP", () => {
       expect(tool.title ?? tool.annotations?.title, tool.name).toBeTruthy();
     }
     expect(tools.find((x) => x.name === "message_send")!.annotations!.destructiveHint).toBe(true);
-    const r = await client.callTool({ name: "account_get", arguments: {} });
+    const r = await client.callTool({ name: "workspace_get", arguments: {} });
     expect(r.isError).toBeFalsy();
-    expect((r.structuredContent as any).account.email).toBe("founder@shop.test");
+    expect((r.structuredContent as any).credential.signed_in_as).toBe("founder@shop.test");
     expect((r.structuredContent as any).next).toMatch(/setup_profile_set/);
     await client.close();
   });
@@ -162,8 +162,8 @@ describe("OAuth + MCP", () => {
     );
     const tk = await oauthLogin(cid, "https://chatgpt.com/connector_platform_oauth_redirect", "second@shop.test");
     const client = await mcp(tk.access_token);
-    const r = await client.callTool({ name: "account_get", arguments: {} });
-    expect((r.structuredContent as any).account.email).toBe("second@shop.test");
+    const r = await client.callTool({ name: "workspace_get", arguments: {} });
+    expect((r.structuredContent as any).credential.signed_in_as).toBe("second@shop.test");
     await client.close();
   });
 });
@@ -172,9 +172,9 @@ describe("headless signup + API keys", () => {
   it("an agent signs up over the public signup MCP and uses the API key", async () => {
     const pub = new Client({ name: "agent", version: "1" });
     await pub.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp/signup")));
-    const s = await pub.callTool({ name: "account_signup", arguments: { email: "bot@agency.test", company_name: "Agency" } });
+    const s = await pub.callTool({ name: "signup_start", arguments: { email: "bot@agency.test", company_name: "Agency" } });
     const challenge_id = (s.structuredContent as any).challenge_id;
-    const v = await pub.callTool({ name: "account_verify", arguments: { challenge_id, code: lastCode() } });
+    const v = await pub.callTool({ name: "signup_verify", arguments: { challenge_id, code: lastCode() } });
     const key = (v.structuredContent as any).api_key as string;
     expect(key).toMatch(/^wk_live_/);
     await pub.close();
