@@ -14,7 +14,7 @@ import { audit, actorLabel } from "./accounts.js";
 import { emitEvent } from "./events.js";
 import { allIds, idsWhere, isBsuid, isValidRecipient, recipientKey } from "./identity.js";
 
-const { suppressions, contacts, messages, events, apiRequests } = schema;
+const { suppressions, contacts, messages, events, apiRequests, metaWebhookLog, wabas } = schema;
 
 export type Suppression = typeof suppressions.$inferSelect;
 export type SuppressionScope = Suppression["scope"];
@@ -318,6 +318,20 @@ export async function eraseContact(ctx: Ctx, actor: Actor, waIdRaw: string) {
     .update(apiRequests)
     .set({ request: null, response: null })
     .where(and(eq(apiRequests.accountId, accountId), or(inArray(sql`${apiRequests.request} ->> 'to'`, [...ids, ...plus]), inArray(sql`${apiRequests.request} ->> 'wa_id'`, ids))));
+  // Raw webhooks from Meta for this workspace's WABAs that mention any of the person's ids.
+  const wabaIds = (await ctx.db.select({ id: wabas.wabaId }).from(wabas).where(eq(wabas.accountId, accountId))).map((w) => w.id);
+  const raw = wabaIds.length
+    ? await ctx.db
+        .update(metaWebhookLog)
+        .set({ body: redacted })
+        .where(
+          and(
+            inArray(sql`${metaWebhookLog.body} -> 'entry' -> 0 ->> 'id'`, wabaIds),
+            or(...ids.map((x) => sql`${metaWebhookLog.body}::text LIKE ${"%\"" + x.replace(/[%_\\]/g, (c) => "\\" + c) + "\"%"}`)),
+          ),
+        )
+        .returning({ id: metaWebhookLog.id })
+    : [];
   const cts = await ctx.db.delete(contacts).where(and(eq(contacts.accountId, accountId), or(inArray(contacts.waId, ids), inArray(contacts.userId, ids)))).returning({ id: contacts.id });
   // Keep them listed under their phone number when we know it, with their user id alongside.
   const primary = ids.find((x) => /^\d+$/.test(x)) ?? waId;
@@ -330,6 +344,7 @@ export async function eraseContact(ctx: Ctx, actor: Actor, waIdRaw: string) {
     messages_redacted: msgs.length,
     events_redacted: evs.length,
     contact_records_deleted: cts.length,
+    raw_webhooks_redacted: raw.length,
     do_not_contact: "added (all messages the business starts)",
     note: "Copies already delivered to your webhooks, and chats in the WhatsApp app or on Meta's side, are not affected. Delete those yourself if needed.",
   };

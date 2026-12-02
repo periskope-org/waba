@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { makeCtx, makeAccount, seedNumber } from "./helpers.js";
 import type { Actor } from "../src/context.js";
-import { processMetaPayload } from "../src/core/ingest.js";
+import { processMetaPayload, recordMetaWebhook, processLogged } from "../src/core/ingest.js";
+import { schema } from "../src/db/client.js";
 import { pollEvents } from "../src/core/events.js";
 import * as msg from "../src/core/messages.js";
 import * as compliance from "../src/core/compliance.js";
@@ -118,9 +119,18 @@ describe("usernames and business-scoped user ids", () => {
       wrap({ statuses: [{ id: "wamid.x", status: "delivered", recipient_id: "14155550123", recipient_user_id: U, timestamp: nowTs(), contacts: [{ wa_id: "14155550123", user_id: U, profile: { name: "Ana" } }] }] }),
     );
     expect((await msg.contactInfo(t.ctx, actor.accountId, undefined, "14155550123")).user_id).toBe(U);
+    // The raw webhook log is redacted too (only rows mentioning this person).
+    const id1 = await recordMetaWebhook(t.ctx, Buffer.from(JSON.stringify(fromUsername("my address is 1 Main St", "wamid.raw"))));
+    await processLogged(t.ctx, id1!);
+    const id2 = await recordMetaWebhook(t.ctx, Buffer.from(JSON.stringify(withPhone("447700900123", "someone else", "wamid.other", U2))));
+    await processLogged(t.ctx, id2!);
     const out = await compliance.eraseContact(t.ctx, actor, U);
+    expect(out.raw_webhooks_redacted).toBe(1);
+    const rawRows = await t.ctx.db.select().from(schema.metaWebhookLog);
+    expect(JSON.stringify(rawRows)).not.toContain("1 Main St");
+    expect(JSON.stringify(rawRows)).toContain("someone else");
     expect(out.contact_records_deleted).toBe(1);
-    expect(out.messages_redacted).toBe(1);
+    expect(out.messages_redacted).toBe(2);
     const entry = (await compliance.listSuppressions(t.ctx, actor.accountId, {})).entries[0];
     expect(entry).toMatchObject({ wa_id: "14155550123", user_id: U, reason: "erased", scope: "all" });
     expect(await compliance.activeSuppression(t.ctx, actor.accountId, U)).toBeDefined();
