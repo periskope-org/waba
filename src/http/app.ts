@@ -17,6 +17,7 @@ import { buildMcpServer } from "../mcp/server.js";
 import { addTool, WRITE } from "../mcp/kit.js";
 import { adminRouter } from "./admin.js";
 import { mountSite } from "./site.js";
+import { BRAND_DIR } from "./theme.js";
 import { mountConsole } from "./console/index.js";
 import { loginPage, codePage, consentPage, errorPage, onboardPage } from "./pages.js";
 
@@ -32,6 +33,9 @@ export function buildApp(ctx: Ctx) {
   app.get("/healthz", (_req, res) => {
     res.json({ ok: true });
   });
+  // Logos and icons (public/brand). Long cache: file names change when the artwork does.
+  app.use("/brand", express.static(BRAND_DIR, { maxAge: "7d", index: false }), (_req: Request, res: Response) => void res.status(404).end());
+  app.get(["/favicon.ico", "/apple-touch-icon.png"], (req, res) => res.sendFile(req.path.slice(1), { root: BRAND_DIR, maxAge: "7d" }));
   mountSite(app, ctx.cfg);
   mountConsole(app, ctx);
 

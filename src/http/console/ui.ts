@@ -253,7 +253,7 @@ ${wsMenu}
 <div class="me"><span title="${esc(o.user.email)}">${esc(o.user.email)}</span>${THEME_TOGGLE}${signOut}</div>
 </div>
 </aside>
-<header class="topbar"><a class="brand" href="/app">${MARK.replace(/wg/g, "wg-top")}waba.cloud</a>${THEME_TOGGLE}
+<header class="topbar"><a class="brand" href="/app">${MARK}waba.cloud</a>${THEME_TOGGLE}
 <details class="navdrop"><summary class="tt" aria-label="Menu">${icon("menu")}</summary><div class="drop">${wsMenu}<nav class="nav">${navLinks}<a href="/setup">${icon("docs")}Docs</a></nav><div class="me side-me" style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);padding:8px 10px"><span style="flex:1">${esc(o.user.email)}</span>${signOut}</div></div></details>
 </header>
 <main class="main"><div class="page">${flashHtml(o.flash)}${o.body}</div></main>

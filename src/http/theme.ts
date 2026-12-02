@@ -6,6 +6,8 @@
  * <html data-theme>, which overrides the media query. THEME_HEAD runs before first paint so there is no flash.
  */
 
+import { fileURLToPath } from "node:url";
+
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -14,13 +16,13 @@ export const REPO = "https://github.com/periskope-org/waba";
 export const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">`;
 
-/** The mark: WhatsApp's speech-bubble ring with the handset swapped for a cloud, the way WhatsApp Business swaps it for a "B". */
-export const MARK = `<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5BF08F"/><stop offset="1" stop-color="#14A048"/></linearGradient></defs>
-<rect width="32" height="32" rx="9" fill="url(#wg)"/>
-<path d="M9.9 22.78A9.5 9.5 0 1 1 13.54 24.68L7.3 26.5Z" fill="none" stroke="#fff" stroke-width="2.3" stroke-linejoin="round"/>
-<path d="M12.1 19.1h7.9a2.55 2.55 0 0 0 .25-5.09 3.45 3.45 0 0 0-6.55-.95 2.75 2.75 0 0 0-1.6 6.04z" fill="#fff"/></svg>`;
+/** Logos live in public/brand (from the brand files: colour app icon, and a black/white mono version). */
+export const BRAND_DIR = fileURLToPath(new URL("../../public/brand", import.meta.url));
 
-export const FAVICON = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(MARK.replace('class="mark" ', 'xmlns="http://www.w3.org/2000/svg" '))}">`;
+/** The mark: the colour app icon (white WhatsApp-style bubble with a cloud, on green), rounded like an app icon. */
+export const MARK = `<img class="mark" src="/brand/mark.png" alt="" width="28" height="28" decoding="async">`;
+
+export const FAVICON = `<link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">`;
 
 const DARK = `color-scheme:dark;--bg:#000;--bg1:#0a0a0a;--bg2:#111;--card:#0a0a0a;--card2:#050505;--ink:#ededed;--ink2:#a1a1a1;--muted:#707070;--line:#1a1a1a;--line2:#262626;--line3:#3d3d3d;
 --green:#25d366;--green2:#7ef0a8;--green-ink:#7ef0a8;--green-bg:#25d36618;--nav-bg:rgba(0,0,0,.65);--btn-bg:linear-gradient(#ffffff0d,#ffffff05);--btn-hover:#ffffff12;--solid:#ededed;--solid-ink:#000;--solid-hover:#fff;
@@ -42,7 +44,7 @@ a{color:inherit;text-decoration:none}button,input,select,textarea{font:inherit;c
 code,pre,.mono{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
 :focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:8px}
 .brand{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:16px;letter-spacing:-.02em}
-.brand .mark{width:28px;height:28px;filter:drop-shadow(0 0 14px #25d36640)}
+.mark{display:block;flex:none;border-radius:26%}.brand .mark{width:28px;height:28px;box-shadow:0 0 18px -4px #25d36655}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:38px;padding:0 16px;border-radius:10px;font-weight:500;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:var(--btn-bg);color:var(--ink);transition:border-color .15s,background .15s}
 .btn:hover{border-color:var(--line3);background:var(--btn-hover)}
 .btn.light,.btn.solid{background:var(--solid);color:var(--solid-ink);border-color:var(--solid)}.btn.light:hover,.btn.solid:hover{background:var(--solid-hover)}

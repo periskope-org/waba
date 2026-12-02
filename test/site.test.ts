@@ -56,6 +56,18 @@ describe("site", () => {
     expect(html).toContain("<pre>&lt;raw&gt;</pre>");
   });
 
+  it("serves the logo and icons", async () => {
+    for (const p of ["/brand/mark.png", "/brand/logo-color-512.png", "/brand/logo-mono-black-512.png", "/apple-touch-icon.png", "/favicon.ico"]) {
+      const r = await fetch(base + p);
+      expect(r.status, p).toBe(200);
+      expect(r.headers.get("content-type"), p).toMatch(/image\//);
+    }
+    expect((await fetch(base + "/brand/nope.png")).status).toBe(404);
+    const html = await (await fetch(base + "/", { headers: { accept: "text/html" } })).text();
+    expect(html).toContain('src="/brand/mark.png"');
+    expect(html).toContain('rel="apple-touch-icon"');
+  });
+
   it("the events app exposes only health and the Meta webhook", async () => {
     let s!: Server;
     await new Promise<void>((r) => (s = buildEventsApp(t.ctx).listen(0, () => r())));

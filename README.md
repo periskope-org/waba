@@ -38,6 +38,14 @@ npm test                        # set TEST_DATABASE_URL to also run against real
 ```
 Production: Postgres (`DATABASE_URL`), `EMAIL_PROVIDER=resend`, HTTPS `PUBLIC_URL`. `docker compose up` runs Postgres, the web node and a separate webhook worker (`RUN_WORKER_IN_PROCESS=false` on web nodes; workers scale horizontally with `SKIP LOCKED`).
 
+## Brand assets
+
+Logos are in `public/brand`, served at `/brand/...`:
+
+- `logo-color-{1024,512,192}.png`: the app icon (white bubble with a cloud on green). `mark.png` is the small in-page version.
+- `logo-mono-{black,white}-{1024,512,128}.png`: the one-colour version on a transparent background, for light and dark surfaces.
+- `favicon.ico`, `favicon-32.png` and `apple-touch-icon.png` (also served at `/favicon.ico` and `/apple-touch-icon.png`).
+
 ## Console
 Sign in at `/login` (on the site host, e.g. waba.cloud) with an email code, or with Google when `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are set (authorized redirect URI: `https://<site>/login/google/callback`). The console at `/app` shows each number's status and guardrails, logs (messages, webhook deliveries, activity, API requests), webhooks, API keys and connected AI apps, team and account. Roles: owner, admin (manages keys, webhooks, team), member (read-only, sees message content). API request bodies are kept 7 days with message text masked unless revealed (audit-logged); rows 30 days.
 
