@@ -7,6 +7,19 @@ export const GUIDE = `# WhatsApp Business via MCP — agent guide
   - \`cloud_api\` — the number lives on the API only.
   - \`coexistence\` — the number stays in the WhatsApp Business app *and* works via the API. Messages sent from the app arrive as \`message.echo\` events. Limits: 20 msg/s, no business-profile edits via API, no groups/broadcast lists. The human must open the app at least every 14 days.
 
+## Guided setup
+- \`setup_status\` returns every setup step, derived from live data: who does it (agent / human / meta), its status (done, todo, waiting, skipped, not_needed) and \`how\`. Follow \`next\`.
+- Start with the interview: ask what WhatsApp is for, which number (new, on the WhatsApp Business app, on personal WhatsApp, with another provider), country, business name/website, where contacts and consent come from, and the human's own number for a test. Save with \`setup_profile_set\`.
+- Human-only steps: the Facebook login (onboarding link), adding a payment method in WhatsApp Manager (Meta bills them directly), business verification, fixing a declined display name. Give them the exact words in \`how\`; when they confirm, \`setup_step_confirm\`.
+- Setup is done when a real message arrived on the human's phone.
+
+## Do-not-contact list (one per workspace)
+- Added automatically: STOP-style replies (several languages; not "cancel"), Meta error 131050 (the person turned off marketing in WhatsApp). START lifts a STOP the person sent.
+- Add your own with \`suppression_add\` (scope marketing or all). \`contact_erase\` handles "forget me" requests.
+- scope=marketing blocks marketing templates. scope=all blocks anything the business starts; replies inside a 24h window the customer opened stay allowed.
+- Sends to listed people fail with \`do_not_contact\`. Overriding (\`override_suppression_reason\`) is possible but logged; repeated overrides cost quality rating and can get the number blocked.
+- \`contact_import_opt_ins\` records consent collected elsewhere; it skips listed people.
+
 ## Lifecycle
 1. \`onboarding_start\` → human opens link, logs into Facebook, picks/creates the business + WABA, adds the number.
 2. We exchange the code, subscribe to webhooks, then register the number (cloud_api) or start contact + history sync (coexistence).

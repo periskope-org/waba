@@ -21,6 +21,7 @@ import { AppError } from "../lib/errors.js";
 import { newId, newSecret, sha256 } from "../lib/ids.js";
 import { audit } from "./accounts.js";
 import { emitEvent } from "./events.js";
+import { optOutsSince } from "./compliance.js";
 
 const { accounts, messages, events, contacts, phoneNumbers, systemFlags, invites, auditLog, emailChallenges } = schema;
 
@@ -167,13 +168,13 @@ async function health(ctx: Ctx, accountId: string) {
     const errs = (r.error as { errors?: { code?: number }[] } | null)?.errors ?? [];
     return errs.some((e) => SPAM_SIGNAL_CODES.includes(Number(e.code)));
   }).length;
-  const [oo] = await ctx.db.select({ n: count() }).from(contacts).where(and(eq(contacts.accountId, accountId), gt(contacts.optedOutAt, window)));
+  const optOuts = await optOutsSince(ctx, accountId, window);
   // Rejections Meta reported in the window (from the event stream, not the template cache).
   const [rej] = await ctx.db
     .select({ n: count() })
     .from(events)
     .where(and(eq(events.accountId, accountId), eq(events.type, "template.status_updated"), sql`${events.data} ->> 'status' = 'REJECTED'`, gt(events.createdAt, window)));
-  return { new_conversations_24h: started, spam_failures_24h: spamFailures, opt_outs_24h: oo?.n ?? 0, template_rejections_24h: rej?.n ?? 0 };
+  return { new_conversations_24h: started, spam_failures_24h: spamFailures, opt_outs_24h: optOuts, template_rejections_24h: rej?.n ?? 0 };
 }
 
 // ───────────────────────────── Restrictions ─────────────────────────────

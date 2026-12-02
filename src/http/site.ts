@@ -98,25 +98,36 @@ In a chat app (Claude, ChatGPT, Grok) you cannot add the connector yourself: giv
 
 Sign-in is by email code. There is no password. Your agent does the work; the person can see everything (numbers, logs, webhooks, API keys, team) in the console at ${siteUrl(cfg, "/login")}.
 
-## 2. Check the account
+## 2. Follow the setup checklist
 
-Call \`account_get\`. It returns the account, its limits and a \`next\` field. Always follow \`next\`.
+Call \`setup_status\`. It lists every step, who does it (you, the person, or Meta), and what to do now in \`next\`. Work through it, calling it again after each step. \`account_get\` shows the same next step.
+
+Start by asking the person a few questions, conversationally, and save the answers with \`setup_profile_set\`:
+
+- What they'll use WhatsApp for: support, notifications (order updates, reminders), marketing, sales.
+- Which number, and whether it's new, on the WhatsApp Business app, on personal WhatsApp, or with another provider.
+- Where their customers are, their business name and website.
+- Where their customer list and marketing consent come from.
+- Their own WhatsApp number, for a test message at the end.
 
 ## 3. Connect a WhatsApp number
 
-Ask the person which they want:
+The checklist recommends a mode from their answers:
 
-- **cloud_api:** a number that is not on WhatsApp today, used only through the API.
-- **coexistence:** keep using the WhatsApp Business app on their phone and add the API on the same number. Chats stay in the app.
+- **coexistence:** they keep the WhatsApp Business app on their phone; chats and contacts are copied in.
+- **cloud_api:** a number used only through the API.
 
-Call \`onboarding_start\` with that mode and give the person the link it returns. They log in to Facebook and pick or create a WhatsApp Business Account there. Never ask for their Facebook password. Then poll \`onboarding_status\` until it is complete.
+Call \`onboarding_start\` and give the person the link. They log in to Facebook and pick or create a WhatsApp Business Account there. Never ask for their Facebook password. Poll \`onboarding_status\` and explain each screen if they get stuck.
 
-## 4. Send a first message
+Things only the person can do, which the checklist spells out: add a payment method in WhatsApp Manager (Meta bills them directly for templates), verify their business with Meta to raise sending limits, and fix a declined display name.
 
-- Inside 24 hours of the customer's last message you can send free-form messages: \`message_send\` with \`{"type":"text","text":"..."}\`.
-- Otherwise send an approved template. Use \`template_list\`, or create one with \`template_validate\` then \`template_create\`, and wait for \`template.status_updated\` to say APPROVED.
-- Marketing templates need a recorded opt-in: \`contact_record_opt_in\`.
-- Always pass \`idempotency_key\` so a retry never sends twice.
+## 4. Contacts, consent and templates
+
+- Import people who agreed to marketing with \`contact_import_opt_ins\`, with where consent came from. Import their unsubscribe or do-not-contact list with \`suppression_add\`.
+- People who reply STOP are added to the do-not-contact list automatically. Sends to them are refused; don't work around it.
+- Draft templates for their use cases, show the person the wording, \`template_validate\`, then \`template_create\`. Wait for \`template.status_updated\` to say APPROVED.
+- Inside 24 hours of the customer's last message you can send free-form messages. Always pass \`idempotency_key\`.
+- Finish with a test: the person sends "hi" to the business number and you reply. Setup is done when they see it arrive.
 
 ## 5. Receive replies
 

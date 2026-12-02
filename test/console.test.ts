@@ -65,13 +65,33 @@ describe("console", () => {
     const [m] = await membershipsFor(t.ctx, "founder@shop.test");
     expect(m!.m.role).toBe("owner");
     await seedNumber(t.ctx, m!.a.id, { pnId: "900", wabaId: "901" });
-    for (const path of ["/app", "/app/numbers/900", "/app/logs", "/app/logs/webhooks", "/app/logs/activity", "/app/logs/requests", "/app/webhooks", "/app/api", "/app/team", "/app/account"]) {
+    for (const path of ["/app", "/app/numbers/900", "/app/logs", "/app/logs/webhooks", "/app/logs/activity", "/app/logs/requests", "/app/do-not-contact", "/app/webhooks", "/app/api", "/app/team", "/app/account"]) {
       const r = await owner.get(path);
       expect(r.status, path).toBe(200);
       const body = await r.text();
       expect(body, path).toContain("founder@shop.test");
     }
-    expect(await (await owner.get("/app")).text()).toContain("Ask your agent");
+    const home = await (await owner.get("/app")).text();
+    expect(home).toContain("Ask your agent");
+    expect(home).toContain("Finish setup");
+    expect(home).toContain("Continue setting up WhatsApp");
+  });
+
+  it("manages the do-not-contact list from the console; members can only look", async () => {
+    const owner = await signIn("dnc@shop.test");
+    const added = await (await owner.post("/app/do-not-contact", { numbers: "+1 415 555 0123\n+44 7700 900123\n12", scope: "all", reason: "imported", source: "old CRM" })).text();
+    expect(added).toContain("2 added");
+    expect(added).toContain("1 not valid");
+    expect(added).toContain("+14155550123");
+    const removed = await (await owner.post("/app/do-not-contact/remove", { wa_id: "+1 415 555 0123", reason: "re-subscribed" })).text();
+    expect(removed).toContain("Removed +14155550123");
+    expect((await (await owner.get("/app/do-not-contact?q=447700900123")).text())).toContain("+447700900123");
+
+    await owner.post("/app/team", { email: "viewer@shop.test", role: "member" });
+    const viewer = await signIn("viewer@shop.test");
+    const page = await (await viewer.get("/app/do-not-contact")).text();
+    expect(page).not.toContain("Add to list");
+    expect(await (await viewer.post("/app/do-not-contact", { numbers: "+14155550000", scope: "all", reason: "manual", source: "nope" })).text()).toContain("Only owners and admins");
   });
 
   it("rejects posts without the CSRF token", async () => {

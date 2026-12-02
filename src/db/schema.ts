@@ -32,8 +32,24 @@ export const accounts = pgTable("accounts", {
    * `until` null = until an operator clears it.
    */
   restrictions: jsonb("restrictions").$type<Partial<Record<"sending" | "marketing" | "templates", { reason: string; until: string | null; by: string; at: string }>>>().notNull().default({}),
+  /** Guided setup: the answers from the setup interview and steps the human confirmed or skipped. See core/setup.ts. */
+  setup: jsonb("setup").$type<SetupState>().notNull().default({}),
   createdAt: createdAt(),
 });
+
+export interface SetupState {
+  profile?: {
+    business_name?: string;
+    website?: string;
+    industry?: string;
+    country?: string;
+    use_cases?: Array<"support" | "notifications" | "marketing" | "sales" | "other">;
+    number_situation?: "new_number" | "on_business_app" | "on_personal_app" | "on_other_provider";
+    contacts_source?: string;
+    test_wa_id?: string;
+  };
+  steps?: Record<string, { status: "done" | "skipped"; at: string; by: string; note?: string }>;
+}
 
 /** Invite codes for SIGNUP_MODE=invite. */
 export const invites = pgTable("invites", {
@@ -452,4 +468,31 @@ export const apiRequests = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("api_requests_account_time_idx").on(t.accountId, t.createdAt), index("api_requests_time_idx").on(t.createdAt)],
+);
+
+// ───────────────────────────── Compliance ─────────────────────────────
+
+/**
+ * Do-not-contact list, one per workspace (all numbers). A row with liftedAt = null is active.
+ * scope marketing: no marketing templates. scope all: nothing the business starts (any template
+ * outside the 24h window, marketing always); replies inside a window the customer opened are allowed.
+ */
+export const suppressions = pgTable(
+  "suppressions",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull().references(() => accounts.id),
+    waId: text("wa_id").notNull(),
+    scope: text("scope", { enum: ["marketing", "all"] }).notNull(),
+    reason: text("reason", { enum: ["opted_out", "blocked", "complaint", "imported", "erased", "manual"] }).notNull(),
+    /** Where it came from, e.g. "replied 'STOP'", "import: shopify-unsubscribes.csv". */
+    source: text("source").notNull(),
+    createdBy: text("created_by").notNull(),
+    liftedAt: ts("lifted_at"),
+    liftedBy: text("lifted_by"),
+    liftedReason: text("lifted_reason"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("suppressions_unique").on(t.accountId, t.waId), index("suppressions_account_time_idx").on(t.accountId, t.createdAt)],
 );

@@ -25,6 +25,8 @@ export const EVENT_TYPES = {
   "waba.disconnected": "The customer removed our access, or the coexistence link broke.",
   "account.alert": "Meta sent an account alert (e.g. messaging limit request denied).",
   "account.restricted": "This service restricted part of the account (sending, marketing or templates), automatically or by an operator. data.until says when it lifts.",
+  "contact.opted_out": "A customer asked to stop (replied STOP or turned off marketing in WhatsApp). They're on the do-not-contact list for marketing.",
+  "contact.opted_in": "A customer who had replied STOP replied START; they're off the do-not-contact list.",
   "onboarding.completed": "A number finished onboarding and is ready to use.",
   "onboarding.failed": "Onboarding failed (see data.error).",
   "coexistence.contacts_synced": "Coexistence: contacts from the WhatsApp Business app were synced.",

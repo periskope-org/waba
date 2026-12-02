@@ -10,15 +10,18 @@ import * as tpl from "../core/templates.js";
 import * as msg from "../core/messages.js";
 import * as events from "../core/events.js";
 import * as hooks from "../core/webhooks.js";
+import * as setup from "../core/setup.js";
+import * as compliance from "../core/compliance.js";
 import { GUIDE } from "./guide.js";
 
 export const SERVER_INSTRUCTIONS = `
 This server manages WhatsApp Business (Cloud API and Coexistence) for the signed-in account.
 Typical flow:
-1. account_get → shows what is connected and the next step.
+1. setup_status → a checklist worked out from live data, with the next step, who does it (you, the human, or Meta) and how. Follow it until complete; account_get also shows the next step.
 2. onboarding_start(mode) → give the returned url to the human (they must log into Facebook themselves), then poll onboarding_status.
 3. phone_list → pick a phone_number_id. template_list / template_create to manage templates.
-4. message_send. Outside the 24h service window only APPROVED templates can be sent; marketing templates need a recorded opt-in (contact_record_opt_in).
+4. message_send. Outside the 24h service window only APPROVED templates can be sent; marketing templates need a recorded opt-in (contact_record_opt_in / contact_import_opt_ins).
+Do-not-contact list: people who replied STOP, turned off marketing in WhatsApp, or were added with suppression_add are refused (error do_not_contact). Don't work around it; only pass override_suppression_reason when the human insists after you've warned them.
 5. Receive inbound messages and status updates with events_poll (cursor-based), or register a webhook with webhook_create.
 Limits: the account has a per-minute rate, a daily cap on new conversations (templates to people who haven't written in 24h) and a daily template cap; account_get shows them with today's usage. Pace bulk sends and stop when you get daily_limit_reached. High failure or opt-out rates restrict marketing automatically for 24h.
 Errors include a "hint" field: follow it. Always pass idempotency_key to message_send when you might retry.
@@ -54,8 +57,11 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       const numbers = ws.flatMap((w) => w.phone_numbers);
       const s = await safety.safetySummary(ctx, actor.accountId);
       const restricted = Object.keys(s.restrictions);
+      const st = await setup.setupStatus(ctx, actor.accountId);
       const next = restricted.length
         ? `Restricted: ${restricted.join(", ")}. Read restrictions for the reason and when it lifts, and tell the human. Do not retry restricted actions before then.`
+        : !st.complete && st.next
+        ? `Setup ${st.progress}. Next: ${st.next.title} (${st.next.who}). ${st.next.how ?? ""} Call setup_status for the full checklist.`.trim()
         : !ws.length
         ? "No WhatsApp number yet. Ask the human whether to use a new number (cloud_api) or keep their WhatsApp Business app (coexistence), then call onboarding_start."
         : !eps.length
@@ -70,6 +76,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         limits: s.limits,
         usage: s.usage,
         restrictions: s.restrictions,
+        setup: { complete: st.complete, progress: st.progress, waiting_on_human: st.waiting_on_human },
         next,
       };
     },
@@ -97,6 +104,49 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       await accounts.audit(ctx, actor.accountId, accounts.actorLabel(actor), "apikey.revoked", a.key_id);
       return r;
     },
+  });
+
+  // ───────────── Guided setup ─────────────
+  t("setup_status", {
+    title: "Setup checklist",
+    description:
+      "The setup checklist for this workspace, worked out from live data: each step, who does it (agent, human or Meta), whether it's done, and exactly what to do next. " +
+      "Call it at the start of every setup conversation and after each step; follow `next`. Human steps include the words to tell them.",
+    input: {},
+    hints: READ,
+    run: (_a, actor) => setup.setupStatus(ctx, actor.accountId),
+  });
+  t("setup_profile_set", {
+    title: "Save setup answers",
+    description:
+      "Save what you learned from the human during setup: use cases, which number and its situation, country, business name, website, where contacts and consent come from, and their personal WhatsApp number for the test. Merges with earlier answers. Returns the updated checklist.",
+    input: {
+      use_cases: z.array(z.enum(setup.USE_CASES)).optional().describe("What WhatsApp is for. notifications = order/appointment/account updates."),
+      number_situation: z
+        .enum(setup.NUMBER_SITUATIONS)
+        .optional()
+        .describe("new_number: not on WhatsApp. on_business_app: on the WhatsApp Business app (→ coexistence). on_personal_app: on personal WhatsApp. on_other_provider: on another API provider."),
+      country: z.string().max(60).optional().describe("Main country of their customers, e.g. 'IN', 'BR', 'US'."),
+      business_name: z.string().max(120).optional(),
+      website: z.string().max(200).optional(),
+      industry: z.string().max(80).optional(),
+      contacts_source: z.string().max(300).optional().describe("Where their customer list and marketing consent live, e.g. 'Shopify customers with accepts_marketing'."),
+      test_wa_id: z.string().max(20).optional().describe("The human's own WhatsApp number, for the test message."),
+    },
+    hints: WRITE_IDEMPOTENT,
+    run: (a, actor) => setup.setProfile(ctx, actor.accountId, accounts.actorLabel(actor), a),
+  });
+  t("setup_step_confirm", {
+    title: "Confirm or skip a setup step",
+    description:
+      `Mark a setup step we can't see through the API as done or skipped, after the human confirms it (e.g. they added a payment method). 'reset' undoes it. Only these steps: ${setup.CONFIRMABLE.join(", ")}. Don't mark a step done the human hasn't confirmed.`,
+    input: {
+      step: z.enum(setup.CONFIRMABLE as [setup.StepId, ...setup.StepId[]]),
+      status: z.enum(["done", "skipped", "reset"]),
+      note: z.string().max(300).optional().describe("What the human said, e.g. 'added Visa in WhatsApp Manager'."),
+    },
+    hints: WRITE_IDEMPOTENT,
+    run: (a, actor) => setup.confirmStep(ctx, actor.accountId, accounts.actorLabel(actor), a.step, a.status, a.note),
   });
 
   // ───────────── Onboarding ─────────────
@@ -330,6 +380,11 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         ),
       reply_to: z.string().optional().describe("wamid of a message to reply to in-thread"),
       idempotency_key: z.string().max(200).optional(),
+      override_suppression_reason: z
+        .string()
+        .max(300)
+        .optional()
+        .describe("Only when the human explicitly insists on messaging someone on the do-not-contact list, after you warned them. Their reason, in their words. Logged."),
     },
     scope: "messages.send",
     hints: { readOnly: false, destructive: true, idempotent: false, openWorld: true },
@@ -384,6 +439,74 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     scope: "messages.send",
     hints: WRITE_IDEMPOTENT,
     run: (a, actor) => msg.recordOptIn(ctx, actor, a),
+  });
+  t("contact_import_opt_ins", {
+    title: "Import marketing opt-ins",
+    description:
+      "Record marketing consent collected elsewhere (checkout checkbox, signup form, SMS keyword) for up to 1000 people per call. Each needs the source of consent; include opted_in_at when known. " +
+      "People on the do-not-contact list are skipped and listed. Only import people who actually agreed to WhatsApp marketing from this business.",
+    input: {
+      phone_number_id: phoneId,
+      contacts: z
+        .array(z.object({ wa_id: z.string(), source: z.string().min(3).max(200), opted_in_at: z.string().optional().describe("ISO date consent was given") }))
+        .min(1)
+        .max(compliance.MAX_BATCH),
+    },
+    scope: "messages.send",
+    hints: WRITE_IDEMPOTENT,
+    run: async (a, actor) => {
+      const { phone } = await waba.defaultPhone(ctx, actor.accountId, a.phone_number_id);
+      return compliance.importOptIns(ctx, actor, phone.phoneNumberId, a.contacts);
+    },
+  });
+  t("suppression_add", {
+    title: "Add to do-not-contact list",
+    description:
+      "Add people to the workspace's do-not-contact list (all numbers), up to 1000 per call. scope=marketing blocks marketing templates; scope=all blocks everything the business starts (replies within 24h of their message stay allowed). " +
+      "Use for imported unsubscribe lists, complaints, people who asked in conversation, or the business's own do-not-contact list. STOP replies are added automatically.",
+    input: {
+      wa_ids: z.array(z.string()).min(1).max(compliance.MAX_BATCH),
+      scope: z.enum(["marketing", "all"]).default("all"),
+      reason: z.enum(["opted_out", "blocked", "complaint", "imported", "manual"]).describe("opted_out: they asked to stop. complaint: they complained. imported: from the business's own list. manual: other."),
+      source: z.string().min(3).max(200).describe("Where this came from, e.g. 'Mailchimp unsubscribes 2026-11', 'asked in chat 2026-12-01'."),
+    },
+    scope: "messages.send",
+    hints: WRITE_IDEMPOTENT,
+    run: (a, actor) => compliance.addSuppressions(ctx, actor.accountId, accounts.actorLabel(actor), a),
+  });
+  t("suppression_remove", {
+    title: "Remove from do-not-contact list",
+    description: "Take someone off the do-not-contact list. Only when they asked to hear from the business again (or were added by mistake); say why. Logged.",
+    input: { wa_id: z.string(), reason: z.string().min(3).max(300).describe("Why, e.g. 'customer re-subscribed on website 2026-12-02'.") },
+    scope: "messages.send",
+    hints: { readOnly: false, destructive: false, idempotent: false, openWorld: false },
+    run: (a, actor) => compliance.liftSuppression(ctx, actor.accountId, accounts.actorLabel(actor), a.wa_id, a.reason),
+  });
+  t("suppression_list", {
+    title: "List do-not-contact list",
+    description: "The workspace's do-not-contact list, newest first, with why and since when each person is on it. Filter by reason or look up one number. Page with before=next_before.",
+    input: {
+      wa_id: z.string().optional(),
+      reason: z.enum(compliance.REASONS as [compliance.SuppressionReason, ...compliance.SuppressionReason[]]).optional(),
+      include_removed: z.boolean().optional(),
+      before: z.string().optional(),
+      limit: z.number().int().min(1).max(1000).optional(),
+    },
+    scope: "waba.read",
+    hints: READ,
+    run: async (a, actor) => ({
+      ...(await compliance.listSuppressions(ctx, actor.accountId, { ...a, include_lifted: a.include_removed })),
+      counts: await compliance.suppressionCounts(ctx, actor.accountId),
+    }),
+  });
+  t("contact_erase", {
+    title: "Erase a contact (forget me)",
+    description:
+      "For a person's deletion request: redacts their message content, events and logged request bodies, deletes their contact records, and adds them to the do-not-contact list (all) so they're never messaged again. Cannot be undone. Copies already sent to webhooks are not affected.",
+    input: { wa_id: z.string(), confirm },
+    scope: "messages.send",
+    hints: DESTRUCTIVE,
+    run: (a, actor) => compliance.eraseContact(ctx, actor, a.wa_id),
   });
   t("media_upload", {
     title: "Upload media",

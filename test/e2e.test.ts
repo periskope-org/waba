@@ -106,7 +106,7 @@ describe("OAuth + MCP", () => {
     const r = await client.callTool({ name: "account_get", arguments: {} });
     expect(r.isError).toBeFalsy();
     expect((r.structuredContent as any).account.email).toBe("founder@shop.test");
-    expect((r.structuredContent as any).next).toMatch(/onboarding_start/);
+    expect((r.structuredContent as any).next).toMatch(/setup_profile_set/);
     await client.close();
   });
 

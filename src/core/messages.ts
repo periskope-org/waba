@@ -8,6 +8,7 @@ import { MetaApiError } from "../meta/graph.js";
 import { defaultPhone, phoneFor } from "./waba.js";
 import { findTemplate } from "./templates.js";
 import { audit, actorLabel } from "./accounts.js";
+import { activeSuppression, addSuppressions, checkSuppression, liftSuppression, publicSuppression } from "./compliance.js";
 
 const { messages, contacts, accounts } = schema;
 export const SERVICE_WINDOW_MS = 24 * 3600_000;
@@ -42,6 +43,8 @@ export interface SendInput {
   reply_to?: string;
   /** Same key → same result, no duplicate send. Strongly recommended for agents that may retry. */
   idempotency_key?: string;
+  /** Send even though the contact is on the do-not-contact list. Logged; the human must have asked for it. */
+  override_suppression_reason?: string;
 }
 
 function templateComponents(m: Extract<OutboundMessage, { type: "template" }>): unknown[] | undefined {
@@ -109,7 +112,7 @@ export async function upsertContact(
   accountId: string,
   phoneNumberId: string,
   waId: string,
-  patch: Partial<Pick<typeof contacts.$inferInsert, "profileName" | "lastInboundAt" | "optInAt" | "optInSource" | "optedOutAt">>,
+  patch: Partial<Pick<typeof contacts.$inferInsert, "profileName" | "lastInboundAt" | "optInAt" | "optInSource">>,
 ) {
   await ctx.db
     .insert(contacts)
@@ -152,10 +155,7 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
 
   const m = input.message;
   const contact = await contactFor(ctx, actor.accountId, phone.phoneNumberId, to);
-  if (contact?.optedOutAt && m.type === "template") {
-    const t = await findTemplate(ctx, actor.accountId, waba.id, waba.wabaId, token, m.template_name, m.language);
-    if (t?.category === "MARKETING") throw new AppError("opted_out", "This contact opted out of marketing messages.", "Do not send marketing to them. Utility/auth templates are still allowed.");
-  }
+  let warning: string | null = null;
 
   let marketing = false;
   let businessInitiated = false;
@@ -168,6 +168,7 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
     businessInitiated = !windowOpen;
     // Account-level restrictions and limits first: they explain more than a per-contact rule would.
     await checkSend(ctx, actor.accountId, { phoneNumberId: phone.phoneNumberId, waId: to, marketing, businessInitiated });
+    warning = await checkSuppression(ctx, actor, to, { marketing, businessInitiated, overrideReason: input.override_suppression_reason });
     if (t.category === "MARKETING") {
       if (phone.sendingPausedReason) throw new AppError("marketing_paused", `Marketing is paused on this number: ${phone.sendingPausedReason}`, "Wait for quality to recover (phone_get) before sending marketing.");
       const acct = await ctx.db.query.accounts.findFirst({ where: eq(accounts.id, actor.accountId) });
@@ -218,7 +219,7 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
     const wamid = res.messages[0]?.id ?? null;
     const [upd] = await ctx.db.update(messages).set({ wamid, status: "accepted", updatedAt: ctx.now() }).where(eq(messages.id, row!.id)).returning();
     await audit(ctx, actor.accountId, actorLabel(actor), "message.sent", wamid ?? row!.id, { to, type: m.type });
-    return { ...publicMessage(upd!), next: "Delivery updates arrive as message.sent / delivered / read / failed events." };
+    return { ...publicMessage(upd!), ...(warning ? { warning } : {}), next: "Delivery updates arrive as message.sent / delivered / read / failed events." };
   } catch (e) {
     const error = e instanceof MetaApiError ? e.toJSON() : { message: (e as Error).message };
     await ctx.db.update(messages).set({ status: "failed", error, updatedAt: ctx.now() }).where(eq(messages.id, row!.id));
@@ -254,6 +255,7 @@ export async function contactInfo(ctx: Ctx, accountId: string, phoneNumberId: st
   const c = await contactFor(ctx, accountId, phone.phoneNumberId, normalizeWaId(waId));
   const last = c?.lastInboundAt?.getTime();
   const open = !!last && ctx.now().getTime() - last < SERVICE_WINDOW_MS;
+  const dnc = await activeSuppression(ctx, accountId, normalizeWaId(waId));
   return {
     phone_number_id: phone.phoneNumberId,
     wa_id: normalizeWaId(waId),
@@ -262,21 +264,40 @@ export async function contactInfo(ctx: Ctx, accountId: string, phoneNumberId: st
     service_window_open: open,
     service_window_expires_at: open ? new Date(last! + SERVICE_WINDOW_MS).toISOString() : null,
     marketing_opt_in: c?.optInAt ? { at: c.optInAt.toISOString(), source: c.optInSource } : null,
-    opted_out_at: c?.optedOutAt?.toISOString() ?? null,
-    can_send: open ? "any message type" : "approved templates only",
+    do_not_contact: dnc ? publicSuppression(dnc) : null,
+    can_send: dnc
+      ? dnc.scope === "all"
+        ? open
+          ? "replies only (no marketing): they're on the do-not-contact list"
+          : "nothing: they're on the do-not-contact list"
+        : open
+          ? "any message except marketing templates (do-not-contact list)"
+          : "approved utility/authentication templates only (do-not-contact list for marketing)"
+      : open
+        ? "any message type"
+        : "approved templates only",
   };
 }
 
 export async function recordOptIn(ctx: Ctx, actor: Actor, input: { phone_number_id?: string; wa_id: string; source: string; opted_in?: boolean }) {
   const { phone } = await defaultPhone(ctx, actor.accountId, input.phone_number_id);
   const waId = normalizeWaId(input.wa_id);
+  const by = actorLabel(actor);
+  let note: string | undefined;
   if (input.opted_in === false) {
-    await upsertContact(ctx, actor.accountId, phone.phoneNumberId, waId, { optedOutAt: ctx.now() });
+    await addSuppressions(ctx, actor.accountId, by, { wa_ids: [waId], scope: "marketing", reason: "opted_out", source: input.source });
   } else {
-    await upsertContact(ctx, actor.accountId, phone.phoneNumberId, waId, { optInAt: ctx.now(), optInSource: input.source, optedOutAt: null });
+    await upsertContact(ctx, actor.accountId, phone.phoneNumberId, waId, { optInAt: ctx.now(), optInSource: input.source });
+    const dnc = await activeSuppression(ctx, actor.accountId, waId);
+    if (dnc?.reason === "opted_out" && dnc.scope === "marketing") {
+      await liftSuppression(ctx, actor.accountId, by, waId, `new opt-in: ${input.source}`);
+      note = "They had opted out before; this new opt-in takes them off the do-not-contact list.";
+    } else if (dnc) {
+      note = `Opt-in recorded, but they stay on the do-not-contact list (${dnc.reason}: ${dnc.source}). Remove them with suppression_remove only if they asked to hear from you again.`;
+    }
   }
-  await audit(ctx, actor.accountId, actorLabel(actor), input.opted_in === false ? "contact.opted_out" : "contact.opted_in", waId, { source: input.source });
-  return contactInfo(ctx, actor.accountId, phone.phoneNumberId, waId);
+  await audit(ctx, actor.accountId, by, input.opted_in === false ? "contact.opted_out" : "contact.opted_in", waId, { source: input.source });
+  return { ...(await contactInfo(ctx, actor.accountId, phone.phoneNumberId, waId)), ...(note ? { note } : {}) };
 }
 
 // ───────────────────────────── Media ─────────────────────────────

@@ -5,7 +5,7 @@
  */
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { Ctx } from "../../context.js";
 import { mcpUrl, siteOrigin } from "../../config.js";
 import { schema } from "../../db/client.js";
@@ -18,6 +18,8 @@ import * as webhooks from "../../core/webhooks.js";
 import * as requestlog from "../../core/requestlog.js";
 import { EVENT_TYPES } from "../../core/events.js";
 import { safetySummary } from "../../core/safety.js";
+import * as setup from "../../core/setup.js";
+import * as compliance from "../../core/compliance.js";
 import { googleEnabled, googleFinish, googleStart } from "../../auth/google.js";
 import { buildMcpServer } from "../../mcp/server.js";
 import { LOGOS } from "../logos.js";
@@ -218,7 +220,12 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
 
   r.get("/", async (req, res) => {
     const u = (req as AuthedReq).user;
-    const [nums, eps, safety] = await Promise.all([data.numbersOverview(ctx, u.accountId), data.webhookHealth(ctx, u.accountId), safetySummary(ctx, u.accountId)]);
+    const [nums, eps, safety, st] = await Promise.all([
+      data.numbersOverview(ctx, u.accountId),
+      data.webhookHealth(ctx, u.accountId),
+      safetySummary(ctx, u.accountId),
+      setup.setupStatus(ctx, u.accountId),
+    ]);
     const now = ctx.now();
     const totals = nums.reduce((t, n) => ({ sent: t.sent + n.sent24h, recv: t.recv + n.received24h, failed: t.failed + n.failed24h }), { sent: 0, recv: 0, failed: 0 });
     const failingEps = eps.filter((e) => e.status !== "active" || e.consecutiveFailures > 0);
@@ -233,11 +240,12 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new accounts only
       ? `<div class="grid">${nums.map((n) => numberCard(n, now)).join("")}</div>`
       : `<div class="card">${empty("No WhatsApp numbers yet", "Ask your AI to connect one. You'll log in with Facebook and pick a new number, or keep your WhatsApp Business app number.", `<button class="btn solid" type="button" data-fill="Connect a WhatsApp number to my waba.cloud account.">${icon("plus")}Connect a number</button>`)}</div>`;
 
-    const suggestions = suggest(nums, failingEps, restr.length > 0);
+    const suggestions = suggest(nums, failingEps, restr.length > 0, st);
     const body = `${pageHead(`Welcome back`, `${esc(u.accountName)} · ${nums.length} number${nums.length === 1 ? "" : "s"} connected`)}
 ${alerts ? `<div style="margin:-8px 0 18px">${alerts}</div>` : ""}
 <div class="home">
 <div>
+${st.complete ? "" : setupCard(st)}
 <div class="grid g4" style="margin-bottom:20px">
 ${stat("Sent · 24h", totals.sent.toLocaleString("en"))}
 ${stat("Received · 24h", totals.recv.toLocaleString("en"))}
@@ -448,6 +456,94 @@ ${m.pricing ? `<div class="card"><div class="hd"><h2>Pricing (from Meta)</h2></d
   r.post("/logs/requests/:id/reveal", (req, res) => requestDetail(req, res, true));
 
   // ─────────────────────────── Webhooks ───────────────────────────
+
+  // ─────────────────────────── Do not contact ───────────────────────────
+
+  const dncPage = async (req: Request, res: Response, flash?: Flash, status = 200) => {
+    const u = (req as AuthedReq).user;
+    const csrf = (req as AuthedReq).csrf;
+    const admin = canManage(u.role);
+    const reason = compliance.REASONS.find((x) => x === q(req.query.reason));
+    const look = q(req.query.q)?.trim();
+    const [list, counts, overrides] = await Promise.all([
+      compliance.listSuppressions(ctx, u.accountId, { reason, wa_id: look || undefined, before: q(req.query.before), limit: 100 }),
+      compliance.suppressionCounts(ctx, u.accountId),
+      ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(and(eq(schema.auditLog.accountId, u.accountId), eq(schema.auditLog.action, "suppression.overridden")))
+        .orderBy(desc(schema.auditLog.createdAt))
+        .limit(5),
+    ]);
+    const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0);
+    const filters = `<form class="filters" method="get" data-autosubmit><select name="reason" aria-label="Reason"><option value="">All reasons (${total})</option>${compliance.REASONS.map((r) => `<option value="${r}"${reason === r ? " selected" : ""}>${REASON_LABEL[r]} (${counts[r] ?? 0})</option>`).join("")}</select><input name="q" value="${esc(look ?? "")}" placeholder="Look up a number" aria-label="Look up a number" style="max-width:220px"></form>`;
+    const table = `<table class="tbl"><thead><tr><th>Number</th><th>Why</th><th class="opt">Blocks</th><th class="opt">Source</th><th class="r">Since</th></tr></thead><tbody>${list.entries
+      .map(
+        (e) => `<tr><td class="mono">+${esc(e.wa_id)}</td><td>${badge(REASON_LABEL[e.reason], reasonTone(e.reason))}</td><td class="opt small ink2">${e.scope === "all" ? "Everything you start" : "Marketing"}</td><td class="opt small muted clip">${esc(e.source)}</td><td class="r muted">${when(e.since, ctx.now())}</td></tr>`,
+      )
+      .join("")}</tbody></table>`;
+    const nextHref = list.next_before ? `?${new URLSearchParams({ ...(reason ? { reason } : {}), ...(look ? { q: look } : {}), before: list.next_before })}` : "";
+    const overrideList = overrides.length
+      ? `<div class="alert warn" style="margin:0 0 16px">${icon("alert")}<div><b>${overrides.length === 5 ? "5+" : overrides.length} recent override${overrides.length === 1 ? "" : "s"}.</b> Someone sent to people on this list. Each one is in <a href="/app/logs/activity"><u>Activity</u></a>. Messaging people who asked to stop lowers your quality rating and can get the number blocked.</div></div>`
+      : "";
+    const forms = admin
+      ? `<div class="grid g2" style="margin-top:24px">
+<div class="card"><div class="hd"><div><h2>Add numbers</h2><p>Paste one number per line, with country code. Up to 1,000 at a time.</p></div></div><div class="bd"><form method="post" action="/app/do-not-contact">${csrfField(csrf)}
+<label class="field"><span>Numbers</span><textarea name="numbers" rows="4" required placeholder="+91 98765 43210&#10;+1 415 555 0123"></textarea></label>
+<div class="row"><label class="field" style="flex:1;min-width:150px"><span>Block</span><select name="scope"><option value="all">Everything you start</option><option value="marketing">Marketing only</option></select></label>
+<label class="field" style="flex:1;min-width:150px"><span>Reason</span><select name="reason"><option value="imported">Imported list</option><option value="opted_out">Asked to stop</option><option value="complaint">Complaint</option><option value="manual">Other</option></select></label></div>
+<label class="field"><span>Source</span><input name="source" required minlength="3" placeholder="e.g. Mailchimp unsubscribes, Nov 2026"></label>
+<button class="btn solid">Add to list</button></form></div></div>
+<div class="card"><div class="hd"><div><h2>Remove a number</h2><p>Only if the person asked to hear from you again, or was added by mistake. Recorded in Activity.</p></div></div><div class="bd"><form method="post" action="/app/do-not-contact/remove">${csrfField(csrf)}
+<label class="field"><span>Number</span><input name="wa_id" required placeholder="+91 98765 43210"></label>
+<label class="field"><span>Why</span><input name="reason" required minlength="3" placeholder="e.g. re-subscribed on our website"></label>
+<button class="btn">Remove from list</button></form></div></div></div>`
+      : "";
+    const body = `${pageHead("Do not contact", "People your numbers won't message. Shared by every number in this workspace.")}
+${overrideList}
+<div class="card" style="margin-bottom:16px"><div class="bd small ink2" style="line-height:1.6">People who reply <b>STOP</b> (or the same in several languages) or turn off your marketing in WhatsApp are added automatically, and taken off if they reply <b>START</b>. Sends to anyone here are refused. Your agent can override one send if you insist, but it's logged and it hurts your number's quality. Replies to people who message you first are always allowed.</div></div>
+${filters}
+<div class="card">${list.entries.length ? table : empty(look || reason ? "No matches" : "Nobody on the list yet", look || reason ? "Try another number or reason." : "People who reply STOP land here automatically. Ask your agent to import your existing unsubscribe list.")}${nextHref ? `<div class="more"><a class="btn sm" href="${esc(nextHref)}">Older</a></div>` : ""}</div>
+${forms}`;
+    await page(req, res, { title: "Do not contact", active: "ban", body, flash, status });
+  };
+  r.get("/do-not-contact", (req, res) => dncPage(req, res));
+  const dncAction = (fn: (req: Request) => Promise<Flash>) => async (req: Request, res: Response) => {
+    try {
+      adminOnly(req);
+      await dncPage(req, res, await fn(req));
+    } catch (e) {
+      await dncPage(req, res, { tone: "bad", text: e instanceof AppError ? e.message : "Something went wrong." }, 400);
+    }
+  };
+  r.post(
+    "/do-not-contact",
+    dncAction(async (req) => {
+      const u = (req as AuthedReq).user;
+      const numbers = String(req.body.numbers ?? "")
+        .split(/[\n,;]+/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (!numbers.length) throw new AppError("invalid", "Add at least one number.");
+      const scope = req.body.scope === "marketing" ? "marketing" : "all";
+      const reason = (["imported", "opted_out", "complaint", "manual"] as const).find((x) => x === req.body.reason) ?? "manual";
+      const source = String(req.body.source ?? "").trim();
+      if (source.length < 3) throw new AppError("invalid", "Say where this list came from.");
+      const r2 = await compliance.addSuppressions(ctx, u.accountId, actorOf(req), { wa_ids: numbers, scope, reason, source });
+      const bits = [`${r2.added} added`, r2.widened ? `${r2.widened} widened to everything` : "", r2.already_listed ? `${r2.already_listed} already on the list` : "", r2.invalid.length ? `${r2.invalid.length} not valid numbers` : ""].filter(Boolean);
+      return { tone: r2.invalid.length ? "warn" : "ok", text: bits.join(" · ") + "." };
+    }),
+  );
+  r.post(
+    "/do-not-contact/remove",
+    dncAction(async (req) => {
+      const u = (req as AuthedReq).user;
+      const why = String(req.body.reason ?? "").trim();
+      if (why.length < 3) throw new AppError("invalid", "Say why you're removing them.");
+      const r2 = await compliance.liftSuppression(ctx, u.accountId, actorOf(req), String(req.body.wa_id ?? ""), why);
+      return { tone: r2.warning ? "warn" : "ok", text: `Removed +${r2.wa_id}.${r2.warning ? " " + r2.warning : ""}` };
+    }),
+  );
 
   const webhooksPage = async (req: Request, res: Response, flash?: Flash, status = 200) => {
     const u = (req as AuthedReq).user;
@@ -851,14 +947,15 @@ interface Suggestion {
   text: string;
   hot?: boolean;
 }
-function suggest(nums: Awaited<ReturnType<typeof data.numbersOverview>>, failing: { url: string }[], restricted: boolean): Suggestion[] {
+function suggest(nums: Awaited<ReturnType<typeof data.numbersOverview>>, failing: { url: string }[], restricted: boolean, st: setup.SetupStatus): Suggestion[] {
   const out: Suggestion[] = [];
+  if (!st.complete && st.next) out.push({ text: `Continue setting up WhatsApp on waba.cloud and take me through the next step (${st.next.title.toLowerCase()}).`, hot: true });
   if (restricted) out.push({ text: "Why is my waba.cloud account restricted, and what should I change?", hot: true });
   for (const e of failing.slice(0, 1)) out.push({ text: `My webhook to ${hostOf(e.url)} is failing. Look at the recent deliveries and tell me why.`, hot: true });
   for (const n of nums.filter((x) => x.qualityRating === "RED" || x.qualityRating === "YELLOW" || x.sendingPausedReason).slice(0, 1))
     out.push({ text: `The quality of ${n.displayPhoneNumber ?? "my number"} dropped. What caused it and how do I recover?`, hot: true });
   if (!nums.length) {
-    out.push({ text: "Connect a WhatsApp number to my waba.cloud account." });
+    if (st.complete || !st.next) out.push({ text: "Connect a WhatsApp number to my waba.cloud account." });
     out.push({ text: "Connect my existing WhatsApp Business app number and keep using the app." });
   } else {
     out.push({ text: "Send a test message to my own WhatsApp number." });
@@ -891,3 +988,41 @@ ta.addEventListener('input',upd);upd();
 document.querySelectorAll('[data-fill]').forEach(function(b){b.addEventListener('click',function(){ta.value=b.dataset.fill;upd();ta.focus()})});
 var c=document.getElementById('copyask');c.addEventListener('click',function(){navigator.clipboard.writeText(full()).then(function(){var o=c.innerHTML;c.textContent='Copied';setTimeout(function(){c.innerHTML=o},1400)})});
 })();`;
+
+const WHO: Record<string, string> = { agent: "Your agent", human: "You", meta: "Meta" };
+const HUMAN_HINT: Partial<Record<setup.StepId, string>> = {
+  connect_whatsapp: "Ask your agent to connect a number. You'll log in to Facebook and pick the number; nobody can do that part for you.",
+  payment_method: `Add a card in <a href="https://business.facebook.com/wa/manage/home/" target="_blank" rel="noopener"><u>WhatsApp Manager</u></a>. Meta bills you directly for template messages; replies within 24h are free. Then tell your agent it's done.`,
+  business_verification: `Start Business verification in <a href="https://business.facebook.com/settings/security" target="_blank" rel="noopener"><u>Meta Security Center</u></a> to raise how many people you can message each day.`,
+};
+
+function setupCard(st: setup.SetupStatus) {
+  const shown = st.steps.filter((x) => x.status !== "not_needed");
+  const items = shown
+    .map((x) => {
+      const isNext = st.next?.step === x.id;
+      const ic = x.status === "done" ? icon("check") : x.status === "waiting" ? icon("clock") : x.status === "skipped" ? icon("skip") : icon("circle");
+      const hint = x.status === "done" || x.status === "skipped" ? "" : x.who === "human" ? (HUMAN_HINT[x.id] ?? "") : x.who === "meta" ? esc(x.how ?? "") : isNext ? esc(x.why) : "";
+      const tag =
+        x.status === "done"
+          ? ""
+          : x.status === "waiting"
+            ? badge(x.who === "human" ? "In progress" : "Waiting on Meta", "warn")
+            : x.status === "skipped"
+              ? badge("Skipped", "muted")
+              : badge(WHO[x.who] ?? x.who, x.who === "human" ? "info" : "muted", false);
+      return `<li class="${x.status}${isNext ? " next" : ""}"><span class="ic">${ic}</span><div style="min-width:0"><div class="t">${esc(x.title)}${x.required ? "" : ` <span class="muted small">· optional</span>`}</div>${hint ? `<div class="how">${hint}</div>` : ""}</div><span class="who">${tag}</span></li>`;
+    })
+    .join("");
+  return `<div class="card" style="margin-bottom:20px"><div class="hd"><div><h2>Finish setup · ${esc(st.progress)}</h2><p>Your agent does most of this. Steps marked <b>You</b> need you${st.waiting_on_human.length ? ` (${st.waiting_on_human.length} now)` : ""}.</p></div></div><ul class="checklist">${items}</ul></div>`;
+}
+
+const REASON_LABEL: Record<compliance.SuppressionReason, string> = {
+  opted_out: "Asked to stop",
+  blocked: "Blocked",
+  complaint: "Complaint",
+  imported: "Imported list",
+  erased: "Erased",
+  manual: "Added by hand",
+};
+const reasonTone = (r: compliance.SuppressionReason) => (r === "opted_out" || r === "blocked" || r === "complaint" ? "warn" : r === "erased" ? "bad" : "muted");

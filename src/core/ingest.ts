@@ -4,6 +4,7 @@ import type { Ctx } from "../context.js";
 import { schema } from "../db/client.js";
 import { hmacSha256Hex, safeEqual } from "../lib/crypto.js";
 import { newId, sha256 } from "../lib/ids.js";
+import { handleInboundKeyword, handleMarketingStopped } from "./compliance.js";
 import { emitEvent, type EventType } from "./events.js";
 import { upsertContact } from "./messages.js";
 
@@ -98,9 +99,8 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
           `in:${m.id}`,
         );
         // "STOP"-style opt-outs: record them so marketing is blocked automatically.
-        const text: string = m.text?.body ?? m.button?.text ?? "";
-        if (/^\s*(stop|unsubscribe|opt[\s-]?out)\s*$/i.test(text)) {
-          await upsertContact(ctx, accountId, pnId!, from, { optedOutAt: ctx.now() });
+        const text: string = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? "";
+        if (text && (await handleInboundKeyword(ctx, { accountId, wabaId: waba.wabaId, phoneNumberId: pnId!, waId: from, text, wamid: m.id })) === "stop") {
           await evaluateHealth(ctx, accountId);
         }
       }
@@ -124,6 +124,12 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
           },
           `st:${s.id}:${status}`,
         );
+      }
+      for (const s of value.statuses ?? []) {
+        // 131050: the person turned off marketing from this business in WhatsApp. Keep them off our sends too.
+        if (s.status === "failed" && (s.errors ?? []).some((e: { code?: number }) => Number(e.code) === 131050) && (s.recipient_id ?? s.recipient_user_id)) {
+          await handleMarketingStopped(ctx, { accountId, wabaId: waba.wabaId, phoneNumberId: pnId!, waId: String(s.recipient_id ?? s.recipient_user_id), wamid: s.id });
+        }
       }
       if ((value.statuses ?? []).some((s: { status: string }) => s.status === "failed")) await evaluateHealth(ctx, accountId);
       return;

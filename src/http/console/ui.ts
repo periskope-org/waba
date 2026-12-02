@@ -24,6 +24,10 @@ const ICON_PATHS: Record<string, string> = {
   shield: `<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/>`,
   spark: `<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>`,
   menu: `<path d="M4 7h16M4 12h16M4 17h16"/>`,
+  ban: `<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>`,
+  circle: `<circle cx="12" cy="12" r="8"/>`,
+  clock: `<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>`,
+  skip: `<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12h7"/>`,
   alert: `<path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.1"/>`,
 };
 export const icon = (name: keyof typeof ICON_PATHS | string, cls = "i") =>
@@ -166,6 +170,12 @@ pre.json{margin:0;padding:14px;background:var(--bg1);border:1px solid var(--line
 .empty{padding:40px 20px;text-align:center}.empty-t{font-weight:600;font-size:15px}.empty p{color:var(--ink2);font-size:14px;max-width:440px;margin:6px auto 16px}
 .kv{display:grid;grid-template-columns:160px minmax(0,1fr);gap:10px 16px;font-size:14px;margin:0}
 .kv dt{color:var(--muted)}.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.checklist{list-style:none;margin:0;padding:0}.checklist li{display:flex;gap:12px;align-items:flex-start;padding:12px 18px;border-top:1px solid var(--line)}.checklist li:first-child{border-top:0}
+.checklist .ic{flex:none;width:22px;height:22px;border-radius:99px;display:grid;place-items:center;margin-top:1px;color:var(--muted)}.checklist .ic .i{width:18px;height:18px}
+.checklist li.done .ic{background:var(--green-bg);color:var(--green-ink)}.checklist li.done .ic .i{width:14px;height:14px}
+.checklist li.waiting .ic{color:var(--warn)}.checklist li.next{background:var(--bg1)}
+.checklist .t{font-size:14px;font-weight:550}.checklist li.done .t,.checklist li.skipped .t,.checklist li.not_needed .t{color:var(--muted);font-weight:450}
+.checklist .how{font-size:13px;color:var(--ink2);margin-top:4px;line-height:1.5}.checklist .who{margin-left:auto;flex:none}
 .meter{height:6px;border-radius:99px;background:var(--bg2);overflow:hidden;margin-top:8px}.meter i{display:block;height:100%;background:var(--green);border-radius:99px}
 .meter.warn i{background:var(--warn)}.meter.bad i{background:var(--bad)}
 .more{display:flex;justify-content:center;padding:14px}
@@ -208,6 +218,7 @@ pre.json{margin:0;padding:14px;background:var(--bg1);border:1px solid var(--line
 const NAV = [
   ["home", "/app", "Home"],
   ["logs", "/app/logs", "Logs"],
+  ["ban", "/app/do-not-contact", "Do not contact"],
   ["webhooks", "/app/webhooks", "Webhooks"],
   ["api", "/app/api", "API"],
   ["team", "/app/team", "Team"],

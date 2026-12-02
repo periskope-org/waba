@@ -99,9 +99,9 @@ describe("Meta webhook ingest", () => {
     });
     await processMetaPayload(t.ctx, inbound("14155550123", "STOP", "wamid.stop"));
     const evs = (await pollEvents(t.ctx, actor.accountId, {})).events;
-    expect(evs.map((e) => e.type)).toEqual(["message.echo", "message.received"]);
+    expect(evs.map((e) => e.type)).toEqual(["message.echo", "message.received", "contact.opted_out"]);
     const c = await msg.contactInfo(t.ctx, actor.accountId, "222", "14155550123");
-    expect(c.opted_out_at).not.toBeNull();
+    expect(c.do_not_contact).toMatchObject({ reason: "opted_out", scope: "marketing" });
   });
 });
 

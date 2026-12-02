@@ -38,6 +38,12 @@ npm test                        # set TEST_DATABASE_URL to also run against real
 ```
 Production: Postgres (`DATABASE_URL`), `EMAIL_PROVIDER=resend`, HTTPS `PUBLIC_URL`. `docker compose up` runs Postgres, the web node and a separate webhook worker (`RUN_WORKER_IN_PROCESS=false` on web nodes; workers scale horizontally with `SKIP LOCKED`).
 
+## Guided setup and the do-not-contact list
+
+- `setup_status` builds the setup checklist from live data: the interview (`setup_profile_set`), connecting a number through Meta, registration, receiving events, business profile, payment method, business verification, display name, contacts and consent, templates and a test message. Each step says who does it (agent, human or Meta) and how. Steps we can't observe can be confirmed with `setup_step_confirm`. The console home shows the same checklist until setup is complete.
+- Each workspace has one do-not-contact list, shared by all its numbers (`suppressions` table). STOP-style replies and Meta error 131050 add people automatically; START lifts a STOP the person sent. `suppression_add` / `suppression_remove` / `suppression_list` manage it, `contact_import_opt_ins` imports consent (skipping listed people), and `contact_erase` handles deletion requests.
+- Sends to listed people fail with `do_not_contact`. `override_suppression_reason` lets a send through; every override is in the activity log and the console flags it.
+
 ## Console
 Sign in at `/login` (on the site host, e.g. waba.cloud) with an email code, or with Google when `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are set (authorized redirect URI: `https://<site>/login/google/callback`). The console at `/app` shows each number's status and guardrails, logs (messages, webhook deliveries, activity, API requests), webhooks, API keys and connected AI apps, team and account. Roles: owner, admin (manages keys, webhooks, team), member (read-only, sees message content). API request bodies are kept 7 days with message text masked unless revealed (audit-logged); rows 30 days.
 
