@@ -23,8 +23,8 @@ describe("site", () => {
     const html = await fetch(base + "/", { headers: { accept: "text/html,*/*" } });
     expect(html.headers.get("content-type")).toMatch(/text\/html/);
     const body = await html.text();
-    expect(body).toContain("Add to Claude");
-    expect(body).toContain("Add to ChatGPT");
+    expect(body).toContain("WhatsApp Cloud API");
+    expect(body).toContain("Contact sales");
     expect(body).toContain("Copy instructions");
     expect(body).toContain('rel="alternate" type="text/markdown"');
 
