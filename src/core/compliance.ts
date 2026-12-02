@@ -5,13 +5,14 @@
  * caller gives an override reason; overrides are allowed (the business decides) but logged and
  * warned about, because messaging people who asked to stop is what gets numbers blocked by Meta.
  */
-import { and, desc, eq, inArray, isNull, lt, sql, count, gt } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql, count, gt } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { AppError } from "../lib/errors.js";
 import { audit, actorLabel } from "./accounts.js";
 import { emitEvent } from "./events.js";
+import { allIds, idsWhere, isBsuid, isValidRecipient, recipientKey } from "./identity.js";
 
 const { suppressions, contacts, messages, events, apiRequests } = schema;
 
@@ -23,8 +24,8 @@ export const REASONS: SuppressionReason[] = ["opted_out", "blocked", "complaint"
 export const CUSTOMER_REASONS: SuppressionReason[] = ["opted_out", "blocked", "complaint"];
 export const MAX_BATCH = 1000;
 
-/** Phone numbers become digits only; anything else (a business-scoped user id) is kept as is. */
-export const normRecipient = (s: string) => (/^[+\d\s().-]+$/.test(s.trim()) ? s.replace(/[^\d]/g, "") : s.trim());
+/** Phone numbers become digits only; business-scoped user ids (BSUIDs) are kept exactly. */
+export const normRecipient = recipientKey;
 
 // Replies that mean "stop", in the languages our customers most often see. Whole message only,
 // so "please don't stop the order" never opts anyone out. Deliberately not "cancel" or "end":
@@ -36,8 +37,10 @@ const START_RE = /^\s*(start|unstop|subscribe|opt[\s-]?in|resume|alta|volver)\s*
 export const isStopReply = (text: string) => STOP_RE.test(text);
 export const isStartReply = (text: string) => START_RE.test(text);
 
+/** The person's active entry, matching their phone number or their WhatsApp user id (and any id linked to either). */
 export async function activeSuppression(ctx: Ctx, accountId: string, waId: string) {
-  return ctx.db.query.suppressions.findFirst({ where: and(eq(suppressions.accountId, accountId), eq(suppressions.waId, waId), isNull(suppressions.liftedAt)) });
+  const ids = await allIds(ctx, accountId, recipientKey(waId));
+  return ctx.db.query.suppressions.findFirst({ where: and(eq(suppressions.accountId, accountId), idsWhere(ids), isNull(suppressions.liftedAt)) });
 }
 
 /** Whether a suppression stops this send. Replies inside a window the customer opened are always allowed. */
@@ -47,6 +50,7 @@ export function suppressionBlocks(s: Suppression, send: { marketing: boolean; bu
 
 export const publicSuppression = (s: Suppression) => ({
   wa_id: s.waId,
+  ...(s.userId && s.userId !== s.waId ? { user_id: s.userId } : {}),
   scope: s.scope,
   reason: s.reason,
   source: s.source,
@@ -94,7 +98,7 @@ export async function addSuppressions(
 ) {
   if (input.wa_ids.length > MAX_BATCH) throw new AppError("too_many", `At most ${MAX_BATCH} numbers per call.`, "Split the list into batches.");
   const ids = [...new Set(input.wa_ids.map(normRecipient))];
-  const invalid = ids.filter((w) => /^\d+$/.test(w) && (w.length < 7 || w.length > 15));
+  const invalid = ids.filter((w) => !isValidRecipient(w));
   const valid = ids.filter((w) => w && !invalid.includes(w));
   let added = 0;
   let updated = 0;
@@ -104,9 +108,10 @@ export async function addSuppressions(
   for (const waId of valid) {
     const e = existing.find((x) => x.waId === waId);
     if (!e) {
+      const linked = (await allIds(ctx, accountId, waId)).find((x) => x !== waId && isBsuid(x)) ?? (isBsuid(waId) ? waId : null);
       await ctx.db
         .insert(suppressions)
-        .values({ id: newId("sup"), accountId, waId, scope: input.scope, reason: input.reason, source: input.source, createdBy: by, createdAt: now, updatedAt: now })
+        .values({ id: newId("sup"), accountId, waId, userId: linked, scope: input.scope, reason: input.reason, source: input.source, createdBy: by, createdAt: now, updatedAt: now })
         .onConflictDoNothing();
       added++;
     } else if (e.liftedAt) {
@@ -147,7 +152,7 @@ export async function listSuppressions(
   const conds = [eq(suppressions.accountId, accountId)];
   if (!q.include_lifted) conds.push(isNull(suppressions.liftedAt));
   if (q.reason) conds.push(eq(suppressions.reason, q.reason));
-  if (q.wa_id) conds.push(eq(suppressions.waId, normRecipient(q.wa_id)));
+  if (q.wa_id) conds.push(idsWhere(await allIds(ctx, accountId, normRecipient(q.wa_id)))!);
   if (q.before && !Number.isNaN(Date.parse(q.before))) conds.push(lt(suppressions.createdAt, new Date(q.before)));
   const limit = Math.min(q.limit ?? 100, 1000);
   const rows = await ctx.db.select().from(suppressions).where(and(...conds)).orderBy(desc(suppressions.createdAt)).limit(limit);
@@ -245,8 +250,8 @@ export async function importOptIns(
   const out = { recorded: 0, skipped_do_not_contact: [] as string[], invalid: [] as Array<{ wa_id: string; why: string }> };
   for (const r of rows) {
     const waId = normRecipient(r.wa_id);
-    if (!/^\d{7,15}$/.test(waId)) {
-      out.invalid.push({ wa_id: r.wa_id, why: "not an international phone number" });
+    if (!isValidRecipient(waId)) {
+      out.invalid.push({ wa_id: r.wa_id, why: "not an international phone number or WhatsApp user id" });
       continue;
     }
     if (!r.source || r.source.trim().length < 3) {
@@ -284,11 +289,14 @@ export async function importOptIns(
 export async function eraseContact(ctx: Ctx, actor: Actor, waIdRaw: string) {
   const waId = normRecipient(waIdRaw);
   const accountId = actor.accountId;
+  // Everything keyed by any of the person's ids: phone number and WhatsApp user id.
+  const ids = await allIds(ctx, accountId, waId);
+  const plus = ids.filter((x) => /^\d+$/.test(x)).map((x) => "+" + x);
   const redacted = { redacted: true, at: ctx.now().toISOString() };
   const msgs = await ctx.db
     .update(messages)
     .set({ payload: redacted, error: null, updatedAt: ctx.now() })
-    .where(and(eq(messages.accountId, accountId), eq(messages.waId, waId)))
+    .where(and(eq(messages.accountId, accountId), or(inArray(messages.waId, ids), inArray(messages.userId, ids))))
     .returning({ id: messages.id });
   const evs = await ctx.db
     .update(events)
@@ -296,16 +304,26 @@ export async function eraseContact(ctx: Ctx, actor: Actor, waIdRaw: string) {
     .where(
       and(
         eq(events.accountId, accountId),
-        sql`(${events.data} ->> 'from' = ${waId} OR ${events.data} ->> 'recipient' = ${waId} OR ${events.data} ->> 'wa_id' = ${waId})`,
+        or(
+          inArray(sql`${events.data} ->> 'from'`, ids),
+          inArray(sql`${events.data} ->> 'recipient'`, ids),
+          inArray(sql`${events.data} ->> 'wa_id'`, ids),
+          inArray(sql`${events.data} ->> 'user_id'`, ids),
+          inArray(sql`${events.data} ->> 'recipient_user_id'`, ids),
+        ),
       ),
     )
     .returning({ id: events.id });
   await ctx.db
     .update(apiRequests)
     .set({ request: null, response: null })
-    .where(and(eq(apiRequests.accountId, accountId), sql`(${apiRequests.request} ->> 'to' = ${waId} OR ${apiRequests.request} ->> 'wa_id' = ${waId} OR ${apiRequests.request} ->> 'to' = ${"+" + waId})`));
-  const cts = await ctx.db.delete(contacts).where(and(eq(contacts.accountId, accountId), eq(contacts.waId, waId))).returning({ id: contacts.id });
-  await addSuppressions(ctx, accountId, actorLabel(actor), { wa_ids: [waId], scope: "all", reason: "erased", source: "erasure request" });
+    .where(and(eq(apiRequests.accountId, accountId), or(inArray(sql`${apiRequests.request} ->> 'to'`, [...ids, ...plus]), inArray(sql`${apiRequests.request} ->> 'wa_id'`, ids))));
+  const cts = await ctx.db.delete(contacts).where(and(eq(contacts.accountId, accountId), or(inArray(contacts.waId, ids), inArray(contacts.userId, ids)))).returning({ id: contacts.id });
+  // Keep them listed under their phone number when we know it, with their user id alongside.
+  const primary = ids.find((x) => /^\d+$/.test(x)) ?? waId;
+  await addSuppressions(ctx, accountId, actorLabel(actor), { wa_ids: [primary], scope: "all", reason: "erased", source: "erasure request" });
+  const bsuid = ids.find((x) => x !== primary && isBsuid(x));
+  if (bsuid) await ctx.db.update(suppressions).set({ userId: bsuid }).where(and(eq(suppressions.accountId, accountId), eq(suppressions.waId, primary)));
   await audit(ctx, accountId, actorLabel(actor), "contact.erased", waId, { messages: msgs.length, events: evs.length });
   return {
     wa_id: waId,

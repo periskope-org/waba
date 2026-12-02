@@ -200,7 +200,7 @@ export class Graph {
 
   // ── Messaging ──
   sendMessage(pnId: string, token: string, body: Record<string, unknown>) {
-    return this.call<{ messages: { id: string; message_status?: string }[]; contacts?: { input: string; wa_id: string }[] }>(
+    return this.call<{ messages: { id: string; message_status?: string }[]; contacts?: { input: string; wa_id?: string; user_id?: string }[] }>(
       "POST",
       `/${pnId}/messages`,
       token,

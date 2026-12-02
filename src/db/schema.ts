@@ -257,6 +257,9 @@ export const contacts = pgTable(
     phoneNumberId: text("phone_number_id").notNull(),
     waId: text("wa_id").notNull(),
     profileName: text("profile_name"),
+    /** Business-scoped user id (BSUID, e.g. "US.1349…"). wa_id is the phone when known, otherwise this id. */
+    userId: text("user_id"),
+    username: text("username"),
     lastInboundAt: ts("last_inbound_at"),
     optInAt: ts("opt_in_at"),
     optInSource: text("opt_in_source"),
@@ -264,7 +267,7 @@ export const contacts = pgTable(
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("contacts_unique").on(t.phoneNumberId, t.waId), index("contacts_optout_idx").on(t.accountId, t.optedOutAt)],
+  (t) => [uniqueIndex("contacts_unique").on(t.phoneNumberId, t.waId), index("contacts_optout_idx").on(t.accountId, t.optedOutAt), index("contacts_user_idx").on(t.accountId, t.userId)],
 );
 
 export const messages = pgTable(
@@ -274,6 +277,8 @@ export const messages = pgTable(
     accountId: text("account_id").notNull().references(() => accounts.id),
     phoneNumberId: text("phone_number_id").notNull(),
     waId: text("wa_id").notNull(),
+    /** BSUID of the customer, when Meta sent one. */
+    userId: text("user_id"),
     /** in = from customer, out = sent via API, echo = sent from the WhatsApp Business app (coexistence). */
     direction: text("direction", { enum: ["in", "out", "echo"] }).notNull(),
     wamid: text("wamid").unique(),
@@ -483,6 +488,8 @@ export const suppressions = pgTable(
     id: text("id").primaryKey(),
     accountId: text("account_id").notNull().references(() => accounts.id),
     waId: text("wa_id").notNull(),
+    /** The person's BSUID when known, so the entry matches whichever id a send uses. */
+    userId: text("user_id"),
     scope: text("scope", { enum: ["marketing", "all"] }).notNull(),
     reason: text("reason", { enum: ["opted_out", "blocked", "complaint", "imported", "erased", "manual"] }).notNull(),
     /** Where it came from, e.g. "replied 'STOP'", "import: shopify-unsubscribes.csv". */
@@ -494,7 +501,7 @@ export const suppressions = pgTable(
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("suppressions_unique").on(t.accountId, t.waId), index("suppressions_account_time_idx").on(t.accountId, t.createdAt)],
+  (t) => [uniqueIndex("suppressions_unique").on(t.accountId, t.waId), index("suppressions_account_time_idx").on(t.accountId, t.createdAt), index("suppressions_user_idx").on(t.accountId, t.userId)],
 );
 
 // ───────────────────────────── Broadcasts ─────────────────────────────

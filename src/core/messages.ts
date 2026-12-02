@@ -1,4 +1,4 @@
-import { and, eq, desc, lt } from "drizzle-orm";
+import { and, eq, desc, lt, or } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -8,12 +8,14 @@ import { MetaApiError } from "../meta/graph.js";
 import { defaultPhone, phoneFor } from "./waba.js";
 import { findTemplate } from "./templates.js";
 import { audit, actorLabel } from "./accounts.js";
+import { isBsuid, isValidRecipient, linkIdentity, recipientKey } from "./identity.js";
 import { activeSuppression, addSuppressions, checkSuppression, liftSuppression, publicSuppression } from "./compliance.js";
 
 const { messages, contacts, accounts } = schema;
 export const SERVICE_WINDOW_MS = 24 * 3600_000;
 
-export const normalizeWaId = (to: string) => to.replace(/[^\d]/g, "");
+/** Phone numbers become digits; business-scoped user ids (BSUIDs) are kept exactly. */
+export const normalizeWaId = recipientKey;
 
 export type OutboundMessage =
   | { type: "text"; text: string; preview_url?: boolean }
@@ -74,7 +76,8 @@ function templateComponents(m: Extract<OutboundMessage, { type: "template" }>): 
 
 function toMetaPayload(input: SendInput, to: string): Record<string, unknown> {
   const m = input.message;
-  const base: Record<string, unknown> = { recipient_type: "individual", to, type: m.type };
+  // A BSUID goes in `recipient`; a phone number in `to`.
+  const base: Record<string, unknown> = { recipient_type: "individual", ...(isBsuid(to) ? { recipient: to } : { to }), type: m.type };
   if (input.reply_to) base.context = { message_id: input.reply_to };
   switch (m.type) {
     case "text":
@@ -104,7 +107,7 @@ function toMetaPayload(input: SendInput, to: string): Record<string, unknown> {
 }
 
 async function contactFor(ctx: Ctx, accountId: string, phoneNumberId: string, waId: string) {
-  return ctx.db.query.contacts.findFirst({ where: and(eq(contacts.phoneNumberId, phoneNumberId), eq(contacts.waId, waId)) });
+  return ctx.db.query.contacts.findFirst({ where: and(eq(contacts.phoneNumberId, phoneNumberId), or(eq(contacts.waId, waId), eq(contacts.userId, waId))) });
 }
 
 export async function upsertContact(
@@ -112,7 +115,7 @@ export async function upsertContact(
   accountId: string,
   phoneNumberId: string,
   waId: string,
-  patch: Partial<Pick<typeof contacts.$inferInsert, "profileName" | "lastInboundAt" | "optInAt" | "optInSource">>,
+  patch: Partial<Pick<typeof contacts.$inferInsert, "profileName" | "lastInboundAt" | "optInAt" | "optInSource" | "userId" | "username">>,
 ) {
   await ctx.db
     .insert(contacts)
@@ -145,8 +148,9 @@ const publicMessage = (m: typeof messages.$inferSelect) => ({
  */
 export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
   const { phone, waba, token } = await defaultPhone(ctx, actor.accountId, input.phone_number_id);
-  const to = normalizeWaId(input.to);
-  if (to.length < 7 || to.length > 15) throw new AppError("invalid_recipient", `'${input.to}' is not a valid phone number.`, "Use the full international number, e.g. +14155550123.");
+  let to = normalizeWaId(input.to);
+  if (!isValidRecipient(to))
+    throw new AppError("invalid_recipient", `'${input.to}' is not a valid phone number or WhatsApp user id.`, "Use the full international number (e.g. +14155550123) or the user_id from their message (e.g. US.13491208655302741918), exactly as received.");
 
   if (input.idempotency_key) {
     const prior = await ctx.db.query.messages.findFirst({ where: and(eq(messages.accountId, actor.accountId), eq(messages.idempotencyKey, input.idempotency_key)) });
@@ -155,6 +159,8 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
 
   const m = input.message;
   const contact = await contactFor(ctx, actor.accountId, phone.phoneNumberId, to);
+  // Sending to someone's user id when we know their phone: use the phone (Meta's advice, and authentication templates need it).
+  if (contact && contact.waId !== to && !isBsuid(contact.waId)) to = contact.waId;
   let warning: string | null = null;
 
   let marketing = false;
@@ -165,6 +171,8 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
     if (!t) throw new AppError("template_not_found", `No template '${m.template_name}' in ${m.language}.`, "Call template_list to see available templates and languages.");
     if (t.status !== "APPROVED") throw new AppError("template_not_approved", `Template '${m.template_name}' is ${t.status}.`, "Only APPROVED templates can be sent. Check template_get for the reason.");
     marketing = t.category === "MARKETING";
+    if (t.category === "AUTHENTICATION" && isBsuid(to))
+      throw new AppError("phone_required", "Authentication templates can only go to a phone number, and this person is only known by their WhatsApp user id.", "Ask them for their number, or send a template with a request-contact-info button so they can share it.", 400);
     businessInitiated = !windowOpen;
     // Account-level restrictions and limits first: they explain more than a per-contact rule would.
     await checkSend(ctx, actor.accountId, { phoneNumberId: phone.phoneNumberId, waId: to, marketing, businessInitiated });
@@ -205,6 +213,7 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
       accountId: actor.accountId,
       phoneNumberId: phone.phoneNumberId,
       waId: to,
+      userId: isBsuid(to) ? to : (contact?.userId ?? null),
       direction: "out",
       type: m.type,
       payload,
@@ -217,6 +226,8 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
   try {
     const res = await ctx.graph.sendMessage(phone.phoneNumberId, token, payload);
     const wamid = res.messages[0]?.id ?? null;
+    const who = res.contacts?.[0];
+    if (who?.user_id) await linkIdentity(ctx, actor.accountId, phone.phoneNumberId, { waId: who.wa_id ?? (isBsuid(to) ? null : to), userId: who.user_id });
     const [upd] = await ctx.db.update(messages).set({ wamid, status: "accepted", updatedAt: ctx.now() }).where(eq(messages.id, row!.id)).returning();
     await audit(ctx, actor.accountId, actorLabel(actor), "message.sent", wamid ?? row!.id, { to, type: m.type });
     return { ...publicMessage(upd!), ...(warning ? { warning } : {}), next: "Delivery updates arrive as message.sent / delivered / read / failed events." };
@@ -236,7 +247,7 @@ export async function markRead(ctx: Ctx, actor: Actor, phoneNumberId: string, wa
 export async function listMessages(ctx: Ctx, accountId: string, q: { phoneNumberId?: string; waId?: string; before?: string; limit?: number }) {
   const conds = [eq(messages.accountId, accountId)];
   if (q.phoneNumberId) conds.push(eq(messages.phoneNumberId, q.phoneNumberId));
-  if (q.waId) conds.push(eq(messages.waId, normalizeWaId(q.waId)));
+  if (q.waId) conds.push(or(eq(messages.waId, normalizeWaId(q.waId)), eq(messages.userId, normalizeWaId(q.waId)))!);
   if (q.before) conds.push(lt(messages.createdAt, new Date(q.before)));
   const rows = await ctx.db.select().from(messages).where(and(...conds)).orderBy(desc(messages.createdAt)).limit(Math.min(q.limit ?? 30, 100));
   return rows.map(publicMessage);
@@ -258,7 +269,10 @@ export async function contactInfo(ctx: Ctx, accountId: string, phoneNumberId: st
   const dnc = await activeSuppression(ctx, accountId, normalizeWaId(waId));
   return {
     phone_number_id: phone.phoneNumberId,
-    wa_id: normalizeWaId(waId),
+    wa_id: c?.waId ?? normalizeWaId(waId),
+    user_id: c?.userId ?? (isBsuid(normalizeWaId(waId)) ? normalizeWaId(waId) : null),
+    username: c?.username ?? null,
+    phone_known: !!c && !isBsuid(c.waId) ? true : !isBsuid(normalizeWaId(waId)),
     profile_name: c?.profileName ?? null,
     last_inbound_at: c?.lastInboundAt?.toISOString() ?? null,
     service_window_open: open,

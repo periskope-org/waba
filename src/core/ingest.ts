@@ -8,6 +8,7 @@ import { handleInboundKeyword, handleMarketingStopped } from "./compliance.js";
 import { recordRecipientStatus } from "./broadcasts.js";
 import { emitEvent, type EventType } from "./events.js";
 import { upsertContact } from "./messages.js";
+import { bsuidChanged, linkIdentity } from "./identity.js";
 
 const { metaWebhookLog, wabas, phoneNumbers, messages, templates } = schema;
 
@@ -75,23 +76,42 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
 
   switch (field) {
     case "messages": {
-      const names = new Map<string, string>();
-      for (const c of value.contacts ?? []) names.set(c.wa_id ?? c.user_id, c.profile?.name);
+      // Usernames/BSUIDs: `from` (phone) can be missing; `from_user_id` (business-scoped id) is always there.
+      const people = new Map<string, { name?: string; username?: string }>();
+      for (const c of value.contacts ?? []) {
+        const p = { name: c.profile?.name, username: c.profile?.username };
+        if (c.wa_id) people.set(String(c.wa_id), p);
+        if (c.user_id) people.set(String(c.user_id), p);
+      }
       for (const m of value.messages ?? []) {
-        // Usernames/BSUIDs: `from` can be missing; fall back to the business-scoped user id.
-        const from: string = m.from ?? m.from_user_id;
+        const userId: string | undefined = m.from_user_id;
+        const person = people.get(userId ?? "") ?? people.get(m.from ?? "") ?? {};
+        if (m.type === "system" && (m.system?.type === "user_changed_number" || m.system?.type === "user_changed_user_id")) {
+          const next = m.system.user_id ?? userId;
+          const previous = m.system.previous_user_id;
+          if (previous && next && previous !== next) {
+            await bsuidChanged(ctx, accountId, previous, next);
+            await emit("contact.identity_changed", { previous_user_id: previous, user_id: next, reason: m.system.type, wa_id: m.from ?? null }, `idc:${m.id}`);
+          }
+        }
+        const from = (await linkIdentity(ctx, accountId, pnId!, { waId: m.from, userId, username: person.username }))!;
+        if (m.type === "contacts" && m.origin === "contact_request" && m.from && userId) {
+          await emit("contact.phone_shared", { wa_id: from, user_id: userId, username: person.username ?? null }, `ps:${m.id}`);
+        }
         const at = new Date(Number(m.timestamp) * 1000);
-        await upsertContact(ctx, accountId, pnId!, from, { profileName: names.get(from), lastInboundAt: at });
+        await upsertContact(ctx, accountId, pnId!, from, { profileName: person.name, lastInboundAt: at, ...(userId ? { userId } : {}), ...(person.username ? { username: person.username } : {}) });
         await ctx.db
           .insert(messages)
-          .values({ id: newId("msg"), accountId, phoneNumberId: pnId!, waId: from, direction: "in", wamid: m.id, type: m.type, payload: m, status: "received", createdAt: at })
+          .values({ id: newId("msg"), accountId, phoneNumberId: pnId!, waId: from, userId: userId ?? null, direction: "in", wamid: m.id, type: m.type, payload: m, status: "received", createdAt: at })
           .onConflictDoNothing();
         await emit(
           "message.received",
           {
             wamid: m.id,
             from,
-            profile_name: names.get(from) ?? null,
+            user_id: userId ?? null,
+            username: person.username ?? null,
+            profile_name: person.name ?? null,
             type: m.type,
             timestamp: at.toISOString(),
             message: m,
@@ -104,6 +124,13 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
         if (text && (await handleInboundKeyword(ctx, { accountId, wabaId: waba.wabaId, phoneNumberId: pnId!, waId: from, text, wamid: m.id })) === "stop") {
           await evaluateHealth(ctx, accountId);
         }
+      }
+      // Sent/delivered/read statuses carry the person's ids together: link them.
+      const statusKey = new Map<string, string>();
+      for (const s of value.statuses ?? []) {
+        const c = (s.contacts ?? value.contacts ?? []).find((x: { user_id?: string; wa_id?: string }) => x.user_id === s.recipient_user_id || (s.recipient_id && x.wa_id === s.recipient_id));
+        const key = await linkIdentity(ctx, accountId, pnId!, { waId: s.recipient_id ?? c?.wa_id, userId: s.recipient_user_id ?? c?.user_id, username: c?.profile?.username });
+        if (key) statusKey.set(s.id, key);
       }
       for (const s of value.statuses ?? []) {
         const status: string = s.status;
@@ -118,7 +145,8 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
           {
             wamid: s.id,
             status,
-            recipient: s.recipient_id ?? s.recipient_user_id,
+            recipient: statusKey.get(s.id) ?? s.recipient_id ?? s.recipient_user_id,
+            recipient_user_id: s.recipient_user_id ?? null,
             timestamp: new Date(Number(s.timestamp) * 1000).toISOString(),
             pricing: s.pricing ?? null,
             errors: s.errors ?? null,
@@ -130,7 +158,7 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
       for (const s of value.statuses ?? []) {
         // 131050: the person turned off marketing from this business in WhatsApp. Keep them off our sends too.
         if (s.status === "failed" && (s.errors ?? []).some((e: { code?: number }) => Number(e.code) === 131050) && (s.recipient_id ?? s.recipient_user_id)) {
-          await handleMarketingStopped(ctx, { accountId, wabaId: waba.wabaId, phoneNumberId: pnId!, waId: String(s.recipient_id ?? s.recipient_user_id), wamid: s.id });
+          await handleMarketingStopped(ctx, { accountId, wabaId: waba.wabaId, phoneNumberId: pnId!, waId: statusKey.get(s.id) ?? String(s.recipient_id ?? s.recipient_user_id), wamid: s.id });
         }
       }
       if ((value.statuses ?? []).some((s: { status: string }) => s.status === "failed")) await evaluateHealth(ctx, accountId);
@@ -139,7 +167,7 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
 
     case "smb_message_echoes": {
       for (const m of value.message_echoes ?? []) {
-        const to: string = m.to ?? m.to_user_id;
+        const to = (await linkIdentity(ctx, accountId, pnId!, { waId: m.to, userId: m.to_user_id }))!;
         await ctx.db
           .insert(messages)
           .values({ id: newId("msg"), accountId, phoneNumberId: pnId!, waId: to, direction: "echo", wamid: m.id, type: m.type, payload: m, status: "sent" })
@@ -188,7 +216,7 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
       let added = 0;
       for (const s of value.state_sync ?? []) {
         if (s.type !== "contact" || !s.contact) continue;
-        const waId = String(s.contact.phone_number ?? s.contact.user_id ?? "").replace(/\D/g, "");
+        const waId = await linkIdentity(ctx, accountId, pnId!, { waId: s.contact.phone_number, userId: s.contact.user_id });
         if (!waId) continue;
         if (s.action === "add") {
           await upsertContact(ctx, accountId, pnId!, waId, { profileName: s.contact.full_name ?? s.contact.first_name });

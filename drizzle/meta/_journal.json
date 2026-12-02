@@ -36,6 +36,13 @@
       "when": 1796222816528,
       "tag": "0004_broadcasts",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796224262847,
+      "tag": "0005_bsuid",
+      "breakpoints": true
     }
   ]
 }

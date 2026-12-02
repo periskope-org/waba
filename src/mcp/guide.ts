@@ -38,6 +38,12 @@ export const GUIDE = `# WhatsApp Business via MCP — agent guide
 - Retries: 10s, 1m, 5m, 30m, 2h, 5h, 10h, 24h, 24h. Endpoints failing continuously for 3 days are disabled (re-enable with \`webhook_update status=active\`, then \`webhook_replay\`).
 - Delivery is at-least-once and not strictly ordered; dedupe on \`webhook-id\` and order by \`cursor\`.
 
+## Usernames and user ids
+- Every customer has a WhatsApp user id scoped to this business (\`user_id\`, e.g. \`US.13491208655302741918\`). People who adopt a username may stop sharing their phone number, so a message can arrive with \`user_id\` and no phone.
+- \`from\` in \`message.received\` is the phone number when known, otherwise the user id. Send to either: \`message_send\` \`to\` takes a user id exactly as received.
+- We link a person's phone and user id whenever WhatsApp shows both, so history and the do-not-contact list follow them. \`contact_get\` shows \`user_id\`, \`username\` and \`phone_known\`.
+- Authentication templates need a phone number. To get one, add a request-contact-info button; \`contact.phone_shared\` fires when they share it. \`contact.identity_changed\` fires when WhatsApp regenerates someone's id.
+
 ## Templates
 - Validate with \`template_validate\` before \`template_create\`. Meta allows 100 creations/hour per WABA.
 - Bodies must not start/end with a variable, adjacent variables are rejected, every variable needs an example.

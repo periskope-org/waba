@@ -376,7 +376,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       "Marketing templates need a recorded opt-in. Pass idempotency_key so retries never double-send.",
     input: {
       phone_number_id: phoneId,
-      to: z.string().describe("Recipient in international format, e.g. +14155550123"),
+      to: z.string().describe("Recipient: international phone number (e.g. +14155550123), or the WhatsApp user id from their message (user_id, e.g. US.13491208655302741918) for people who only share a username. Use user ids exactly as received."),
       message: z
         .record(z.string(), z.any())
         .describe(
@@ -527,7 +527,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
 
   // ───────────── Broadcasts ─────────────
   const recipient = z.object({
-    wa_id: z.string().describe("International number, e.g. +919876543210"),
+    wa_id: z.string().describe("International number (e.g. +919876543210) or WhatsApp user id (e.g. IN.1234…)"),
     body_params: z.union([z.array(z.string()), z.record(z.string(), z.string())]).optional().describe("This person's template variables"),
     header_param: z.any().optional(),
     button_url_params: z.record(z.string(), z.string()).optional().describe("URL button suffixes by button index, e.g. {\"0\": \"order/123\"}"),

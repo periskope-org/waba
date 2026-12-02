@@ -26,6 +26,7 @@ import { findTemplate } from "./templates.js";
 import { sendMessage } from "./messages.js";
 import { limitsFor, newConversations } from "./safety.js";
 import { CUSTOMER_REASONS, normRecipient } from "./compliance.js";
+import { isValidRecipient } from "./identity.js";
 
 const { broadcasts, broadcastRecipients: recips, messages, suppressions, phoneNumbers, accounts, contacts } = schema;
 
@@ -132,7 +133,7 @@ export async function addRecipients(ctx: Ctx, actor: Actor, id: string, rows: Re
   const seen = new Set<string>();
   for (const r of rows) {
     const waId = normRecipient(r.wa_id);
-    if (!/^\d{7,15}$/.test(waId)) {
+    if (!isValidRecipient(waId)) {
       invalid.push(r.wa_id);
       continue;
     }
