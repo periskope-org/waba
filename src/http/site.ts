@@ -533,13 +533,14 @@ h1{font-weight:600;font-size:clamp(40px,4.8vw,66px);line-height:1.02;letter-spac
 section{padding-top:140px}
 h2{font-weight:600;font-size:clamp(34px,4.2vw,52px);line-height:1.05;letter-spacing:-.04em;text-align:center;margin:0 0 14px;background:linear-gradient(180deg,#fff 40%,#8f8f8f);-webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{text-align:center;color:var(--ink2);max-width:540px;margin:0 auto 44px;font-size:16px}
-.start{max-width:760px;margin:0 auto;padding:40px;border:1px solid var(--line2);border-radius:22px;background:radial-gradient(90% 80% at 50% 0%,#25d3660f,transparent 70%),linear-gradient(#0b0b0b,#060606);text-align:center}
-.opens{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
-.opens .btn{height:52px;padding:0 22px;font-size:15px;border-radius:14px}
-.prompt{display:flex;align-items:center;gap:12px;margin:26px auto 0;max-width:600px;text-align:left;padding:12px 12px 12px 16px;border:1px solid var(--line2);border-radius:12px;background:#050505}
+.setup{max-width:540px}.setup .label{font-size:12px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+.opens{display:flex;flex-wrap:wrap;gap:8px}
+.opens .btn{height:44px;padding:0 14px;font-size:14px;border-radius:12px;gap:8px}
+.opens .btn.light svg{color:#000}
+.prompt{display:flex;align-items:center;gap:12px;margin:14px 0 0;text-align:left;padding:12px 12px 12px 16px;border:1px solid var(--line2);border-radius:12px;background:#050505}
 .prompt code{flex:1;font-size:13px;color:var(--ink2);overflow-x:auto;white-space:nowrap;scrollbar-width:none}
 .prompt button{flex:none;border:1px solid var(--line2);background:#111;border-radius:8px;padding:5px 12px;font-size:13px;font-weight:500;color:var(--ink2)}.prompt button:hover{color:var(--ink);border-color:#3d3d3d}
-.alt{margin-top:18px;font-size:13px;color:var(--muted)}.alt a{color:var(--ink2);text-decoration:underline;text-decoration-color:#444;text-underline-offset:3px}.alt a:hover{color:var(--ink)}
+.alt{margin-top:12px;font-size:13px;color:var(--muted)}.alt a{color:var(--ink2);text-decoration:underline;text-decoration-color:#444;text-underline-offset:3px}.alt a:hover{color:var(--ink)}
 .copied{color:var(--green2)!important;border-color:#25d36666!important}
 /* bento */
 .bento{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:22rem;gap:16px}
@@ -606,30 +607,26 @@ ${[0, 1, 2, 3, 4, 5].map((i) => `.ev:nth-child(${i + 1}){animation-delay:${i * 1
 .faq summary:hover{color:#fff}.faq details p{margin:-6px 0 22px;color:var(--ink2);font-size:15px;line-height:1.7;max-width:680px}
 .faq a{color:var(--ink);text-decoration:underline;text-decoration-color:#25d36688;text-underline-offset:3px}
 @media (max-width:960px){.hero{grid-template-columns:1fr;min-height:0;padding-top:56px}.viz{max-width:560px;margin:0 auto}.bento{grid-template-columns:1fr 1fr}.c2,.c3,.c6{grid-column:span 2}}
-@media (max-width:680px){.bento{grid-template-columns:1fr}.card{grid-column:span 1!important}.plans{grid-template-columns:1fr}.start{padding:28px 18px}.txt{transform:none}.more{opacity:1}}
+@media (max-width:680px){.bento{grid-template-columns:1fr}.card{grid-column:span 1!important}.plans{grid-template-columns:1fr}.opens .btn{flex:1 1 auto;justify-content:center}.txt{transform:none}.more{opacity:1}}
 @media (prefers-reduced-motion:reduce){.track,.ev,.pulse{animation:none!important}.ev{opacity:1}}
 </style></head><body>
 ${nav()}
 <main class="wrap">
-<div class="hero">
+<div class="hero" id="start">
 <div>
 <h1><span style="white-space:nowrap">WhatsApp Cloud API</span><br>for developers</h1>
 <p class="lede">Send and receive WhatsApp messages from your code or your AI agent. <b>Free to use.</b></p>
-<div class="cta"><a class="btn light lg" href="#start">Get started</a><a class="btn ghost lg" href="/setup">Read the docs →</a></div>
+<div class="setup">
+<div class="label">Set up in one prompt</div>
+<div class="opens">${open.map(([n, l, href], i) => `<a class="btn${i ? "" : " light"}" href="${href}" target="_blank" rel="noopener">${l}Open in ${n}</a>`).join("")}</div>
+<div class="prompt"><code>${esc(prompt)}</code><button type="button" id="copyprompt">Copy</button></div>
+<p class="alt">Using Claude Code, Codex or Cursor? Copy the prompt and paste it there.</p>
+</div>
 </div>
 <div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp messages by country. Hover a country to see its volume."></canvas><div class="tip" id="tip" hidden></div>
 <div class="live"><i></i><b id="tot">25,000</b> messages / sec <em>· hover a country · illustrative</em></div></div>
 </div>
 
-<section id="start">
-<h2>Set up in one prompt</h2>
-<p class="sub">Open your AI and it reads our setup guide, connects waba.cloud and walks you through the rest.</p>
-<div class="start">
-<div class="opens">${open.map(([n, l, href]) => `<a class="btn" href="${href}" target="_blank" rel="noopener">${l}Open in ${n}</a>`).join("")}</div>
-<div class="prompt"><code>${esc(prompt)}</code><button type="button" id="copyprompt">Copy</button></div>
-<p class="alt">Using Claude Code, Codex or Cursor? Paste the prompt there. Or <a href="/setup">read the setup guide</a>.</p>
-</div>
-</section>
 
 <section id="features">
 <h2>Everything WhatsApp. No dashboard.</h2>
@@ -643,7 +640,7 @@ ${bento(cfg)}
 <div class="plans">
 <div class="plan hl"><h3>Free</h3><div class="price">$0</div><p>Everything waba.cloud does, for anyone.</p>
 <ul><li>Every feature and API</li><li>Cloud API and Coexistence numbers</li><li>Signed webhooks with retries</li><li>Community support on GitHub</li></ul>
-<a class="btn light lg" href="#start">Get started</a></div>
+<a class="btn light lg" href="/#start">Get started</a></div>
 <div class="plan"><h3>Enterprise</h3><div class="price">Custom</div><p>For companies with security, compliance and support requirements.</p>
 <ul><li>Uptime and support SLAs</li><li>SOC 2 and ISO 27001 reports</li><li>Custom security questionnaires</li><li>Dedicated WhatsApp support group</li></ul>
 <a class="btn lg" href="${SALES}">Contact sales</a></div>
