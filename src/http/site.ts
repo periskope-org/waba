@@ -359,7 +359,7 @@ const MARK = `<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><li
 const BASE_CSS = `
 :root{color-scheme:dark;--bg:#000;--bg1:#0a0a0a;--bg2:#111;--ink:#ededed;--ink2:#a1a1a1;--muted:#707070;--line:#1a1a1a;--line2:#262626;--green:#25d366;--green2:#7ef0a8}
 *{box-sizing:border-box}html{background:var(--bg);scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+html,body{overflow-x:clip}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration:none}button{font:inherit;color:inherit;cursor:pointer}
 code,pre{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
 :focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:8px}
@@ -538,7 +538,7 @@ h2{font-weight:600;font-size:clamp(34px,4.2vw,52px);line-height:1.05;letter-spac
 .opens .btn{height:44px;padding:0 14px;font-size:14px;border-radius:12px;gap:8px}
 .opens .btn.light svg{color:#000}
 .prompt{display:flex;align-items:center;gap:12px;margin:14px 0 0;text-align:left;padding:12px 12px 12px 16px;border:1px solid var(--line2);border-radius:12px;background:#050505}
-.prompt code{flex:1;font-size:13px;color:var(--ink2);overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.prompt code{flex:1;min-width:0;font-size:13px;line-height:1.5;color:var(--ink2);white-space:normal;overflow-wrap:anywhere}
 .prompt button{flex:none;border:1px solid var(--line2);background:#111;border-radius:8px;padding:5px 12px;font-size:13px;font-weight:500;color:var(--ink2)}.prompt button:hover{color:var(--ink);border-color:#3d3d3d}
 .alt{margin-top:12px;font-size:13px;color:var(--muted)}.alt a{color:var(--ink2);text-decoration:underline;text-decoration-color:#444;text-underline-offset:3px}.alt a:hover{color:var(--ink)}
 .copied{color:var(--green2)!important;border-color:#25d36666!important}
