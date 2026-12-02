@@ -7,7 +7,8 @@ import type { Express, Request, Response } from "express";
 import type { Config } from "../config.js";
 import { mcpUrl } from "../config.js";
 import { LOGOS } from "./logos.js";
-import { LAND_DOTS } from "./globe-dots.js";
+import { GLOBE_DATA } from "./globe-data.js";
+import { gzipSync } from "node:zlib";
 
 const REPO = "https://github.com/periskope-org/waba";
 
@@ -72,12 +73,68 @@ const CLIENTS: Client[] = [
   },
 ];
 
-export function agentInstructions(cfg: Config) {
+/** The one-prompt setup: people paste SETUP_PROMPT into their AI, which reads /setup.md and walks them through. */
+/** The website origin: PUBLIC_URL without a leading "mcp." (both hosts serve the same app). */
+const siteUrl = (cfg: Config, path: string) => { const u = new URL(path, cfg.PUBLIC_URL); u.hostname = u.hostname.replace(/^mcp\./, ""); return u.href; };
+export const setupPrompt = (cfg: Config) => `Read ${siteUrl(cfg, "/setup.md")} and help me set up WhatsApp with waba.cloud.`;
+
+export function setupMarkdown(cfg: Config) {
   const mcp = mcpUrl(cfg);
   const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
-  return `Use the waba.cloud MCP server at ${mcp} to run WhatsApp Business for me.
-If you can't open a browser to sign in, sign up at ${signup} (account_signup, then account_verify with the code I read from my email) and use the API key it returns.
-Then call account_get and follow its "next" field. To connect a number, call onboarding_start and give me the link; I'll log into Facebook myself.`;
+  return `# Set up waba.cloud
+
+Instructions for an AI assistant helping a person connect WhatsApp Business through waba.cloud. Follow the steps in order, do the work yourself where you can, and ask the person only for what you cannot do (clicks in their app, the email code, the Facebook login).
+
+waba.cloud is a free, open-source WhatsApp Cloud API exposed as a remote MCP server: \`${mcp}\`. Free for hobby projects; for enterprise, email support@waba.cloud.
+
+## 1. Connect the MCP server
+
+Work out where you are running, then do the matching step.
+
+${CLIENTS.map((c) => `- **${c.name}:** ${c.steps.map((s) => s.replace(/<[^>]+>/g, "")).join(" ")}${c.copy(mcp) === mcp ? ` The URL is \`${mcp}\`.` : ` Run: \`${c.copy(mcp)}\``}${c.note ? ` (${c.note})` : ""}`).join("\n")}
+- **Cursor, VS Code or another MCP client:** add a remote (Streamable HTTP) server named \`waba\` with the URL \`${mcp}\`. Sign-in uses OAuth.
+- **No way to add an MCP server:** use the signup server at \`${signup}\` (call \`account_signup\`, then \`account_verify\` with the code from the person's email). It returns an API key; send it as \`Authorization: Bearer wk_live_...\` to \`${mcp}\`.
+
+In a chat app (Claude, ChatGPT, Grok) you cannot add the connector yourself: give the person the exact clicks above and the URL, and wait until they say it's connected. A terminal agent can run the command, then the person may need to restart or reload it.
+
+Sign-in is by email code. There is no password and no dashboard.
+
+## 2. Check the account
+
+Call \`account_get\`. It returns the account, its limits and a \`next\` field. Always follow \`next\`.
+
+## 3. Connect a WhatsApp number
+
+Ask the person which they want:
+
+- **cloud_api:** a number that is not on WhatsApp today, used only through the API.
+- **coexistence:** keep using the WhatsApp Business app on their phone and add the API on the same number. Chats stay in the app.
+
+Call \`onboarding_start\` with that mode and give the person the link it returns. They log in to Facebook and pick or create a WhatsApp Business Account there. Never ask for their Facebook password. Then poll \`onboarding_status\` until it is complete.
+
+## 4. Send a first message
+
+- Inside 24 hours of the customer's last message you can send free-form messages: \`message_send\` with \`{"type":"text","text":"..."}\`.
+- Otherwise send an approved template. Use \`template_list\`, or create one with \`template_validate\` then \`template_create\`, and wait for \`template.status_updated\` to say APPROVED.
+- Marketing templates need a recorded opt-in: \`contact_record_opt_in\`.
+- Always pass \`idempotency_key\` so a retry never sends twice.
+
+## 5. Receive replies
+
+Either poll \`events_poll\` with its cursor, or register an HTTPS endpoint with \`webhook_create\`. Webhooks are signed with Standard Webhooks (\`webhook-id\`, \`webhook-timestamp\`, \`webhook-signature\`), retried with backoff, and can be replayed. \`webhook_event_types\` lists every event.
+
+## Rules that keep numbers healthy
+
+- New accounts have daily limits; \`account_get\` shows them and current usage.
+- High block, spam-report or opt-out rates pause sending automatically. Don't message people who haven't asked to hear from the business.
+- Errors include a \`hint\`. Follow it.
+
+## Help
+
+- Support: support@waba.cloud
+- Code and self-hosting: ${REPO}
+- Privacy: ${new URL("/privacy", cfg.PUBLIC_URL).href} · Terms: ${new URL("/terms", cfg.PUBLIC_URL).href}
+`;
 }
 
 export function homeMarkdown(cfg: Config) {
@@ -85,7 +142,7 @@ export function homeMarkdown(cfg: Config) {
   const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
   return `# waba.cloud
 
-WhatsApp Business for AI agents. Free and open source. No dashboard: your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
+WhatsApp Cloud API for developers and their AI agents. Free for hobby projects, open source, no dashboard. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
 
 MCP server: \`${mcp}\`
 
@@ -96,11 +153,9 @@ ${CLIENTS.map((c) => `- **${c.name}:** ${c.line} \`${c.copy(mcp)}\`${c.note ? ` 
 - **xAI API:** \`{"type":"mcp","server_label":"waba","server_url":"${mcp}","authorization":"Bearer wk_live_..."}\`
 - **No browser:** sign up over MCP at \`${signup}\` (\`account_signup\`, then \`account_verify\`), then send the API key as \`Authorization: Bearer wk_live_...\`.
 
-## Instructions for an agent
+## Full setup guide
 
-\`\`\`
-${agentInstructions(cfg)}
-\`\`\`
+Step-by-step instructions for an AI assistant: ${siteUrl(cfg, "/setup.md")}
 
 ## Links
 
@@ -255,302 +310,310 @@ export function renderMarkdown(md: string) {
 // ───────────────────────────── Pages ─────────────────────────────
 
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">`;
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">`;
 
 const SALES = "mailto:support@waba.cloud?subject=waba.cloud%20Enterprise";
 
+/** The mark: WhatsApp's speech-bubble ring with the handset swapped for a cloud, the way WhatsApp Business swaps it for a "B". */
+const MARK = `<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5BF08F"/><stop offset="1" stop-color="#14A048"/></linearGradient></defs>
+<rect width="32" height="32" rx="9" fill="url(#wg)"/>
+<path d="M9.9 22.78A9.5 9.5 0 1 1 13.54 24.68L7.3 26.5Z" fill="none" stroke="#fff" stroke-width="2.3" stroke-linejoin="round"/>
+<path d="M12.1 19.1h7.9a2.55 2.55 0 0 0 .25-5.09 3.45 3.45 0 0 0-6.55-.95 2.75 2.75 0 0 0-1.6 6.04z" fill="#fff"/></svg>`;
+
 const BASE_CSS = `
-:root{color-scheme:dark;--bg:#000;--bg1:#0a0a0a;--bg2:#111;--ink:#f0f0f0;--ink2:#a1a1a1;--muted:#6f6f6f;--line:#1c1c1c;--line2:#2a2a2a;--green:#25d366;--green2:#7ef0a8}
-*{box-sizing:border-box}html{background:var(--bg)}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+:root{color-scheme:dark;--bg:#000;--bg1:#0a0a0a;--bg2:#111;--ink:#ededed;--ink2:#a1a1a1;--muted:#707070;--line:#1a1a1a;--line2:#262626;--green:#25d366;--green2:#7ef0a8}
+*{box-sizing:border-box}html{background:var(--bg);scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration:none}button{font:inherit;color:inherit;cursor:pointer}
 code,pre{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
 :focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:8px}
-.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
-nav{position:sticky;top:0;z-index:20;background:rgba(0,0,0,.6);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid transparent;transition:border-color .2s}
+.wrap{max-width:1160px;margin:0 auto;padding:0 28px}
+nav{position:sticky;top:0;z-index:20;background:rgba(0,0,0,.65);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid transparent;transition:border-color .2s}
 nav.scrolled{border-color:var(--line)}
 nav .wrap{display:flex;align-items:center;height:64px;gap:28px}
-.brand{display:inline-flex;align-items:center;gap:9px;font-weight:600;font-size:16px;letter-spacing:-.01em}
-.brand i{width:22px;height:22px;border-radius:7px;background:radial-gradient(circle at 30% 30%,#5ff59a,#128c4a);box-shadow:0 0 18px #25d36655;display:grid;place-items:center}
-.brand i::after{content:"";width:8px;height:8px;border-radius:50%;background:#000;opacity:.55}
+.brand{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:16px;letter-spacing:-.02em}
+.brand .mark{width:28px;height:28px;filter:drop-shadow(0 0 14px #25d36640)}
 nav .mid{display:flex;gap:26px;font-size:14px;color:var(--ink2);margin:0 auto}nav .mid a:hover{color:var(--ink)}
-nav .right{display:flex;gap:10px;align-items:center;font-size:14px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 16px;border-radius:10px;font-weight:500;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:linear-gradient(#ffffff0f,#ffffff05);transition:border-color .15s,background .15s}
-.btn:hover{border-color:#444;background:#ffffff14}
+nav .right{display:flex;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:38px;padding:0 16px;border-radius:10px;font-weight:500;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:linear-gradient(#ffffff0d,#ffffff05);transition:border-color .15s,background .15s,transform .15s}
+.btn:hover{border-color:#3d3d3d;background:#ffffff12}
 .btn.light{background:var(--ink);color:#000;border-color:var(--ink)}.btn.light:hover{background:#fff}
 .btn.ghost{border-color:transparent;background:none;color:var(--ink2)}.btn.ghost:hover{color:var(--ink)}
 .btn.lg{height:46px;padding:0 22px;font-size:15px;border-radius:12px}
-footer{border-top:1px solid var(--line);margin-top:120px}
+.btn svg{width:18px;height:18px;flex:none}
+footer{border-top:1px solid var(--line);margin-top:140px}
 footer .wrap{display:grid;grid-template-columns:1.6fr repeat(3,1fr);gap:32px;padding-top:48px;padding-bottom:48px;font-size:14px}
 footer h4{margin:0 0 14px;font-size:13px;font-weight:500;color:var(--ink)}footer .col a{display:block;color:var(--muted);margin:0 0 10px}footer .col a:hover{color:var(--ink)}
-footer p{color:var(--muted);margin:14px 0 0;font-size:13px;max-width:300px}
+footer p{color:var(--muted);margin:14px 0 0;font-size:13px;max-width:280px}
 footer .legal{grid-column:1/-1;border-top:1px solid var(--line);padding-top:24px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 @media (max-width:860px){nav .mid{display:none}nav .right{margin-left:auto}footer .wrap{grid-template-columns:1fr 1fr}}
 @media (max-width:560px){.wrap{padding:0 16px}nav .right .ghost{display:none}}`;
 
 const nav = () => `<nav id="nav"><div class="wrap">
-<a class="brand" href="/"><i></i>waba.cloud</a>
-<div class="mid"><a href="/#features">Features</a><a href="/#integrate">Docs</a><a href="/#pricing">Pricing</a><a href="${REPO}">GitHub</a></div>
-<div class="right"><a class="btn ghost" href="${SALES}">Contact sales</a><a class="btn" href="/#integrate">Get started</a></div>
+<a class="brand" href="/">${MARK}waba.cloud</a>
+<div class="mid"><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/setup">Docs</a><a href="${REPO}">GitHub</a></div>
+<div class="right"><a class="btn ghost" href="${SALES}">Contact sales</a><a class="btn" href="/#start">Get started</a></div>
 </div></nav>`;
 
 const footer = () => `<footer><div class="wrap">
-<div><a class="brand" href="/"><i></i>waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p></div>
-<div class="col"><h4>Product</h4><a href="/#features">Features</a><a href="/#integrate">Get started</a><a href="/#pricing">Pricing</a><a href="${SALES}">Enterprise</a></div>
-<div class="col"><h4>Developers</h4><a href="${REPO}">GitHub</a><a href="${REPO}#readme">Documentation</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
+<div><a class="brand" href="/">${MARK}waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p></div>
+<div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="${SALES}">Enterprise</a></div>
+<div class="col"><h4>Developers</h4><a href="/setup">Setup guide</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
 <div class="col"><h4>Company</h4><a href="mailto:support@waba.cloud">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
 <div class="legal"><span>© 2026 Periskope. Apache-2.0.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
 </div></footer>`;
 
 const NAV_JS = `const n=document.getElementById('nav');const onS=()=>n.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',onS,{passive:true});onS();`;
 
-/** Tiny highlighter for the code card: strings, comments, keywords, prompts. Input is plain text. */
-function hl(code: string) {
-  return code
-    .split("\n")
-    .map((line) => {
-      const out = esc(line);
-      if (/^\s*(\/\/|#)/.test(line)) return `<span class="c">${out}</span>`;
-      if (/^\$ /.test(line)) return `<span class="p">$</span> ${out.slice(2)}`;
-      if (/^&gt; /.test(out)) return `<span class="p">&gt;</span> <span class="u">${out.slice(5)}</span>`;
-      return out
-        .replace(/(&#39;[^&]*?&#39;|&quot;[^&]*?&quot;)/g, '<span class="s">$1</span>')
-        .replace(/\b(import|from|const|await|async|return|if|new|function|export)\b/g, '<span class="k">$1</span>')
-        .replace(/(\/\/ .*)$/, '<span class="c">$1</span>');
-    })
-    .join("\n");
-}
-
-type Snippet = { id: string; label: string; icon: string; file: string; code: string };
-
-function snippets(mcp: string): Snippet[] {
-  const app = (c: Client) => [`# ${c.steps.map((s) => s.replace(/<[^>]+>/g, "")).join("\n# ")}`, "", mcp, "", "# Then ask:", "> Connect my WhatsApp number and send Priya the order_shipped template."].join("\n");
-  const byId = (id: string) => CLIENTS.find((c) => c.id === id)!;
-  return [
-    { id: "claude-code", label: "Claude Code", icon: LOGOS.claude, file: "terminal", code: `$ claude mcp add --transport http waba ${mcp}\n\n# In Claude Code, run /mcp and sign in with your email. Then:\n> Connect my WhatsApp number, then send Priya the order_shipped template.` },
-    { id: "codex", label: "Codex", icon: LOGOS.codex, file: "terminal", code: `$ codex mcp add waba --url ${mcp}\n$ codex mcp login waba\n\n> Connect my WhatsApp number, then send Priya the order_shipped template.` },
-    { id: "claude", label: "Claude", icon: LOGOS.claude, file: "claude.ai", code: app(byId("claude")) },
-    { id: "chatgpt", label: "ChatGPT", icon: LOGOS.openai, file: "chatgpt.com", code: app(byId("chatgpt")) },
-    { id: "grok", label: "Grok", icon: LOGOS.grok, file: "grok.com", code: app(byId("grok")) },
-    {
-      id: "tool",
-      label: "Tool call",
-      icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 6 3 12l5 6M16 6l5 6-5 6"/></svg>`,
-      file: "message_send.json",
-      code: `{\n  "name": "message_send",\n  "arguments": {\n    "phone_number_id": "1066…",\n    "to": "+919812345678",\n    "message": {\n      "type": "template",\n      "template_name": "order_shipped",\n      "language": "en",\n      "body_params": ["Priya", "#4821"]\n    },\n    "idempotency_key": "order-4821-shipped"\n  }\n}`,
-    },
-    {
-      id: "webhooks",
-      label: "Webhooks",
-      icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v6m0 0a3 3 0 1 0 0 .01M6.5 20a3 3 0 1 1 2.6-4.5L12 9m5.5 11a3 3 0 1 0-2.6-4.5H9"/></svg>`,
-      file: "server.ts",
-      code: `import express from 'express';\nimport { Webhook } from 'standardwebhooks';\n\nconst wh = new Webhook(process.env.WABA_WEBHOOK_SECRET);\nconst app = express();\n\napp.post('/waba', express.text({ type: '*/*' }), (req, res) => {\n  const event = wh.verify(req.body, req.headers); // throws if forged\n\n  if (event.type === 'message.received') {\n    console.log(event.data.from, event.data.text);\n  }\n  res.sendStatus(200);\n});`,
-    },
-  ];
-}
-
-const FEATURES: { h: string; p: string; i: string }[] = [
-  { h: "Cloud API or Coexistence", p: "Put a new number on the Cloud API, or keep using the WhatsApp Business app on the same number.", i: `<path d="M4 7h16M4 12h10M4 17h7"/>` },
-  { h: "Templates", p: "Draft, validate and submit templates, then track Meta's review through events.", i: `<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5"/>` },
-  { h: "Guardrails built in", p: "Opt-ins, the 24-hour window and spam signals are checked before a message leaves, so numbers stay healthy.", i: `<path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/>` },
-  { h: "Webhooks you can trust", p: "Every event is stored, signed with Standard Webhooks, retried with backoff and replayable.", i: `<path d="M5 12h4l2-5 3 10 2-5h3"/>` },
-  { h: "Made for agents", p: "Remote MCP with OAuth. Claude, ChatGPT, Grok, Claude Code and Codex connect in one step.", i: `<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/>` },
-  { h: "Open source", p: "Apache-2.0. Use the hosted service, or run the same code on your own cloud.", i: `<path d="M9 18c-4 1-4-2-6-2m12 4v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>` },
-];
-
-/** Illustrative traffic for the globe (not live data). [name, flag, lon, lat, messages per second] */
-const HUBS: [string, string, number, number, number][] = [
-  ["India", "🇮🇳", 78.9, 21, 4820], ["Brazil", "🇧🇷", -47.9, -15.8, 3110], ["Indonesia", "🇮🇩", 106.8, -6.2, 2240],
-  ["Mexico", "🇲🇽", -99.1, 19.4, 1630], ["Nigeria", "🇳🇬", 3.4, 6.5, 1180], ["Germany", "🇩🇪", 10.4, 51.2, 940],
-  ["United Kingdom", "🇬🇧", -0.1, 51.5, 870], ["UAE", "🇦🇪", 55.3, 25.2, 760], ["Spain", "🇪🇸", -3.7, 40.4, 690],
-  ["South Africa", "🇿🇦", 28, -26.2, 610], ["United States", "🇺🇸", -95, 38, 580], ["Colombia", "🇨🇴", -74.1, 4.7, 540],
-  ["Turkey", "🇹🇷", 29, 41, 520], ["Saudi Arabia", "🇸🇦", 46.7, 24.7, 480], ["Argentina", "🇦🇷", -58.4, -34.6, 450],
-  ["Kenya", "🇰🇪", 36.8, -1.3, 300], ["Italy", "🇮🇹", 12.5, 41.9, 410], ["Philippines", "🇵🇭", 121, 14.6, 390], ["Singapore", "🇸🇬", 103.8, 1.35, 240],
-];
+/** Illustrative messages per second by country (world-atlas names). Unlisted countries get a small baseline. */
+const TRAFFIC: Record<string, [string, number]> = {
+  India: ["🇮🇳", 5240], Brazil: ["🇧🇷", 2980], Indonesia: ["🇮🇩", 2160], Mexico: ["🇲🇽", 1540], Colombia: ["🇨🇴", 820], Argentina: ["🇦🇷", 660],
+  Philippines: ["🇵🇭", 640], Malaysia: ["🇲🇾", 520], "United States of America": ["🇺🇸", 880], Peru: ["🇵🇪", 430], Chile: ["🇨🇱", 320],
+  Pakistan: ["🇵🇰", 380], Spain: ["🇪🇸", 360], "United Arab Emirates": ["🇦🇪", 340], "Saudi Arabia": ["🇸🇦", 310], Turkey: ["🇹🇷", 280],
+  Singapore: ["🇸🇬", 240], "United Kingdom": ["🇬🇧", 260], Germany: ["🇩🇪", 230], Italy: ["🇮🇹", 220], Nigeria: ["🇳🇬", 190], "South Africa": ["🇿🇦", 160],
+  Ecuador: ["🇪🇨", 170], Guatemala: ["🇬🇹", 120], Venezuela: ["🇻🇪", 150], Bangladesh: ["🇧🇩", 140], Thailand: ["🇹🇭", 110], Vietnam: ["🇻🇳", 90],
+  Egypt: ["🇪🇬", 130], Kenya: ["🇰🇪", 95], Ghana: ["🇬🇭", 55], Morocco: ["🇲🇦", 60], France: ["🇫🇷", 150], Canada: ["🇨🇦", 120], Australia: ["🇦🇺", 70],
+};
 
 const GLOBE_JS = `
 (()=>{
-const cv=document.getElementById('globe'),ctx=cv.getContext('2d');
-const raw=LAND.split(',').map(Number),N=raw.length/2,R=Math.PI/180;
-const land=new Float32Array(N*3);for(let i=0;i<N;i++){const lo=raw[2*i]/10*R,la=raw[2*i+1]/10*R;land[3*i]=Math.cos(la)*Math.sin(lo);land[3*i+1]=Math.sin(la);land[3*i+2]=Math.cos(la)*Math.cos(lo)}
+const cv=document.getElementById('globe'),ctx=cv.getContext('2d'),tip=document.getElementById('tip');
+const R=Math.PI/180,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let names=[],N=0,P,CI,rate=[],flag=[],hubs=[],total=0,ready=false;
+let W,H,S,cx,cy,rot=-95,tilt=12,drag=null,arcs=[],last=performance.now(),hover=-1,mouse=null,scr;
 const v3=(lo,la)=>[Math.cos(la*R)*Math.sin(lo*R),Math.sin(la*R),Math.cos(la*R)*Math.cos(lo*R)];
-const hubs=HUBS.map(h=>({name:h[0],flag:h[1],p:v3(h[2],h[3]),rate:h[4],pulse:Math.random()}));
-const total=hubs.reduce((s,h)=>s+h.rate,0);
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let W,H,S,cx,cy,dpr,rot=-70,tilt=18,vel=0.045,drag=null,arcs=[],last=performance.now();
-function size(){dpr=Math.min(devicePixelRatio||1,2);const r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);S=Math.min(W*.47,H*.42);cx=W*.47;cy=H*.44}
+fetch('/globe.json').then(r=>r.json()).then(g=>{names=g.names;const d=g.dots;N=d.length/3;P=new Float32Array(N*3);CI=new Int16Array(N);scr=new Float32Array(N*3);
+ const sum=names.map(()=>[0,0,0,0]);
+ for(let i=0;i<N;i++){const p=v3(d[3*i]/10,d[3*i+1]/10);P.set(p,3*i);const c=d[3*i+2];CI[i]=c;const s=sum[c];s[0]+=p[0];s[1]+=p[1];s[2]+=p[2];s[3]++}
+ names.forEach((n,i)=>{const t=TRAFFIC[n];rate[i]=t?t[1]:Math.max(2,Math.round(8+((i*37)%23)));flag[i]=t?t[0]:'';const s=sum[i];if(t&&s[3]){const l=Math.hypot(s[0],s[1],s[2]);hubs.push({c:i,p:[s[0]/l,s[1]/l,s[2]/l],pulse:Math.random()})}});
+ total=rate.reduce((a,b)=>a+b,0);ready=true;});
+function size(){const dpr=Math.min(devicePixelRatio||1,2);const r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);S=Math.min(W*.46,H*.46);cx=W/2;cy=H/2}
 new ResizeObserver(size).observe(cv);size();
-function proj(p,lift){const a=rot*R,t=tilt*R,ca=Math.cos(a),sa=Math.sin(a);const x=p[0]*ca+p[2]*sa,z0=-p[0]*sa+p[2]*ca;const ct=Math.cos(t),st=Math.sin(t);const y=p[1]*ct-z0*st,z=p[1]*st+z0*ct;const k=S*(lift||1);return [cx+x*k,cy-y*k,z]}
-function pick(){let r=Math.random()*total;for(const h of hubs){if((r-=h.rate)<0)return h}return hubs[0]}
+function proj(p,lift){const a=rot*R,t=tilt*R,ca=Math.cos(a),sa=Math.sin(a),x=p[0]*ca+p[2]*sa,z0=-p[0]*sa+p[2]*ca,ct=Math.cos(t),st=Math.sin(t),y=p[1]*ct-z0*st,z=p[1]*st+z0*ct,k=S*(lift||1);return [cx+x*k,cy-y*k,z]}
 function slerp(a,b,t){const d=Math.max(-1,Math.min(1,a[0]*b[0]+a[1]*b[1]+a[2]*b[2])),w=Math.acos(d);if(w<1e-4)return a;const s=Math.sin(w),k1=Math.sin((1-t)*w)/s,k2=Math.sin(t*w)/s;return [a[0]*k1+b[0]*k2,a[1]*k1+b[1]*k2,a[2]*k1+b[2]*k2]}
-function spawn(){let a=pick(),b=pick(),n=0;while(b===a&&n++<5)b=pick();arcs.push({a:a.p,b:b.p,to:b,t:0,sp:.0045+Math.random()*.004,h:.12+Math.random()*.16})}
-cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,r:rot,t:tilt};cv.setPointerCapture(e.pointerId)});
-cv.addEventListener('pointermove',e=>{if(!drag)return;rot=drag.r+(e.clientX-drag.x)*.35;tilt=Math.max(-40,Math.min(50,drag.t+(e.clientY-drag.y)*.25))});
-addEventListener('pointerup',()=>drag=null);
-function frame(now){const dt=Math.min(50,now-last);last=now;
- if(!drag&&!reduce)rot+=vel*dt*.6;
+function pick(){let r=Math.random()*hubs.reduce((s,h)=>s+rate[h.c],0);for(const h of hubs){if((r-=rate[h.c])<0)return h}return hubs[0]}
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,r:rot,t:tilt,moved:0};cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{const b=cv.getBoundingClientRect();mouse=[e.clientX-b.left,e.clientY-b.top];if(drag){drag.moved=1;rot=drag.r+(e.clientX-drag.x)*.3;tilt=Math.max(-35,Math.min(45,drag.t+(e.clientY-drag.y)*.2))}});
+cv.addEventListener('pointerleave',()=>{mouse=null});addEventListener('pointerup',()=>drag=null);
+function frame(now){const dt=Math.min(50,now-last);last=now;requestAnimationFrame(frame);if(!ready)return;
+ if(!drag&&hover<0&&!reduce)rot+=dt*.008;
  ctx.clearRect(0,0,W,H);
- const g=ctx.createRadialGradient(cx,cy,S*.2,cx,cy,S*1.35);g.addColorStop(0,'rgba(37,211,102,.10)');g.addColorStop(.55,'rgba(37,211,102,.04)');g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
- const b=ctx.createRadialGradient(cx-S*.35,cy-S*.4,S*.1,cx,cy,S);b.addColorStop(0,'#0f1512');b.addColorStop(1,'#040605');ctx.fillStyle=b;ctx.beginPath();ctx.arc(cx,cy,S,0,7);ctx.fill();
- ctx.strokeStyle='rgba(126,240,168,.16)';ctx.lineWidth=1;ctx.stroke();
- const ds=Math.max(1.2,S/150);
- for(let i=0;i<N;i++){const q=proj([land[3*i],land[3*i+1],land[3*i+2]]);if(q[2]<=0)continue;ctx.fillStyle='rgba(215,240,225,'+(.18+.72*q[2]).toFixed(3)+')';ctx.fillRect(q[0]-ds/2,q[1]-ds/2,ds,ds)}
- if(!reduce&&Math.random()<dt*.012&&arcs.length<26)spawn();
- for(const a of arcs){a.t+=a.sp*dt*.06*(reduce?0:1);const head=Math.min(a.t,1),tail=Math.max(0,a.t-.35);
-  ctx.beginPath();let started=false,vis=0;const steps=28;
-  for(let s=0;s<=steps;s++){const t=tail+(head-tail)*s/steps;const p=slerp(a.a,a.b,t);const q=proj(p,1+a.h*Math.sin(Math.PI*t));if(q[2]<-.05){started=false;continue}vis++;started?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);started=true}
-  if(vis){const hp=proj(slerp(a.a,a.b,head),1+a.h*Math.sin(Math.PI*head)),tp=proj(slerp(a.a,a.b,tail),1+a.h*Math.sin(Math.PI*tail));const lg=ctx.createLinearGradient(tp[0],tp[1],hp[0],hp[1]);lg.addColorStop(0,'rgba(37,211,102,0)');lg.addColorStop(1,'rgba(126,240,168,.95)');ctx.strokeStyle=lg;ctx.lineWidth=1.6;ctx.stroke();
-   if(a.t<1&&hp[2]>0){ctx.fillStyle='#d9ffe6';ctx.beginPath();ctx.arc(hp[0],hp[1],1.9,0,7);ctx.fill()}}
+ const halo=ctx.createRadialGradient(cx,cy,S*.92,cx,cy,S*1.08);halo.addColorStop(0,'rgba(37,211,102,.14)');halo.addColorStop(.5,'rgba(37,211,102,.04)');halo.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=halo;ctx.fillRect(0,0,W,H);
+ const body=ctx.createRadialGradient(cx-S*.4,cy-S*.45,S*.05,cx,cy,S);body.addColorStop(0,'#16201b');body.addColorStop(.7,'#070b09');body.addColorStop(1,'#030504');ctx.fillStyle=body;ctx.beginPath();ctx.arc(cx,cy,S,0,7);ctx.fill();
+ const rim=ctx.createRadialGradient(cx,cy,S*.82,cx,cy,S);rim.addColorStop(0,'rgba(126,240,168,0)');rim.addColorStop(1,'rgba(126,240,168,.18)');ctx.fillStyle=rim;ctx.beginPath();ctx.arc(cx,cy,S,0,7);ctx.fill();
+ // dots
+ const ds=Math.max(1.3,S/165);let best=-1,bd=144;
+ for(let i=0;i<N;i++){const q=proj([P[3*i],P[3*i+1],P[3*i+2]]);scr[3*i]=q[0];scr[3*i+1]=q[1];scr[3*i+2]=q[2];if(q[2]<=0)continue;
+  if(mouse&&!drag){const dx=q[0]-mouse[0],dy=q[1]-mouse[1],dd=dx*dx+dy*dy;if(dd<bd){bd=dd;best=i}}
+  const c=CI[i];const hot=c===hover;const heat=Math.min(1,Math.log10(rate[c]+1)/3.7);
+  ctx.fillStyle=hot?'rgba(126,240,168,'+(.55+.45*q[2]).toFixed(3)+')':'rgba('+Math.round(190-60*heat)+','+Math.round(205+35*heat)+','+Math.round(200-40*heat)+','+((.14+.5*q[2])*(.55+.45*heat)).toFixed(3)+')';
+  const s=hot?ds*1.25:ds;ctx.fillRect(q[0]-s/2,q[1]-s/2,s,s)}
+ hover=best>=0?CI[best]:-1;
+ // arcs
+ if(!reduce&&Math.random()<dt*.014&&arcs.length<24){let a=pick(),b=pick(),k=0;while(b===a&&k++<5)b=pick();arcs.push({a:a.p,b:b.p,to:b,t:0,sp:.004+Math.random()*.004,h:.1+Math.random()*.14})}
+ for(const a of arcs){a.t+=a.sp*dt*.06;const head=Math.min(a.t,1),tail=Math.max(0,a.t-.3);ctx.beginPath();let on=false,vis=0;
+  for(let s=0;s<=24;s++){const t=tail+(head-tail)*s/24,q=proj(slerp(a.a,a.b,t),1+a.h*Math.sin(Math.PI*t));if(q[2]<-.08){on=false;continue}vis++;on?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);on=true}
+  if(vis){const hp=proj(slerp(a.a,a.b,head),1+a.h*Math.sin(Math.PI*head)),tp=proj(slerp(a.a,a.b,tail),1+a.h*Math.sin(Math.PI*tail)),lg=ctx.createLinearGradient(tp[0],tp[1],hp[0],hp[1]);lg.addColorStop(0,'rgba(37,211,102,0)');lg.addColorStop(1,'rgba(126,240,168,.9)');ctx.strokeStyle=lg;ctx.lineWidth=1.4;ctx.stroke();
+   if(a.t<1&&hp[2]>0){ctx.fillStyle='#e6fff0';ctx.beginPath();ctx.arc(hp[0],hp[1],1.7,0,7);ctx.fill()}}
   if(a.t>=1&&!a.hit){a.hit=1;a.to.pulse=0}}
- arcs=arcs.filter(a=>a.t<1.35);
- for(const h of hubs){const q=proj(h.p);if(q[2]<=0)continue;h.pulse=Math.min(1,h.pulse+dt*.0009);const r=2+Math.sqrt(h.rate)/22;
-  if(h.pulse<1){ctx.strokeStyle='rgba(37,211,102,'+(.7*(1-h.pulse)).toFixed(3)+')';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(q[0],q[1],r+h.pulse*16,0,7);ctx.stroke()}
-  ctx.fillStyle='rgba(37,211,102,'+(.35+.65*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r,0,7);ctx.fill();ctx.fillStyle='#eafff1';ctx.beginPath();ctx.arc(q[0],q[1],r*.38,0,7);ctx.fill()}
- requestAnimationFrame(frame)}
+ arcs=arcs.filter(a=>a.t<1.3);
+ // hubs
+ for(const h of hubs){const q=proj(h.p);if(q[2]<=0)continue;h.pulse=Math.min(1,h.pulse+dt*.0008);const r=1.6+Math.sqrt(rate[h.c])/20;
+  if(h.pulse<1){ctx.strokeStyle='rgba(37,211,102,'+(.6*(1-h.pulse)).toFixed(3)+')';ctx.lineWidth=1;ctx.beginPath();ctx.arc(q[0],q[1],r+h.pulse*14,0,7);ctx.stroke()}
+  ctx.fillStyle='rgba(37,211,102,'+(.3+.7*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r,0,7);ctx.fill();ctx.fillStyle='rgba(235,255,242,'+(.4+.6*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r*.4,0,7);ctx.fill()}
+ // tooltip
+ if(hover>=0&&mouse){const v=rate[hover]*(.94+Math.random()*.12);if(!tip._t||now-tip._t>500){tip._t=now;tip.innerHTML='<div class="t1">'+(flag[hover]?flag[hover]+' ':'')+names[hover]+'</div><div class="t2">'+fmt(v)+'<span> msg/s</span></div><div class="t3">'+(rate[hover]/total*100).toFixed(rate[hover]/total>.01?1:2)+'% of global traffic</div>'}
+  tip.style.transform='translate('+Math.min(mouse[0]+16,W-190)+'px,'+Math.max(0,mouse[1]-70)+'px)';tip.hidden=false;cv.style.cursor='pointer'}else{tip.hidden=true;cv.style.cursor='grab'}}
 requestAnimationFrame(frame);
-// Ticker
-const fmt=n=>Math.round(n).toLocaleString('en-US');const tot=document.getElementById('tot'),rows=document.getElementById('rows');
-const top=hubs.slice().sort((a,b)=>b.rate-a.rate).slice(0,5);
-rows.innerHTML=top.map((h,i)=>'<li><span>'+h.flag+' '+h.name+'</span><b id="r'+i+'"></b><i><em id="w'+i+'"></em></i></li>').join('');
-function tick(){let sum=0;hubs.forEach(h=>{h.cur=h.rate*(.92+Math.random()*.16);sum+=h.cur});tot.textContent=fmt(sum);
- top.forEach((h,i)=>{document.getElementById('r'+i).textContent=fmt(h.cur)+'/s';document.getElementById('w'+i).style.width=(h.cur/top[0].rate*100).toFixed(1)+'%'})}
-tick();if(!reduce)setInterval(tick,900);
+const tot=document.getElementById('tot');function tick(){if(ready)tot.textContent=fmt(total*(.97+Math.random()*.06))}tick();setInterval(tick,reduce?5000:1000);
 })();`;
 
+const ICON = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+
+/** Bento cards: the visual on top, the text below (Magic UI style). */
+function bento(cfg: Config) {
+  const templates = [
+    ["order_shipped", "UTILITY", "Hi {{1}}, order {{2}} has shipped and arrives {{3}}."],
+    ["appointment_reminder", "UTILITY", "Reminder: your visit is tomorrow at {{1}}. Reply 1 to confirm."],
+    ["login_code", "AUTHENTICATION", "{{1}} is your verification code. Don't share it."],
+    ["spring_sale", "MARKETING", "Our spring sale starts today, 20% off everything for you."],
+    ["payment_received", "UTILITY", "We received your payment of {{1}}. Thank you!"],
+  ];
+  const events = [
+    ["message.received", "+91 98•• •• 678", "Is Friday OK for delivery?", "#25d366"],
+    ["message.delivered", "+55 11 9•••• 4421", "order_shipped", "#7aa7ff"],
+    ["template.status_updated", "spring_sale", "APPROVED", "#f5c451"],
+    ["message.read", "+52 55 •••• 1180", "appointment_reminder", "#b58cff"],
+    ["message.received", "+62 812 •••• 907", "Thanks, got it!", "#25d366"],
+    ["message.delivered", "+57 300 ••• 2210", "payment_received", "#7aa7ff"],
+  ];
+  const apps: [string, string][] = [["Claude", LOGOS.claude], ["ChatGPT", LOGOS.openai], ["Grok", LOGOS.grok], ["Codex", LOGOS.codex]];
+  const card = (cls: string, visual: string, icon: string, title: string, text: string, href: string) => `<div class="card ${cls}"><div class="vis">${visual}</div><div class="txt"><div class="ic">${ICON(icon)}</div><h3>${esc(title)}</h3><p>${esc(text)}</p><a class="more" href="${href}">Learn more <span>→</span></a></div></div>`;
+  return `<div class="bento">
+${card("c1", `<div class="marquee"><div class="track">${[...templates, ...templates].map(([n, c, b]) => `<figure><figcaption><b>${n}</b><i>${c}</i></figcaption><p>${esc(b!)}</p></figure>`).join("")}</div></div>`, `<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5"/>`, "Templates", "Draft, validate and submit templates. Meta's review comes back as an event.", "/setup#4-send-a-first-message")}
+${card("c2", `<div class="feed">${events.map(([t, w, m, col]) => `<div class="ev"><span class="dotc" style="background:${col}22;color:${col}">●</span><div><b>${t}</b><small>${esc(w!)} · ${esc(m!)}</small></div><em>now</em></div>`).join("")}</div>`, `<path d="M5 12h4l2-5 3 10 2-5h3"/>`, "Every event, delivered", "Messages, receipts and template updates are stored, signed and pushed to your webhook, with retries and replay.", "/setup#5-receive-replies")}
+${card("c3", `<div class="beams"><svg class="lines" viewBox="0 0 400 190" preserveAspectRatio="none">${[24, 71, 118, 165].map((y, i) => `<path d="M90 ${y} C 170 ${y}, 170 95, 200 95" class="ln"/><path d="M90 ${y} C 170 ${y}, 170 95, 200 95" class="pulse" style="animation-delay:${i * 0.6}s"/>`).join("")}<path d="M200 95 C 250 95, 260 95, 310 95" class="ln"/><path d="M200 95 C 250 95, 260 95, 310 95" class="pulse" style="animation-delay:.3s"/></svg>
+<div class="apps">${apps.map(([n, l]) => `<span title="${n}">${l}</span>`).join("")}</div><div class="hub">${MARK}</div><div class="phone">${ICON(`<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>`)}</div></div>`, `<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/>`, "Made for agents", "One remote MCP server with OAuth. Claude, ChatGPT, Grok, Claude Code and Codex connect in a step.", "/setup#1-connect-the-mcp-server")}
+${card("c4", `<div class="coex"><div class="row"><span>${ICON(`<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>`)}</span><b>WhatsApp Business app</b><i class="sw on"></i></div><div class="row"><span>${ICON(`<path d="M8 6 3 12l5 6M16 6l5 6-5 6"/>`)}</span><b>API via waba.cloud</b><i class="sw on"></i></div><small>Same number · chats stay on your phone</small></div>`, `<path d="M4 7h16M4 12h10M4 17h7"/>`, "Keep your number", "Coexistence adds the API to the number you already use in the WhatsApp Business app.", "/setup#3-connect-a-whatsapp-number")}
+${card("c5", `<div class="gauge"><svg viewBox="0 0 120 70"><path d="M10 62a50 50 0 0 1 100 0" class="g0"/><path d="M10 62a50 50 0 0 1 100 0" class="g1"/></svg><div class="gv"><b>High</b><small>quality rating</small></div><div class="chips"><span>✓ opt-in</span><span>✓ 24h window</span><span>✓ spam signals</span></div></div>`, `<path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/>`, "Guardrails built in", "Opt-ins, the 24-hour window and spam signals are checked before anything sends.", "/setup#rules-that-keep-numbers-healthy")}
+${card("c6", `<div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> git clone github.com/periskope-org/waba
+<span class="p">$</span> docker compose up
+<span class="ok">✓</span> waba ready on :8080
+<span class="ok">✓</span> Apache-2.0 · no lock-in</pre></div>`, `<path d="M9 18c-4 1-4-2-6-2m12 4v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>`, "Open source", "Use the hosted service for free, or run the same code on your own cloud.", REPO)}
+</div>`;
+}
+
 function homePage(cfg: Config) {
-  const mcp = mcpUrl(cfg);
-  const snips = snippets(mcp);
-  const copyData = Object.fromEntries([...snips.map((s) => [s.id, s.code.replace(/^\$ /gm, "")]), ["agent", agentInstructions(cfg)]]);
+  const prompt = setupPrompt(cfg);
+  const q = encodeURIComponent(prompt);
+  const open: [string, string, string][] = [
+    ["ChatGPT", LOGOS.openai, `https://chatgpt.com/?q=${q}`],
+    ["Claude", LOGOS.claude, `https://claude.ai/new?q=${q}`],
+    ["Grok", LOGOS.grok, `https://grok.com/?q=${q}`],
+  ];
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>waba.cloud · WhatsApp Cloud API for developers</title>
-<meta name="description" content="The open-source WhatsApp Cloud API for developers and their AI agents. Free for hobby projects.">
+<meta name="description" content="Send and receive WhatsApp messages from your code or your AI agent. Free for hobby projects.">
 <meta name="theme-color" content="#000">
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(MARK.replace('class="mark" ', 'xmlns="http://www.w3.org/2000/svg" '))}">
 <link rel="alternate" type="text/markdown" href="/index.md">
+<link rel="preload" href="/globe.json" as="fetch" crossorigin>
 ${FONTS}
 <style>${BASE_CSS}
-.hero{position:relative;min-height:calc(100vh - 64px);max-height:860px;display:grid;grid-template-columns:1.12fr 1fr;align-items:center;gap:24px;padding-top:24px;padding-bottom:40px}
-.hero::before{content:"";position:absolute;inset:-64px -50vw 0;background:radial-gradient(60% 50% at 75% 40%,#25d36614,transparent 70%),radial-gradient(40% 40% at 10% 20%,#ffffff08,transparent 70%);pointer-events:none;z-index:-1}
-h1{font:400 clamp(46px,5.7vw,80px)/1 "Instrument Serif",Georgia,serif;letter-spacing:-.015em;margin:0 0 26px;background:linear-gradient(180deg,#fff 0%,#fff 45%,#8e8e8e 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
-.lede{font-size:17px;color:var(--ink2);max-width:440px;margin:0 0 34px;line-height:1.55}
-.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.free{display:flex;align-items:center;gap:10px;margin-top:28px;font-size:13px;color:var(--muted)}.free b{color:var(--ink2);font-weight:500}
-.free .dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px #25d36622}
-.works{display:flex;align-items:center;gap:14px;margin-top:44px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
-.works span{display:flex;gap:16px;color:#cfcfcf}.works svg{width:20px;height:20px;opacity:.9}
-.viz{position:relative;height:min(640px,78vh);min-height:440px}
-#globe{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:pan-y}#globe:active{cursor:grabbing}
-.stats{position:absolute;right:-8px;bottom:0;width:236px;padding:16px 16px 12px;border-radius:16px;background:rgba(10,12,11,.72);border:1px solid #ffffff14;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 20px 60px -20px #000}
-.stats small{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
-.stats small i{width:6px;height:6px;border-radius:50%;background:var(--green);animation:blink 1.6s infinite}@keyframes blink{50%{opacity:.25}}
-.stats .big{font:500 30px/1.1 "Geist Mono",monospace;letter-spacing:-.03em;margin:6px 0 2px;font-variant-numeric:tabular-nums}
-.stats .unit{font-size:12px;color:var(--muted)}
-.stats ul{list-style:none;margin:12px 0 0;padding:12px 0 0;border-top:1px solid #ffffff10;display:grid;gap:8px;font-size:12px}
-.stats li{display:grid;grid-template-columns:1fr auto;gap:2px 8px;color:var(--ink2)}.stats li b{font:500 12px "Geist Mono",monospace;color:var(--ink);font-variant-numeric:tabular-nums}
-.stats li i{grid-column:1/-1;height:2px;background:#ffffff0d;border-radius:2px;overflow:hidden}.stats li em{display:block;height:100%;background:linear-gradient(90deg,#128c4a,var(--green));transition:width .8s ease}
-.stats .note{margin-top:10px;font-size:10px;color:#4d4d4d}
-section{padding-top:130px}
-.eyebrow{display:flex;justify-content:center}.eyebrow span{display:grid;place-items:center;width:64px;height:64px;border-radius:18px;background:linear-gradient(160deg,#1c1c1c,#070707);border:1px solid #2a2a2a;box-shadow:inset 0 1px 0 #ffffff14,0 20px 50px -10px #25d36622}
-.eyebrow svg{width:30px;height:30px;color:var(--green2)}
-h2{font:400 clamp(40px,5vw,60px)/1.05 "Instrument Serif",Georgia,serif;text-align:center;margin:26px 0 14px;background:linear-gradient(180deg,#fff 30%,#9a9a9a);-webkit-background-clip:text;background-clip:text;color:transparent}
-h2 em{font-style:italic;background:linear-gradient(90deg,#7ef0a8,#25d366);-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{text-align:center;color:var(--ink2);max-width:560px;margin:0 auto 44px;font-size:16px}
-.tiles{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin-bottom:28px}
-.tile{display:flex;flex-direction:column;align-items:center;gap:9px;background:none;border:0;padding:0;color:var(--muted);font-size:13px}
-.tile span{display:grid;place-items:center;width:54px;height:54px;border-radius:15px;border:1px solid var(--line2);background:linear-gradient(#141414,#0b0b0b);transition:border-color .15s,box-shadow .15s}
-.tile svg{width:22px;height:22px}
-.tile:hover{color:var(--ink)}.tile:hover span{border-color:#3a3a3a}
-.tile[aria-selected=true]{color:var(--ink)}.tile[aria-selected=true] span{border-color:#25d36688;box-shadow:0 0 0 4px #25d36614}
-.editor{max-width:900px;margin:0 auto;border:1px solid var(--line2);border-radius:18px;background:linear-gradient(#0c0c0c,#060606);overflow:hidden;box-shadow:0 40px 120px -40px #25d36622}
-.ed-top{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
-.ed-top i{width:11px;height:11px;border-radius:50%;background:#262626}
-.ed-top .file{margin-left:8px;font:12px "Geist Mono",monospace;color:var(--muted)}
-.ed-top button{margin-left:auto;background:none;border:1px solid var(--line2);border-radius:8px;padding:4px 10px;font-size:12px;color:var(--ink2)}.ed-top button:hover{color:var(--ink);border-color:#444}
-.editor pre{margin:0;padding:20px 0;min-height:280px;overflow-x:auto;font-size:13.5px;line-height:1.75;counter-reset:l}
-.editor pre code{display:block}
-.editor .ln{display:block;padding:0 24px 0 0}.editor .ln::before{counter-increment:l;content:counter(l);display:inline-block;width:52px;padding-right:20px;text-align:right;color:#3a3a3a}
-.k{color:#c49cff}.s{color:#9ef0b8}.c{color:#5c5c5c}.p{color:var(--green)}.u{color:#fff}
-.ed-foot{display:flex;gap:18px;padding:12px 18px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}.ed-foot a:hover{color:var(--ink)}
+.hero{position:relative;display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:16px;min-height:min(760px,calc(100vh - 64px));padding:20px 0 40px}
+.hero::before{content:"";position:absolute;inset:-64px -50vw 0;background:radial-gradient(50% 55% at 76% 48%,#25d36612,transparent 70%);pointer-events:none;z-index:-1}
+h1{font-weight:600;font-size:clamp(40px,4.8vw,66px);line-height:1.02;letter-spacing:-.045em;margin:0 0 22px;background:linear-gradient(180deg,#fff 40%,#8a8a8a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{font-size:18px;color:var(--ink2);max-width:430px;margin:0 0 34px;line-height:1.55}.lede b{color:var(--ink);font-weight:500}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.viz{position:relative;aspect-ratio:1/1;max-height:640px;width:100%}
+#globe{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:pan-y}
+.tip{position:absolute;left:0;top:0;z-index:3;pointer-events:none;min-width:170px;padding:12px 14px;border-radius:12px;background:rgba(12,14,13,.85);border:1px solid #ffffff1a;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 16px 40px -12px #000;transition:transform .08s linear}
+.tip .t1{font-size:13px;font-weight:500}.tip .t2{font:500 22px/1.2 "Geist Mono",monospace;letter-spacing:-.03em;margin-top:4px;color:var(--green2)}.tip .t2 span{font:12px Geist,sans-serif;color:var(--muted);letter-spacing:0}.tip .t3{font-size:11px;color:var(--muted);margin-top:2px}
+.live{position:absolute;left:50%;bottom:2%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;white-space:nowrap;padding:8px 14px;border-radius:99px;background:rgba(12,14,13,.7);border:1px solid #ffffff14;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:13px;color:var(--ink2)}
+.live i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px #25d36630;animation:blink 1.6s infinite}@keyframes blink{50%{opacity:.35}}
+.live b{font:500 13px "Geist Mono",monospace;color:var(--ink);font-variant-numeric:tabular-nums}.live em{font-style:normal;color:#555;font-size:11px}
+section{padding-top:140px}
+h2{font-weight:600;font-size:clamp(34px,4.2vw,52px);line-height:1.05;letter-spacing:-.04em;text-align:center;margin:0 0 14px;background:linear-gradient(180deg,#fff 40%,#8f8f8f);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{text-align:center;color:var(--ink2);max-width:540px;margin:0 auto 44px;font-size:16px}
+.start{max-width:760px;margin:0 auto;padding:40px;border:1px solid var(--line2);border-radius:22px;background:radial-gradient(90% 80% at 50% 0%,#25d3660f,transparent 70%),linear-gradient(#0b0b0b,#060606);text-align:center}
+.opens{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+.opens .btn{height:52px;padding:0 22px;font-size:15px;border-radius:14px}
+.prompt{display:flex;align-items:center;gap:12px;margin:26px auto 0;max-width:600px;text-align:left;padding:12px 12px 12px 16px;border:1px solid var(--line2);border-radius:12px;background:#050505}
+.prompt code{flex:1;font-size:13px;color:var(--ink2);overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.prompt button{flex:none;border:1px solid var(--line2);background:#111;border-radius:8px;padding:5px 12px;font-size:13px;font-weight:500;color:var(--ink2)}.prompt button:hover{color:var(--ink);border-color:#3d3d3d}
+.alt{margin-top:18px;font-size:13px;color:var(--muted)}.alt a{color:var(--ink2);text-decoration:underline;text-decoration-color:#444;text-underline-offset:3px}.alt a:hover{color:var(--ink)}
 .copied{color:var(--green2)!important;border-color:#25d36666!important}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:18px;overflow:hidden}
-.grid div{background:var(--bg);padding:32px 30px 34px;transition:background .2s}.grid div:hover{background:#070707}
-.grid svg{width:22px;height:22px;color:var(--green2);margin-bottom:18px}
-.grid h3{margin:0 0 8px;font-size:16px;font-weight:500}.grid p{margin:0;color:var(--ink2);font-size:14px;line-height:1.6}
-.plans{display:grid;grid-template-columns:1fr 1fr;gap:20px;max-width:900px;margin:0 auto}
-.plan{position:relative;border:1px solid var(--line2);border-radius:20px;padding:32px;background:linear-gradient(#0b0b0b,#050505);display:flex;flex-direction:column}
-.plan.hl{border-color:#25d36655;background:radial-gradient(120% 60% at 50% 0%,#25d36614,transparent 60%),linear-gradient(#0b0b0b,#050505)}
-.plan h3{margin:0;font-size:15px;font-weight:500;color:var(--ink2)}
-.plan .price{font:400 52px/1 "Instrument Serif",Georgia,serif;margin:14px 0 6px}.plan .price small{font:14px Inter,sans-serif;color:var(--muted);margin-left:6px}
+/* bento */
+.bento{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:22rem;gap:16px}
+.card{position:relative;overflow:hidden;border-radius:18px;background:linear-gradient(#0c0c0c,#070707);border:1px solid var(--line2);box-shadow:inset 0 1px 0 #ffffff0a;display:flex;flex-direction:column;justify-content:flex-end;transition:border-color .25s}
+.card:hover{border-color:#333}
+.c1,.c4{grid-column:span 1}.c2,.c3{grid-column:span 2}.c5{grid-column:span 1}.c6{grid-column:span 2}
+.vis{position:absolute;inset:0 0 120px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 60%,transparent);mask-image:linear-gradient(#000 60%,transparent);transition:transform .35s ease}
+.card:hover .vis{transform:scale(1.03)}
+.txt{position:relative;z-index:1;padding:22px 24px;transform:translateY(34px);transition:transform .3s ease}
+.card:hover .txt{transform:none}
+.ic svg{width:28px;height:28px;color:#cfcfcf;margin-bottom:10px;transition:transform .3s;transform-origin:left}.card:hover .ic svg{transform:scale(.8)}
+.txt h3{margin:0 0 4px;font-size:18px;font-weight:600;letter-spacing:-.02em}.txt p{margin:0;color:var(--ink2);font-size:14px;max-width:440px}
+.more{display:inline-flex;gap:6px;margin-top:10px;font-size:13px;font-weight:500;color:var(--green2);opacity:0;transition:opacity .3s}.card:hover .more{opacity:1}.more span{transition:transform .2s}.more:hover span{transform:translateX(3px)}
+.marquee{position:absolute;top:22px;left:0;right:0;overflow:hidden}
+.track{display:flex;gap:12px;width:max-content;animation:mq 30s linear infinite}.card:hover .track{animation-play-state:paused}@keyframes mq{to{transform:translateX(-50%)}}
+.marquee figure{margin:0;width:170px;padding:12px;border-radius:12px;border:1px solid #ffffff14;background:#ffffff06;transform:rotate(-2deg);transition:transform .2s,border-color .2s}.marquee figure:nth-child(even){transform:rotate(2deg) translateY(10px)}
+.marquee figure:hover{border-color:#25d36666}
+.marquee figcaption{display:flex;justify-content:space-between;gap:6px;font-size:11px;margin-bottom:6px}.marquee b{font:500 11px "Geist Mono",monospace;overflow:hidden;text-overflow:ellipsis}.marquee i{font-style:normal;font-size:9px;color:var(--muted)}
+.marquee p{margin:0;font-size:12px;color:var(--ink2);line-height:1.45}
+.feed{position:absolute;top:18px;left:50%;transform:translateX(-50%);width:min(460px,88%);display:flex;flex-direction:column;gap:10px}
+.ev{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;background:#ffffff07;border:1px solid #ffffff12;animation:evin 12s infinite;opacity:0}
+.ev b{display:block;font:500 12.5px "Geist Mono",monospace}.ev small{display:block;color:var(--muted);font-size:12px}.ev em{margin-left:auto;font-style:normal;font-size:11px;color:#555}
+.dotc{display:grid;place-items:center;width:30px;height:30px;border-radius:10px;font-size:10px;flex:none}
+${[0, 1, 2, 3, 4, 5].map((i) => `.ev:nth-child(${i + 1}){animation-delay:${i * 1.6}s}`).join("")}
+@keyframes evin{0%{opacity:0;transform:translateY(-14px) scale(.96)}6%,60%{opacity:1;transform:none}75%,100%{opacity:0;transform:translateY(6px)}}
+.beams{position:absolute;inset:14px 24px 0}.beams .lines{position:absolute;inset:0;width:100%;height:190px}
+.ln{fill:none;stroke:#ffffff14;stroke-width:1.5}.pulse{fill:none;stroke:url(#none);stroke:var(--green);stroke-width:2;stroke-dasharray:24 400;stroke-dashoffset:24;animation:beam 3s linear infinite;filter:drop-shadow(0 0 4px #25d366)}
+@keyframes beam{to{stroke-dashoffset:-400}}
+.apps{position:absolute;left:0;top:0;height:190px;display:flex;flex-direction:column;justify-content:space-around;width:22.5%}
+.apps span,.hub,.phone{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#0d0d0d;border:1px solid #2a2a2a;box-shadow:0 0 20px -6px #000}
+.apps span{margin-left:auto}.apps svg{width:20px;height:20px}
+.hub{position:absolute;left:50%;top:95px;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:20px;background:#0a0a0a;box-shadow:0 0 40px -6px #25d36655}.hub .mark{width:40px;height:40px}
+.phone{position:absolute;left:77.5%;top:95px;transform:translate(-50%,-50%)}.phone svg{width:20px;height:20px;color:var(--green2)}
+.coex{position:absolute;inset:26px 22px auto;display:flex;flex-direction:column;gap:10px}
+.coex .row{display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:#ffffff07;border:1px solid #ffffff12;font-size:13px}
+.coex .row span svg{width:18px;height:18px;color:var(--green2);display:block}.coex b{font-weight:500;flex:1}
+.sw{width:34px;height:20px;border-radius:99px;background:#2a2a2a;position:relative}.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .3s}
+.sw.on{background:var(--green)}.sw.on::after{left:16px}
+.coex small{color:var(--muted);font-size:12px;text-align:center}
+.gauge{position:absolute;inset:22px 22px auto;text-align:center}.gauge svg{width:170px;display:block;margin:0 auto}
+.g0{fill:none;stroke:#1f1f1f;stroke-width:9;stroke-linecap:round}.g1{fill:none;stroke:var(--green);stroke-width:9;stroke-linecap:round;stroke-dasharray:157;stroke-dashoffset:157;transition:stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1)}
+.in .g1{stroke-dashoffset:26}
+.gv{margin-top:-34px}.gv b{display:block;font-size:20px;font-weight:600}.gv small{color:var(--muted);font-size:12px}
+.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:12px}.chips span{font-size:11px;padding:4px 9px;border-radius:99px;border:1px solid #25d36640;color:var(--green2);background:#25d36610}
+.term{position:absolute;top:24px;left:24px;right:24px;border:1px solid #ffffff14;border-radius:12px;background:#050505;overflow:hidden}
+.term .bar{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid #ffffff0d}.term .bar i{width:9px;height:9px;border-radius:50%;background:#2a2a2a}
+.term pre{margin:0;padding:14px 16px;font-size:12.5px;line-height:1.8;color:#cfcfcf}.term .p{color:var(--green)}.term .ok{color:var(--green2)}
+/* pricing */
+.plans{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:880px;margin:0 auto}
+.plan{border:1px solid var(--line2);border-radius:20px;padding:32px;background:linear-gradient(#0b0b0b,#050505);display:flex;flex-direction:column}
+.plan.hl{border-color:#25d36650;background:radial-gradient(120% 60% at 50% 0%,#25d36612,transparent 60%),linear-gradient(#0b0b0b,#050505)}
+.plan h3{margin:0;font-size:14px;font-weight:500;color:var(--ink2)}
+.plan .price{font-weight:600;font-size:44px;letter-spacing:-.04em;margin:12px 0 6px}
 .plan > p{color:var(--ink2);margin:0 0 22px;font-size:14px}
 .plan ul{list-style:none;padding:0;margin:0 0 28px;display:grid;gap:10px;font-size:14px;color:var(--ink2);flex:1}
 .plan li{display:flex;gap:10px}.plan li::before{content:"";flex:none;width:16px;height:16px;margin-top:3px;border-radius:50%;background:#25d36622 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2 7 10.5l4.5-5' fill='none' stroke='%237ef0a8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px no-repeat}
-.fine{text-align:center;color:var(--muted);font-size:12px;margin-top:18px}
-.final{margin-top:130px;text-align:center;padding:80px 24px;border:1px solid var(--line);border-radius:24px;background:radial-gradient(70% 90% at 50% 100%,#25d3661c,transparent 70%)}
-.final h2{margin-top:0}.final .cta{justify-content:center}
-@media (max-width:960px){.hero{grid-template-columns:1fr;min-height:0;max-height:none;text-align:left;padding-top:56px}.viz{height:480px}.stats{right:auto;left:0;bottom:0}}
-@media (max-width:820px){.grid{grid-template-columns:1fr}.plans{grid-template-columns:1fr}}
-@media (max-width:560px){.viz{height:400px;min-height:0}.stats{width:220px}.editor pre{font-size:12px}.editor .ln::before{width:36px;padding-right:12px}.tile span{width:46px;height:46px}}
+.fine{text-align:center;color:var(--muted);font-size:13px;margin-top:18px}
+@media (max-width:960px){.hero{grid-template-columns:1fr;min-height:0;padding-top:56px}.viz{max-width:560px;margin:0 auto}.bento{grid-template-columns:1fr 1fr}.c2,.c3,.c6{grid-column:span 2}}
+@media (max-width:680px){.bento{grid-template-columns:1fr}.card{grid-column:span 1!important}.plans{grid-template-columns:1fr}.start{padding:28px 18px}.txt{transform:none}.more{opacity:1}}
+@media (prefers-reduced-motion:reduce){.track,.ev,.pulse{animation:none!important}.ev{opacity:1}}
 </style></head><body>
 ${nav()}
 <main class="wrap">
 <div class="hero">
 <div>
 <h1><span style="white-space:nowrap">WhatsApp Cloud API</span><br>for developers</h1>
-<p class="lede">The open-source way to reach customers on WhatsApp. Send templates and messages, and get every reply as a webhook, from your code or your AI agent.</p>
-<div class="cta"><a class="btn light lg" href="#integrate">Get started</a><button class="btn lg" type="button" data-copy="agent">Copy instructions for your agent</button></div>
-<div class="free"><span class="dot"></span><span><b>Free for hobby projects.</b> Enterprise? <a href="${SALES}" style="color:var(--ink);text-decoration:underline;text-underline-offset:3px">Contact us</a></span></div>
-<div class="works">Works with <span>${LOGOS.claude}${LOGOS.openai}${LOGOS.grok}${LOGOS.codex}</span></div>
+<p class="lede">Send and receive WhatsApp messages from your code or your AI agent. <b>Free for hobby projects.</b></p>
+<div class="cta"><a class="btn light lg" href="#start">Get started</a><a class="btn lg" href="${SALES}">Contact sales</a></div>
 </div>
-<div class="viz" aria-label="Globe showing WhatsApp messages moving between countries">
-<canvas id="globe"></canvas>
-<div class="stats"><small><i></i>Messages per second</small><div class="big" id="tot">0</div><div class="unit">across ${HUBS.length} countries</div><ul id="rows"></ul><div class="note">Illustrative traffic</div></div>
-</div>
+<div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp messages by country. Hover a country to see its volume."></canvas><div class="tip" id="tip" hidden></div>
+<div class="live"><i></i><b id="tot">25,000</b> messages / sec <em>· hover a country · illustrative</em></div></div>
 </div>
 
-<section id="integrate">
-<div class="eyebrow"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9l-5 4z"/><path d="M9 10h6"/></svg></span></div>
-<h2>Integrate <em>this afternoon</em></h2>
-<p class="sub">One MCP server for your agent, signed webhooks for your code. Pick where you build.</p>
-<div class="tiles" role="tablist" aria-label="Where you build">${snips.map((s, i) => `<button class="tile" role="tab" type="button" data-snip="${s.id}" aria-selected="${i === 0}"><span>${s.icon}</span>${esc(s.label)}</button>`).join("")}</div>
-<div class="editor"><div class="ed-top"><i></i><i></i><i></i><span class="file" id="file">${esc(snips[0]!.file)}</span><button type="button" id="copysnip">Copy</button></div>
-<pre><code id="code">${hl(snips[0]!.code).split("\n").map((l) => `<span class="ln">${l || " "}</span>`).join("")}</code></pre>
-<div class="ed-foot"><a href="${REPO}">View on GitHub →</a><a href="${REPO}#readme">Read the docs →</a></div></div>
+<section id="start">
+<h2>Set up in one prompt</h2>
+<p class="sub">Open your AI and it reads our setup guide, connects waba.cloud and walks you through the rest.</p>
+<div class="start">
+<div class="opens">${open.map(([n, l, href]) => `<a class="btn" href="${href}" target="_blank" rel="noopener">${l}Open in ${n}</a>`).join("")}</div>
+<div class="prompt"><code>${esc(prompt)}</code><button type="button" id="copyprompt">Copy</button></div>
+<p class="alt">Using Claude Code, Codex or Cursor? Paste the prompt there. Or <a href="/setup">read the setup guide</a>.</p>
+</div>
 </section>
 
 <section id="features">
-<div class="eyebrow"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 4 14h7l-1 7 9-11h-7z"/></svg></span></div>
-<h2>Everything WhatsApp, <em>no dashboard</em></h2>
-<p class="sub">Your agent signs up, connects a number and runs it. You stay in your editor or your chat.</p>
-<div class="grid">${FEATURES.map((f) => `<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${f.i}</svg><h3>${esc(f.h)}</h3><p>${esc(f.p)}</p></div>`).join("")}</div>
+<h2>Everything WhatsApp. No dashboard.</h2>
+<p class="sub">Your agent signs up, connects a number and runs it. You stay in your chat or your editor.</p>
+${bento(cfg)}
 </section>
 
 <section id="pricing">
-<h2>Simple <em>pricing</em></h2>
-<p class="sub">waba.cloud is free. Meta bills template messages directly to your WhatsApp Business Account.</p>
+<h2>Free for hobby projects</h2>
+<p class="sub">waba.cloud costs nothing. Meta bills template messages directly to your WhatsApp Business Account.</p>
 <div class="plans">
 <div class="plan hl"><h3>Hobby</h3><div class="price">Free</div><p>For side projects, prototypes and small businesses.</p>
-<ul><li>All features, every API</li><li>Cloud API and Coexistence numbers</li><li>Signed webhooks with retries</li><li>Community support on GitHub</li></ul>
-<a class="btn light lg" href="#integrate">Get started</a></div>
+<ul><li>Every feature and API</li><li>Cloud API and Coexistence numbers</li><li>Signed webhooks with retries</li><li>Community support on GitHub</li></ul>
+<a class="btn light lg" href="#start">Get started</a></div>
 <div class="plan"><h3>Enterprise</h3><div class="price">Custom</div><p>For teams sending at scale with security and compliance needs.</p>
 <ul><li>Higher sending limits</li><li>Uptime SLA</li><li>Security reviews and compliance support</li><li>Dedicated support channel</li></ul>
-<a class="btn lg" href="${SALES}">Contact us</a></div>
+<a class="btn lg" href="${SALES}">Contact sales</a></div>
 </div>
 <p class="fine">Prefer to run it yourself? It's open source under Apache-2.0.</p>
 </section>
-
-<div class="final"><h2>WhatsApp, <em>for developers</em></h2><p class="sub">Connect your agent in a minute. Free for hobby projects.</p><div class="cta"><a class="btn light lg" href="#integrate">Get started</a><a class="btn lg" href="${SALES}">Contact sales</a></div></div>
 </main>
 ${footer()}
 <script>
 ${NAV_JS}
-const COPY=${json(copyData)};
-const SNIPS=${json(Object.fromEntries(snips.map((s) => [s.id, { file: s.file, html: hl(s.code).split("\n").map((l) => `<span class="ln">${l || " "}</span>`).join("") }])))};
-let cur=${json(snips[0]!.id)};
-async function copy(text,b){const label=b.textContent;try{await navigator.clipboard.writeText(text);b.textContent='Copied';b.classList.add('copied')}catch{b.textContent='Select and copy'}setTimeout(()=>{b.textContent=label;b.classList.remove('copied')},1500)}
-document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(COPY[b.dataset.copy],b));
-document.getElementById('copysnip').onclick=e=>copy(COPY[cur],e.currentTarget);
-document.querySelectorAll('[data-snip]').forEach(t=>t.onclick=()=>{cur=t.dataset.snip;document.querySelectorAll('[data-snip]').forEach(x=>x.setAttribute('aria-selected',x===t));document.getElementById('code').innerHTML=SNIPS[cur].html;document.getElementById('file').textContent=SNIPS[cur].file});
-const LAND=${json(LAND_DOTS)};const HUBS=${json(HUBS)};
+const PROMPT=${json(prompt)};
+document.getElementById('copyprompt').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(PROMPT);b.textContent='Copied';b.classList.add('copied')}catch{b.textContent='Select and copy'}setTimeout(()=>{b.textContent='Copy';b.classList.remove('copied')},1500)};
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.4});document.querySelectorAll('.c5').forEach(el=>io.observe(el));
+const TRAFFIC=${json(TRAFFIC)};
 ${GLOBE_JS}
 </script></body></html>`;
 }
@@ -559,25 +622,29 @@ function docPage(title: string, md: string, mdPath: string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="theme-color" content="#000">
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(MARK.replace('class="mark" ', 'xmlns="http://www.w3.org/2000/svg" '))}">
 <link rel="alternate" type="text/markdown" href="${mdPath}">
 ${FONTS}
 <style>${BASE_CSS}
-article{max-width:700px;margin:0 auto;padding:88px 0 0}
-article h1{font:400 64px/1 "Instrument Serif",Georgia,serif;margin:0 0 14px;background:linear-gradient(180deg,#fff 40%,#9a9a9a);-webkit-background-clip:text;background-clip:text;color:transparent}
-article h1+p{color:var(--muted);font-size:14px;margin-bottom:40px;padding-bottom:28px;border-bottom:1px solid var(--line)}
-article h2{font-size:20px;letter-spacing:-.01em;font-weight:500;margin:44px 0 12px}
-article p,article li{color:var(--ink2);margin:0 0 12px;line-height:1.7}article ul{padding-left:20px}article li::marker{color:var(--green)}
+article{max-width:700px;margin:0 auto;padding:80px 0 0}
+article h1{font-weight:600;font-size:48px;letter-spacing:-.045em;line-height:1.05;margin:0 0 14px;background:linear-gradient(180deg,#fff 40%,#9a9a9a);-webkit-background-clip:text;background-clip:text;color:transparent}
+article h1+p{color:var(--ink2);font-size:15px;margin-bottom:40px;padding-bottom:28px;border-bottom:1px solid var(--line)}
+article h2{font-size:20px;letter-spacing:-.02em;font-weight:600;margin:44px 0 12px;scroll-margin-top:84px}
+article p,article li{color:var(--ink2);margin:0 0 12px;line-height:1.7}article ul,article ol{padding-left:20px}article li::marker{color:var(--green)}
 article strong{color:var(--ink);font-weight:500}
 article a{color:var(--ink);text-decoration:underline;text-decoration-color:#25d36688;text-underline-offset:3px}
-article code{font-size:.88em;background:var(--bg2);border:1px solid var(--line2);border-radius:6px;padding:1px 6px;color:var(--ink)}
+article code{font-size:.86em;background:var(--bg2);border:1px solid var(--line2);border-radius:6px;padding:1px 6px;color:var(--ink);word-break:break-word}
 article pre{background:var(--bg1);border:1px solid var(--line2);border-radius:12px;padding:16px;overflow-x:auto}
+.mdlink{display:inline-flex;margin-bottom:28px;font-size:13px;color:var(--muted)}.mdlink:hover{color:var(--ink)}
 </style></head><body>
 ${nav()}
-<main class="wrap"><article>${renderMarkdown(md)}</article></main>
+<main class="wrap"><article><a class="mdlink" href="${mdPath}">View as Markdown →</a>${renderMarkdown(md).replace(/<h2>([^<]+)<\/h2>/g, (_m, t: string) => `<h2 id="${t.toLowerCase().replace(/&[a-z]+;/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}">${t}</h2>`)}</article></main>
 ${footer()}
 <script>${NAV_JS}</script>
 </body></html>`;
 }
+
+const GLOBE_GZ = gzipSync(GLOBE_DATA);
 
 function wantsMarkdown(req: Request) {
   if (req.query.format === "md") return true;
@@ -589,6 +656,7 @@ export function mountSite(app: Express, cfg: Config) {
     "/": { title: "waba.cloud", md: () => homeMarkdown(cfg) },
     "/privacy": { title: "Privacy · waba.cloud", md: privacyMarkdown },
     "/terms": { title: "Terms · waba.cloud", md: termsMarkdown },
+    "/setup": { title: "Setup guide · waba.cloud", md: () => setupMarkdown(cfg) },
   };
   const sendMd = (res: Response, md: string) => {
     res.type("text/markdown; charset=utf-8").set("cache-control", "public, max-age=300").send(md);
@@ -604,6 +672,11 @@ export function mountSite(app: Express, cfg: Config) {
     app.get(mdPath, (_req, res) => sendMd(res, p.md()));
   }
   app.get("/llms.txt", (_req, res) => sendMd(res, homeMarkdown(cfg)));
+  app.get("/globe.json", (req, res) => {
+    res.type("application/json").set("cache-control", "public, max-age=86400").vary("Accept-Encoding");
+    if (req.acceptsEncodings("gzip")) return res.set("content-encoding", "gzip").send(GLOBE_GZ);
+    res.send(GLOBE_DATA);
+  });
   app.get("/robots.txt", (_req, res) => {
     res.type("text/plain").send("User-agent: *\nAllow: /\n");
   });

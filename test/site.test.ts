@@ -25,7 +25,7 @@ describe("site", () => {
     const body = await html.text();
     expect(body).toContain("WhatsApp Cloud API");
     expect(body).toContain("Contact sales");
-    expect(body).toContain("Copy instructions");
+    expect(body).toContain("Free for hobby projects");
     expect(body).toContain('rel="alternate" type="text/markdown"');
 
     for (const req of [fetch(base + "/", { headers: { accept: "text/markdown" } }), fetch(base + "/index.md"), fetch(base + "/llms.txt"), fetch(base + "/?format=md")]) {
@@ -34,8 +34,15 @@ describe("site", () => {
       const md = await r.text();
       expect(md.startsWith("# waba.cloud")).toBe(true);
       expect(md).toContain("http://localhost:8080/mcp");
+      expect(md).toContain("/setup.md");
     }
     expect((await fetch(base + "/privacy.md")).status).toBe(200);
+    const setup = await (await fetch(base + "/setup.md")).text();
+    expect(setup).toContain("onboarding_start");
+    expect(setup).toContain("http://localhost:8080/mcp");
+    const globe = await (await fetch(base + "/globe.json")).json();
+    expect(globe.names).toContain("India");
+    expect(globe.dots.length % 3).toBe(0);
     expect(await (await fetch(base + "/terms", { headers: { accept: "text/html" } })).text()).toContain("<h1");
   });
 
