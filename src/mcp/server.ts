@@ -15,6 +15,7 @@ import * as compliance from "../core/compliance.js";
 import * as bc from "../core/broadcasts.js";
 import * as quality from "../core/quality.js";
 import { GUIDE } from "./guide.js";
+import { COOKBOOKS } from "./cookbooks.js";
 
 export const SERVER_INSTRUCTIONS = `
 This server manages WhatsApp Business (Cloud API and Coexistence) for the signed-in account.
@@ -788,6 +789,26 @@ export function buildMcpServer(ctx: Ctx): McpServer {
   server.registerResource("event-types", "waba://event-types", { title: "Event types", mimeType: "application/json" }, async (uri) => ({
     contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(events.EVENT_TYPES, null, 2) }],
   }));
+  for (const c of COOKBOOKS) {
+    server.registerResource(`cookbook-${c.name}`, `waba://cookbook/${c.name}`, { title: c.title, mimeType: "text/markdown", description: c.summary }, async (uri) => ({
+      contents: [{ uri: uri.href, mimeType: "text/markdown", text: c.body }],
+    }));
+    server.registerPrompt(
+      `cookbook_${c.name.replace(/-/g, "_")}`,
+      { title: c.title, description: c.summary, argsSchema: { details: z.string().optional().describe("Anything specific about what you want") } },
+      ({ details }) => ({
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: `${c.task} using waba.cloud${details ? `: ${details}` : "."} Follow this playbook, do the work with the waba tools, and ask me only for decisions and approvals.\n\n${c.body}`,
+            },
+          },
+        ],
+      }),
+    );
+  }
   server.registerPrompt(
     "connect_whatsapp",
     { title: "Connect a WhatsApp number", description: "Walk the user through connecting a number (Cloud API or Coexistence)." },

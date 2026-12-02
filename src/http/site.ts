@@ -5,6 +5,7 @@
  */
 import type { Express, Request, Response } from "express";
 import type { Config } from "../config.js";
+import { COOKBOOKS, cookbookIndexMarkdown } from "../mcp/cookbooks.js";
 import { mcpUrl } from "../config.js";
 import { LOGOS } from "./logos.js";
 import { GLOBE_DATA } from "./globe-data.js";
@@ -167,6 +168,10 @@ ${CLIENTS.map((c) => `- **${c.name}:** ${c.line} \`${c.copy(mcp)}\`${c.note ? ` 
 
 Step-by-step instructions for an AI assistant: ${siteUrl(cfg, "/setup.md")}
 
+## Cookbooks
+
+${COOKBOOKS.map((c) => `- [${c.title}](${siteUrl(cfg, `/cookbook/${c.name}.md`)})`).join("\n")}
+
 ## Links
 
 - Code: ${REPO} (Apache-2.0)
@@ -289,6 +294,23 @@ export function renderMarkdown(md: string) {
       i++;
       continue;
     }
+    if (line.startsWith("> ")) {
+      closeList();
+      const buf: string[] = [];
+      while (i < lines.length && lines[i]!.startsWith("> ")) buf.push(inline(lines[i++]!.slice(2)));
+      out.push(`<blockquote>${buf.join("<br>")}</blockquote>`);
+      continue;
+    }
+    if (line.startsWith("|") && /^\|[\s:|-]+\|$/.test(lines[i + 1] ?? "")) {
+      closeList();
+      const cells = (l: string) => l.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => inline(c.trim()));
+      const head = cells(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i]!.startsWith("|")) rows.push(cells(lines[i++]!));
+      out.push(`<div class="tablewrap"><table><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+      continue;
+    }
     const li = /^(\d+\.|-) (.*)$/.exec(line);
     if (li) {
       const kind = li[1] === "-" ? "ul" : "ol";
@@ -308,7 +330,7 @@ export function renderMarkdown(md: string) {
     }
     closeList();
     const para: string[] = [];
-    while (i < lines.length && lines[i]!.trim() && !/^(#{1,3} |```|\d+\. |- )/.test(lines[i]!)) para.push(lines[i++]!);
+    while (i < lines.length && lines[i]!.trim() && !/^(#{1,3} |```|\d+\. |- |> |\|)/.test(lines[i]!)) para.push(lines[i++]!);
     out.push(`<p>${inline(para.join(" "))}</p>`);
   }
   closeList();
@@ -398,7 +420,7 @@ const nav = () => `<nav id="nav"><div class="wrap">
 const footer = () => `<footer><div class="wrap">
 <div><a class="brand" href="/">${MARK}waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p></div>
 <div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
-<div class="col"><h4>Developers</h4><a href="/setup">Setup guide</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
+<div class="col"><h4>Developers</h4><a href="/setup">Setup guide</a><a href="/cookbook">Cookbooks</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
 <div class="col"><h4>Company</h4><a href="mailto:support@waba.cloud">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
 <div class="legal"><span>© 2026 Periskope. Apache-2.0.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
 </div></footer>`;
@@ -689,6 +711,8 @@ article strong{color:var(--ink);font-weight:500}
 article a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--ul-green);text-underline-offset:3px}
 article code{font-size:.86em;background:var(--bg2);border:1px solid var(--line2);border-radius:6px;padding:1px 6px;color:var(--ink);word-break:break-word}
 article pre{background:var(--bg1);border:1px solid var(--line2);border-radius:12px;padding:16px;overflow-x:auto}
+article blockquote{margin:0 0 16px;padding:12px 16px;border-left:3px solid var(--green);background:var(--bg1);border-radius:0 10px 10px 0;color:var(--ink2);line-height:1.6}
+.tablewrap{overflow-x:auto;margin:0 0 16px}article table{border-collapse:collapse;font-size:14px;width:100%}article th,article td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line2);color:var(--ink2)}article th{color:var(--ink);font-weight:500}
 .mdlink{display:inline-flex;margin-bottom:28px;font-size:13px;color:var(--muted)}.mdlink:hover{color:var(--ink)}
 </style></head><body>
 ${nav()}
@@ -711,6 +735,8 @@ export function mountSite(app: Express, cfg: Config) {
     "/privacy": { title: "Privacy · waba.cloud", md: privacyMarkdown },
     "/terms": { title: "Terms · waba.cloud", md: termsMarkdown },
     "/setup": { title: "Setup guide · waba.cloud", md: () => setupMarkdown(cfg) },
+    "/cookbook": { title: "Cookbooks · waba.cloud", md: () => cookbookIndexMarkdown((p) => siteUrl(cfg, p)) },
+    ...Object.fromEntries(COOKBOOKS.map((c) => [`/cookbook/${c.name}`, { title: `${c.title} · waba.cloud`, md: () => c.body }])),
   };
   const sendMd = (res: Response, md: string) => {
     res.type("text/markdown; charset=utf-8").set("cache-control", "public, max-age=300").send(md);

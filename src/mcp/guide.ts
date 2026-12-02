@@ -7,7 +7,7 @@ export const GUIDE = `# WhatsApp Business via MCP — agent guide
   - \`cloud_api\` — the number lives on the API only.
   - \`coexistence\` — the number stays in the WhatsApp Business app *and* works via the API. Messages sent from the app arrive as \`message.echo\` events. Limits: 20 msg/s, no business-profile edits via API, no groups/broadcast lists. The human must open the app at least every 14 days.
 
-## Guided setup
+## Cookbooks\nPlaybooks for common jobs, as resources: \`waba://cookbook/campaigns\`, \`templates\`, \`formatting\`, \`number-health\`, \`replies\`, \`re-engagement\`. Read the matching one before a broadcast, a new template, or when quality slips.\n\n## Guided setup
 - \`setup_status\` returns every setup step, derived from live data: who does it (agent / human / meta), its status (done, todo, waiting, skipped, not_needed) and \`how\`. Follow \`next\`.
 - Start with the interview: ask what WhatsApp is for, which number (new, on the WhatsApp Business app, on personal WhatsApp, with another provider), country, business name/website, where contacts and consent come from, and the human's own number for a test. Save with \`setup_profile_set\`.
 - Human-only steps: the Facebook login (onboarding link), adding a payment method in WhatsApp Manager (Meta bills them directly), business verification, fixing a declined display name. Give them the exact words in \`how\`; when they confirm, \`setup_step_confirm\`.

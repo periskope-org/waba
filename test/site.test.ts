@@ -54,6 +54,21 @@ describe("site", () => {
     expect(html).toContain('<a href="https://e.com" rel="noopener" target="_blank">l</a>');
     expect(html).toContain("<ul>\n<li>a</li>\n<li>b</li>\n</ul>");
     expect(html).toContain("<pre>&lt;raw&gt;</pre>");
+    const more = renderMarkdown("> quoted <x>\n> line two\n\n| A | B |\n|---|---|\n| `*b*` | 2 |");
+    expect(more).toContain("<blockquote>quoted &lt;x&gt;<br>line two</blockquote>");
+    expect(more).toContain("<th>A</th><th>B</th>");
+    expect(more).toContain("<td><code>*b*</code></td><td>2</td>");
+  });
+
+  it("publishes the cookbooks as pages and markdown", async () => {
+    const index = await (await fetch(base + "/cookbook.md")).text();
+    expect(index).toContain("waba://cookbook/campaigns");
+    for (const name of ["campaigns", "templates", "formatting", "number-health", "replies", "re-engagement"]) {
+      const r = await fetch(base + `/cookbook/${name}`, { headers: { accept: "text/html" } });
+      expect(r.status, name).toBe(200);
+      expect(await r.text(), name).toContain("<h1");
+    }
+    expect(await (await fetch(base + "/llms.txt")).text()).toContain("/cookbook/number-health.md");
   });
 
   it("the events app exposes only health and the Meta webhook", async () => {

@@ -96,6 +96,12 @@ describe("OAuth + MCP", () => {
   it("lists tools with annotations and calls account_get", async () => {
     const client = await mcp(tokens.access_token);
     const { tools } = await client.listTools();
+    const { resources } = await client.listResources();
+    expect(resources.map((r) => r.uri)).toEqual(expect.arrayContaining(["waba://cookbook/campaigns", "waba://cookbook/number-health"]));
+    const { prompts } = await client.listPrompts();
+    expect(prompts.map((p) => p.name)).toEqual(expect.arrayContaining(["cookbook_campaigns", "cookbook_re_engagement"]));
+    const pr = await client.getPrompt({ name: "cookbook_campaigns", arguments: { details: "Diwali offer to repeat buyers" } });
+    expect((pr.messages[0]!.content as { text: string }).text).toContain("Diwali offer to repeat buyers");
     const names = tools.map((x) => x.name);
     for (const n of ["onboarding_start", "message_send", "template_create", "webhook_create", "webhook_replay", "events_poll"]) expect(names).toContain(n);
     for (const tool of tools) {
