@@ -55,6 +55,11 @@ Production: Postgres (`DATABASE_URL`), `EMAIL_PROVIDER=resend`, HTTPS `PUBLIC_UR
 
 The engine runs on the events role (or in-process in dev) next to the webhook dispatcher. It is safe on several nodes: recipients are claimed with `FOR UPDATE SKIP LOCKED` and every send has an idempotency key.
 
+## Usernames and the Marketing Messages API
+
+- **Usernames and user ids.** WhatsApp gives every customer a user id scoped to the business (for example `US.13491208655302741918`). People with a username may not share their phone number. We store the user id next to the phone and link the two whenever WhatsApp shows both. History, the do-not-contact list and erasure follow either id. `message_send` accepts a user id. Authentication templates still need a phone number.
+- **Marketing Messages API.** `marketing_messages_status` and `marketing_messages_onboard` (which emails the business admins the terms). Once a WABA is onboarded, MARKETING templates go to `/marketing_messages`, and everything else stays on `/messages`. If Cloud API refuses marketing (error 131063), the send is retried there. Link taps arrive as `message.link_clicked`.
+
 ## Brand assets
 
 Logos are in `public/brand`, served at `/brand/...`:

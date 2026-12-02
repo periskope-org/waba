@@ -183,6 +183,17 @@ export const onboardingSessions = pgTable(
   (t) => [index("onboarding_account_idx").on(t.accountId)],
 );
 
+export type MarketingMessagesState = {
+  /** From Meta: ONBOARDED, ELIGIBLE, or our own REQUEST_SENT / NOT_STARTED / UNKNOWN. */
+  status: "ONBOARDED" | "ELIGIBLE" | "REQUEST_SENT" | "NOT_STARTED" | "UNKNOWN";
+  /** Meta's disable_marketing_messages_on_cloud_api: /messages refuses marketing templates. */
+  cloud_api_marketing_disabled?: boolean;
+  request_id?: string;
+  requested_at?: string;
+  checked_at?: string;
+  onboarded_at?: string;
+};
+
 export const wabas = pgTable(
   "wabas",
   {
@@ -195,6 +206,8 @@ export const wabas = pgTable(
     accessTokenSealed: text("access_token_sealed").notNull(),
     status: text("status", { enum: ["connected", "disconnected"] }).notNull().default("connected"),
     reviewStatus: text("review_status"),
+    /** Marketing Messages API: onboarding status and whether Cloud API marketing is turned off for this WABA. */
+    marketingMessages: jsonb("marketing_messages").$type<MarketingMessagesState>(),
     raw: jsonb("raw").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -279,6 +292,8 @@ export const messages = pgTable(
     waId: text("wa_id").notNull(),
     /** BSUID of the customer, when Meta sent one. */
     userId: text("user_id"),
+    /** Which Meta endpoint sent it: "marketing_messages" for the Marketing Messages API, otherwise Cloud API. */
+    api: text("api"),
     /** in = from customer, out = sent via API, echo = sent from the WhatsApp Business app (coexistence). */
     direction: text("direction", { enum: ["in", "out", "echo"] }).notNull(),
     wamid: text("wamid").unique(),

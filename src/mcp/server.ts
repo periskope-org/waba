@@ -14,6 +14,7 @@ import * as setup from "../core/setup.js";
 import * as compliance from "../core/compliance.js";
 import * as bc from "../core/broadcasts.js";
 import * as quality from "../core/quality.js";
+import * as mm from "../core/marketing.js";
 import { GUIDE } from "./guide.js";
 import { COOKBOOKS } from "./cookbooks.js";
 
@@ -185,6 +186,26 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     scope: "waba.read",
     hints: { ...READ, openWorld: true },
     run: (a, actor) => waba.getWaba(ctx, actor.accountId, a.waba_id),
+  });
+  t("marketing_messages_status", {
+    title: "Marketing Messages API status",
+    description:
+      "Whether this WABA sends marketing templates through Meta's Marketing Messages API (better delivery, click reporting) or Cloud API, with the next step. " +
+      "Meta is retiring marketing on Cloud API (new WABAs from 2027-04-13, all WABAs from 2027-10-13), so every business that sends marketing should onboard.",
+    input: { waba_id: wabaId },
+    scope: "waba.read",
+    hints: { ...READ, openWorld: true },
+    run: (a, actor) => mm.marketingStatus(ctx, actor.accountId, a.waba_id),
+  });
+  t("marketing_messages_onboard", {
+    title: "Start Marketing Messages API onboarding",
+    description:
+      "Asks Meta to email the business's full-control admins the Marketing Messages API terms. The human must accept them in WhatsApp Manager; waba.marketing_messages_onboarded fires when they do. " +
+      "After that, marketing templates are routed through the Marketing Messages API automatically. Tell the human an email from Meta is coming before you call this.",
+    input: { waba_id: wabaId },
+    scope: "waba.manage",
+    hints: { ...WRITE_IDEMPOTENT, openWorld: true },
+    run: (a, actor) => mm.requestOnboarding(ctx, actor, a.waba_id),
   });
   t("waba_disconnect", {
     title: "Disconnect WABA",
@@ -390,6 +411,10 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         .max(300)
         .optional()
         .describe("Only when the human explicitly insists on messaging someone on the do-not-contact list, after you warned them. Their reason, in their words. Logged."),
+      message_activity_sharing: z
+        .boolean()
+        .optional()
+        .describe("Marketing templates sent through the Marketing Messages API only: let Meta use read/click activity to optimise delivery. Omit to use the WABA's default."),
     },
     scope: "messages.send",
     hints: { readOnly: false, destructive: true, idempotent: false, openWorld: true },

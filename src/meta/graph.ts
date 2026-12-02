@@ -198,6 +198,25 @@ export class Graph {
     return this.call<{ success: boolean }>("DELETE", `/${wabaId}/message_templates`, token, { query: { name, hsm_id: hsmId } });
   }
 
+  // ── Marketing Messages API ──
+  getMarketingMessagesStatus(wabaId: string, token: string) {
+    return this.call<{ marketing_messages_onboarding_status?: string; disable_marketing_messages_on_cloud_api?: boolean }>("GET", `/${wabaId}`, token, {
+      query: { fields: "marketing_messages_onboarding_status,disable_marketing_messages_on_cloud_api" },
+    });
+  }
+  /** Asks the business's admins (by email) to accept the Marketing Messages API terms. */
+  requestMarketingMessagesOnboarding(businessId: string, token: string) {
+    return this.call<{ request_id?: string }>("POST", `/${businessId}/onboard_partners_to_mm_lite`, token, { body: {} });
+  }
+  sendMarketingMessage(pnId: string, token: string, body: Record<string, unknown>) {
+    return this.call<{ messages: { id: string; message_status?: string }[]; contacts?: { input: string; wa_id?: string; user_id?: string }[] }>(
+      "POST",
+      `/${pnId}/marketing_messages`,
+      token,
+      { body: { messaging_product: "whatsapp", ...body } },
+    );
+  }
+
   // ── Messaging ──
   sendMessage(pnId: string, token: string, body: Record<string, unknown>) {
     return this.call<{ messages: { id: string; message_status?: string }[]; contacts?: { input: string; wa_id?: string; user_id?: string }[] }>(

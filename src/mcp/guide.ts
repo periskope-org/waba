@@ -38,6 +38,11 @@ export const GUIDE = `# WhatsApp Business via MCP — agent guide
 - Retries: 10s, 1m, 5m, 30m, 2h, 5h, 10h, 24h, 24h. Endpoints failing continuously for 3 days are disabled (re-enable with \`webhook_update status=active\`, then \`webhook_replay\`).
 - Delivery is at-least-once and not strictly ordered; dedupe on \`webhook-id\` and order by \`cursor\`.
 
+## Marketing Messages API
+- Meta's Marketing Messages API sends marketing templates with engagement-based delivery and click reporting. Meta is retiring marketing on Cloud API: WABAs created from 2027-04-13 can't send it, and from 2027-10-13 it errors for everyone.
+- \`marketing_messages_status\` shows where a WABA stands. \`marketing_messages_onboard\` emails the business admins the terms; the human accepts them in WhatsApp Manager.
+- Once onboarded, MARKETING templates go through it automatically (utility, authentication and replies stay on Cloud API). Messages show \`sent_via: marketing_messages_api\`, and taps arrive as \`message.link_clicked\`.
+
 ## Usernames and user ids
 - Every customer has a WhatsApp user id scoped to this business (\`user_id\`, e.g. \`US.13491208655302741918\`). People who adopt a username may stop sharing their phone number, so a message can arrive with \`user_id\` and no phone.
 - \`from\` in \`message.received\` is the phone number when known, otherwise the user id. Send to either: \`message_send\` \`to\` takes a user id exactly as received.

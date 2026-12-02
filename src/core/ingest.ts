@@ -9,6 +9,7 @@ import { recordRecipientStatus } from "./broadcasts.js";
 import { emitEvent, type EventType } from "./events.js";
 import { upsertContact } from "./messages.js";
 import { bsuidChanged, linkIdentity } from "./identity.js";
+import { markOnboarded } from "./marketing.js";
 
 const { metaWebhookLog, wabas, phoneNumbers, messages, templates } = schema;
 
@@ -124,6 +125,17 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
         if (text && (await handleInboundKeyword(ctx, { accountId, wabaId: waba.wabaId, phoneNumberId: pnId!, waId: from, text, wamid: m.id })) === "stop") {
           await evaluateHealth(ctx, accountId);
         }
+      }
+      // Marketing Messages API click tracking.
+      for (const a of value.user_actions ?? []) {
+        if (a.action_type !== "marketing_messages_link_click" && a.action_type !== "landing_page_view") continue;
+        const key = await linkIdentity(ctx, accountId, pnId!, { waId: a.from ?? a.wa_id, userId: a.from_user_id ?? a.user_id });
+        const click = a.marketing_messages_link_click_data ?? a.landing_page_view_data ?? null;
+        await emit(
+          "message.link_clicked",
+          { wamid: a.context?.id ?? a.message_id ?? null, from: key, action: a.action_type, click, timestamp: a.timestamp ? new Date(Number(a.timestamp) * 1000).toISOString() : null },
+          `click:${click?.click_id ?? sha256(JSON.stringify(a)).slice(0, 32)}`,
+        );
       }
       // Sent/delivered/read statuses carry the person's ids together: link them.
       const statusKey = new Map<string, string>();
@@ -301,6 +313,11 @@ async function handleChange(ctx: Ctx, waba: typeof wabas.$inferSelect, { field, 
         await emit("waba.disconnected", { reason: ev, ...value }, `acct:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
       } else {
         if (ev === "ACCOUNT_RECONNECTED") await ctx.db.update(wabas).set({ status: "connected", updatedAt: ctx.now() }).where(eq(wabas.id, waba.id));
+        if (ev === "MM_LITE_TERMS_SIGNED") {
+          const target = String(value.waba_info?.waba_id ?? value.waba_id ?? waba.wabaId);
+          const w = target === waba.wabaId ? waba : await ctx.db.query.wabas.findFirst({ where: eq(wabas.wabaId, target) });
+          if (w && w.accountId === accountId) await markOnboarded(ctx, w);
+        }
         await emit("waba.updated", { ...value }, `acct:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
       }
       return;

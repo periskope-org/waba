@@ -27,6 +27,8 @@ export const EVENT_TYPES = {
   "account.restricted": "This service restricted part of the account (sending, marketing or templates), automatically or by an operator. data.until says when it lifts.",
   "contact.opted_out": "A customer asked to stop (replied STOP or turned off marketing in WhatsApp). They're on the do-not-contact list for marketing.",
   "contact.opted_in": "A customer who had replied STOP replied START; they're off the do-not-contact list.",
+  "waba.marketing_messages_onboarded": "The business accepted the Marketing Messages API terms for this WABA; marketing templates now go through it.",
+  "message.link_clicked": "A customer tapped a link or button in a marketing message sent through the Marketing Messages API. data.click has Meta's click details (component, click_id, tracking_token).",
   "contact.identity_changed": "WhatsApp gave a customer a new business-scoped user id (they changed number, or their id was regenerated). data.previous_user_id and data.user_id; history and the do-not-contact list follow the new id.",
   "contact.phone_shared": "A customer who uses a username shared their phone number (tapped a request-contact-info button). data.wa_id and data.user_id are now linked.",
   "broadcast.started": "A broadcast started sending (test batch first when it has one).",

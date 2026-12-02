@@ -38,6 +38,7 @@ Then build the list from their system (CRM, store, spreadsheet). For each person
 
 - \`template_list\` for approved templates. If none fits, follow the **templates** cookbook and wait for approval (minutes to 24 hours).
 - Fill variables per person; generic messages ("Dear customer") read worse and get reported more.
+- Check \`marketing_messages_status\`. If the WABA isn't on the Marketing Messages API, suggest onboarding (\`marketing_messages_onboard\`): Meta optimises delivery there and reports clicks, and it retires marketing on Cloud API from 2027-04-13 for new accounts and 2027-10-13 for everyone. Sends route there automatically once onboarded.
 
 ## 4. Draft, preflight, get a yes
 

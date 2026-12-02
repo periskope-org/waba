@@ -9,6 +9,7 @@ import { defaultPhone, phoneFor } from "./waba.js";
 import { findTemplate } from "./templates.js";
 import { audit, actorLabel } from "./accounts.js";
 import { isBsuid, isValidRecipient, linkIdentity, recipientKey } from "./identity.js";
+import { CLOUD_MARKETING_DISABLED, noteCloudMarketingDisabled, useMarketingApi } from "./marketing.js";
 import { activeSuppression, addSuppressions, checkSuppression, liftSuppression, publicSuppression } from "./compliance.js";
 
 const { messages, contacts, accounts } = schema;
@@ -47,6 +48,8 @@ export interface SendInput {
   idempotency_key?: string;
   /** Send even though the contact is on the do-not-contact list. Logged; the human must have asked for it. */
   override_suppression_reason?: string;
+  /** Marketing Messages API only: share message activity (reads, clicks) with Meta for optimisation. Default: the WABA's setting. */
+  message_activity_sharing?: boolean;
 }
 
 function templateComponents(m: Extract<OutboundMessage, { type: "template" }>): unknown[] | undefined {
@@ -129,7 +132,9 @@ const publicMessage = (m: typeof messages.$inferSelect) => ({
   direction: m.direction,
   phone_number_id: m.phoneNumberId,
   wa_id: m.waId,
+  ...(m.userId && m.userId !== m.waId ? { user_id: m.userId } : {}),
   type: m.type,
+  ...(m.api === "marketing_messages" ? { sent_via: "marketing_messages_api" } : {}),
   status: m.status,
   content: m.payload,
   error: m.error,
@@ -206,6 +211,9 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
   if (m.type !== "template") await checkSend(ctx, actor.accountId, { phoneNumberId: phone.phoneNumberId, waId: to, marketing, businessInitiated });
 
   const payload = toMetaPayload(input, to);
+  // Marketing templates go through the Marketing Messages API once the WABA is onboarded.
+  const mmBody = () => ({ ...payload, product_policy: "CLOUD_API_FALLBACK", ...(input.message_activity_sharing !== undefined ? { message_activity_sharing: input.message_activity_sharing } : {}) });
+  let api: "cloud" | "marketing_messages" = marketing && useMarketingApi(waba) ? "marketing_messages" : "cloud";
   const [row] = await ctx.db
     .insert(messages)
     .values({
@@ -220,16 +228,30 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
       status: "queued",
       idempotencyKey: input.idempotency_key,
       businessInitiated,
+      api,
       createdAt: ctx.now(),
     })
     .returning();
   try {
-    const res = await ctx.graph.sendMessage(phone.phoneNumberId, token, payload);
+    let res;
+    if (api === "marketing_messages") res = await ctx.graph.sendMarketingMessage(phone.phoneNumberId, token, mmBody());
+    else {
+      try {
+        res = await ctx.graph.sendMessage(phone.phoneNumberId, token, payload);
+      } catch (e) {
+        // Meta turned off marketing on Cloud API for this WABA: send it through the Marketing Messages API instead.
+        if (!(marketing && e instanceof MetaApiError && e.meta.code === CLOUD_MARKETING_DISABLED)) throw e;
+        await noteCloudMarketingDisabled(ctx, waba);
+        api = "marketing_messages";
+        await ctx.db.update(messages).set({ api }).where(eq(messages.id, row!.id));
+        res = await ctx.graph.sendMarketingMessage(phone.phoneNumberId, token, mmBody());
+      }
+    }
     const wamid = res.messages[0]?.id ?? null;
     const who = res.contacts?.[0];
     if (who?.user_id) await linkIdentity(ctx, actor.accountId, phone.phoneNumberId, { waId: who.wa_id ?? (isBsuid(to) ? null : to), userId: who.user_id });
     const [upd] = await ctx.db.update(messages).set({ wamid, status: "accepted", updatedAt: ctx.now() }).where(eq(messages.id, row!.id)).returning();
-    await audit(ctx, actor.accountId, actorLabel(actor), "message.sent", wamid ?? row!.id, { to, type: m.type });
+    await audit(ctx, actor.accountId, actorLabel(actor), "message.sent", wamid ?? row!.id, { to, type: m.type, ...(api === "marketing_messages" ? { api } : {}) });
     return { ...publicMessage(upd!), ...(warning ? { warning } : {}), next: "Delivery updates arrive as message.sent / delivered / read / failed events." };
   } catch (e) {
     const error = e instanceof MetaApiError ? e.toJSON() : { message: (e as Error).message };

@@ -304,6 +304,7 @@ export async function listWabas(ctx: Ctx, accountId: string) {
     business_id: w.businessId,
     status: w.status,
     review_status: w.reviewStatus,
+    marketing_messages_api: w.marketingMessages?.status ?? "UNKNOWN",
     phone_numbers: pns.filter((p) => p.wabaRef === w.id).map(publicPhone),
     connected_at: w.createdAt.toISOString(),
   }));
