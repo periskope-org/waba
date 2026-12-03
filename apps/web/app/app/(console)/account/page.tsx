@@ -1,5 +1,4 @@
-import { SessionsTable } from "@/components/console/account/sessions";
-import { AskButton } from "@/components/console/ask";
+import { SessionsTable, SignOutOthers } from "@/components/console/account/sessions";
 import { Detail, Details } from "@/components/console/details";
 import { PageHeader } from "@/components/console/page-header";
 import { Section } from "@/components/console/section";
@@ -32,11 +31,7 @@ export default async function AccountPage() {
         <Section
           title="Sessions"
           action={
-            others > 0 ? (
-              <AskButton prompt="Sign me out of every other session, but keep this browser signed in." variant="outline" size="sm">
-                Sign out other sessions
-              </AskButton>
-            ) : undefined
+            others > 0 ? <SignOutOthers /> : undefined
           }
         >
           <SessionsTable sessions={a.sessions} />
