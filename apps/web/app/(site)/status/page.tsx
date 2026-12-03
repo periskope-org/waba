@@ -8,7 +8,8 @@ import { STATE_LABEL, type StatusSummary } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Status", description: "Live status of the waba.cloud API, MCP server, webhooks and console." };
-export const revalidate = 30;
+// Rendered on request (the API isn't reachable at build time); the fetch itself is cached.
+export const dynamic = "force-dynamic";
 
 export default async function StatusPage() {
   const s = await publicJson<StatusSummary>("/status.json", 30);
