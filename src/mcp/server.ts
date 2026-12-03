@@ -16,6 +16,7 @@ import * as bc from "../core/broadcasts.js";
 import * as quality from "../core/quality.js";
 import * as mm from "../core/marketing.js";
 import * as team from "../core/team.js";
+import { requestConsoleLink } from "../core/loginlinks.js";
 import { GUIDE } from "./guide.js";
 import { COOKBOOKS } from "./cookbooks.js";
 
@@ -29,6 +30,7 @@ Typical flow:
 Do-not-contact list: people who replied STOP, turned off marketing in WhatsApp, or were added with suppression_add are refused (error do_not_contact). Don't work around it; only pass override_suppression_reason when the human insists after you've warned them.
 5. Receive inbound messages and status updates with events_poll (cursor-based), or register a webhook with webhook_create.
 Limits: the workspace has a per-minute rate, a daily cap on new conversations (templates to people who haven't written in 24h) and a daily template cap; workspace_get shows them with today's usage. For more than a handful of template sends, use broadcast_create/broadcast_start: the server paces them, tests first and pauses on trouble. Don't loop message_send. High failure or opt-out rates restrict marketing automatically for 24h.
+To show the person the console, call console_login_link and give them the link (no password or code needed).
 Errors include a "hint" field: follow it. Always pass idempotency_key to message_send when you might retry.
 `.trim();
 
@@ -157,6 +159,15 @@ export function registerTools(ctx: Ctx, t: ToolSink) {
     },
   });
 
+  t("console_login_link", {
+    title: "Get a console sign-in link",
+    description:
+      "A one-time link that opens the waba.cloud console (numbers, logs, webhooks, API keys, team) already signed in. Use it whenever the person wants to see or check something in the console. " +
+      "Connected through OAuth: returns the link for the person who connected; give it to them. Connected with an API key: pass `email` of a workspace member and we email them the link. Links work once and expire in 10 minutes.",
+    input: { email: z.string().email().optional().describe("Only for API-key connections: the member to email a sign-in link to.") },
+    hints: WRITE,
+    run: (a, actor) => requestConsoleLink(ctx, actor, a),
+  });
   t("apikey_create", {
     title: "Create API key",
     description: "Create an API key for headless use (servers, CI, other agents). The key is shown once; store it securely.",

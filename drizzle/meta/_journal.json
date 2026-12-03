@@ -15,6 +15,13 @@
       "when": 1796282162153,
       "tag": "0001_add_status",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796284812367,
+      "tag": "0002_allow_login_links",
+      "breakpoints": true
     }
   ]
 }

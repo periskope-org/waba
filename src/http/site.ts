@@ -99,7 +99,7 @@ ${CLIENTS.map((c) => `- **${c.name}:** ${c.steps.map((s) => s.replace(/<[^>]+>/g
 
 In a chat app (Claude, ChatGPT, Grok) you cannot add the connector yourself: give the person the exact clicks above and the URL, and wait until they say it's connected. A terminal agent can run the command, then the person may need to restart or reload it.
 
-Sign-in is by email code. There is no password. Your agent does the work; the person can see everything (numbers, logs, webhooks, API keys, team) in the console at ${siteUrl(cfg, "/login")}.
+Sign-in is by email code. There is no password. Your agent does the work; the person can see everything (numbers, logs, webhooks, API keys, team) in the console. To open it for them, call \`console_login_link\` and give them the link: it signs them straight in. Otherwise they sign in at ${siteUrl(cfg, "/login")}.
 
 ## 2. Follow the setup checklist
 
@@ -467,16 +467,36 @@ footer .wrap{display:grid;grid-template-columns:1.6fr repeat(3,1fr);gap:32px;pad
 footer h4{margin:0 0 14px;font-size:13px;font-weight:500;color:var(--ink)}footer .col a{display:block;color:var(--muted);margin:0 0 10px}footer .col a:hover{color:var(--ink)}
 footer p{color:var(--muted);margin:14px 0 0;font-size:13px;max-width:280px}
 footer .legal{grid-column:1/-1;border-top:1px solid var(--line);padding-top:24px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+#ld{width:min(400px,calc(100vw - 32px));padding:28px;border:1px solid var(--line2);border-radius:20px;background:var(--bg);color:var(--ink);box-shadow:0 30px 80px -20px #0008}
+#ld::backdrop{background:#0006;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+#ld .mark{width:36px;height:36px;margin-bottom:14px}#ld h3{margin:0 0 6px;font-size:20px;font-weight:600;letter-spacing:-.02em}.lsub{margin:0 0 20px;color:var(--ink2);font-size:14px}
+#ld form{display:grid;gap:10px}#ld input{height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line2);background:var(--bg1);color:var(--ink);font:inherit;font-size:15px}#ld input:focus{outline:2px solid #25d36666;outline-offset:1px}
+#ld .btn{justify-content:center;width:100%}.lotp{letter-spacing:.4em;font-family:"Geist Mono",monospace;text-align:center}
+.lor{display:flex;align-items:center;gap:10px;margin:14px 0;color:var(--muted);font-size:12px}.lor::before,.lor::after{content:"";flex:1;height:1px;background:var(--line)}
+.lerr{margin:0;min-height:1em;color:#dc2626;font-size:13px}.lerr:empty{display:none}
+.lx{position:absolute;top:14px;right:16px;border:0;background:none;font-size:22px;line-height:1;color:var(--muted);cursor:pointer}.lx:hover{color:var(--ink)}
+.llink{margin-top:12px;border:0;background:none;padding:0;color:var(--ink2);font-size:13px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.lagent{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px;line-height:1.5}
 @media (max-width:860px){nav .mid{display:none}nav .right{margin-left:auto}footer .wrap{grid-template-columns:1fr 1fr}}
 @media (max-width:560px){.wrap{padding:0 16px}nav .right{gap:4px}}`;
 
 export const nav = () => `<nav id="nav"><div class="wrap">
 <a class="brand" href="/">${MARK}waba.cloud</a>
 <div class="mid"><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="/docs/api">API</a><a href="/status">Status</a></div>
-<div class="right">${THEME_TOGGLE}<a class="btn" href="/login">Log in</a></div>
+<div class="right">${THEME_TOGGLE}<a class="btn" href="/login" id="loginbtn">Log in</a></div>
 </div></nav>`;
 
-export const footer = () => `<footer><div class="wrap">
+/** Sign-in overlay, opened by the nav's Log in button. /login stays as the no-JavaScript fallback. */
+const LOGIN_DIALOG = `<dialog id="ld" aria-labelledby="ldt"><button class="lx" type="button" aria-label="Close">×</button>
+<div class="ls" id="lse">${MARK}<h3 id="ldt">Log in to waba.cloud</h3><p class="lsub">Use your work email. New here? This sets up your workspace.</p>
+<a class="btn lg lgg" id="lgg" href="/login/google?next=/app" hidden>Continue with Google</a><div class="lor" id="lor" hidden><span>or</span></div>
+<form id="lfe" novalidate><input name="email" type="email" autocomplete="email" required placeholder="you@company.com" aria-label="Email"><input name="invite" id="linv" autocomplete="off" placeholder="Invite code (new workspaces only)" aria-label="Invite code" hidden><button class="btn light lg">Email me a code</button><p class="lerr" role="alert"></p></form></div>
+<div class="ls" id="lsc" hidden><h3>Check your email</h3><p class="lsub">We sent a 6-digit code to <b id="lem"></b>. It expires in 15 minutes.</p>
+<form id="lfc" novalidate><input class="lotp" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required placeholder="123456" aria-label="Code"><button class="btn light lg">Continue</button><p class="lerr" role="alert"></p></form>
+<button class="llink" type="button" id="lback">Use a different email</button></div>
+<p class="lagent">Working with an AI agent? Ask it to open the console for you. It can sign you in with a link.</p></dialog>`;
+
+export const footer = () => `${LOGIN_DIALOG}<footer><div class="wrap">
 <div><a class="brand" href="/">${MARK}waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p></div>
 <div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
 <div class="col"><h4>Developers</h4><a href="/docs">Docs</a><a href="/docs/api">API reference</a><a href="/setup">Setup guide</a><a href="/cookbook">Cookbooks</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
@@ -485,31 +505,33 @@ export const footer = () => `<footer><div class="wrap">
 </div></footer>`;
 
 export const NAV_JS = `${THEME_JS}
+(()=>{const b=document.getElementById('loginbtn'),d=document.getElementById('ld');if(!b||!d||typeof d.showModal!=='function')return;
+const $=id=>document.getElementById(id),fe=$('lfe'),fc=$('lfc');let ch=null;
+fetch('/login/state.json',{credentials:'same-origin'}).then(r=>r.json()).then(s=>{if(s.signed_in){b.textContent='Open console';b.href='/app';b.dataset.in='1'}if(s.google){$('lgg').hidden=false;$('lor').hidden=false}if(s.invite_only)$('linv').hidden=false}).catch(()=>{});
+const step=c=>{$('lse').hidden=c;$('lsc').hidden=!c;(c?fc.code:fe.email).focus()};
+b.addEventListener('click',e=>{if(b.dataset.in)return;e.preventDefault();d.showModal();step(false)});
+d.addEventListener('click',e=>{if(e.target===d)d.close()});d.querySelector('.lx').onclick=()=>d.close();$('lback').onclick=()=>step(false);
+const post=async(u,body,f)=>{const err=f.querySelector('.lerr'),btn=f.querySelector('button');err.textContent='';btn.disabled=true;try{const r=await fetch(u,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error&&j.error.message||'Something went wrong.');return j}catch(x){err.textContent=x.message;return null}finally{btn.disabled=false}};
+fe.addEventListener('submit',async e=>{e.preventDefault();const j=await post('/login/email.json',{email:fe.email.value,invite:fe.invite.value},fe);if(j){ch=j.challenge;$('lem').textContent=j.email;fc.code.value='';step(true)}});
+fc.addEventListener('submit',async e=>{e.preventDefault();const j=await post('/login/code.json',{challenge:ch,code:fc.code.value.trim()},fc);if(j)location.href=j.next});
+fc.code.addEventListener('input',()=>{if(/^\\d{6}$/.test(fc.code.value.trim()))fc.requestSubmit()});})();
 const n=document.getElementById('nav');const onS=()=>n.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',onS,{passive:true});onS();`;
 
-/**
- * WhatsApp users by country, in millions: rough public estimates (2024-25), used only to spread WhatsApp's
- * worldwide volume across the globe. The total is Meta's own figure of about 100 billion messages a day;
- * countries not listed share the rest of WhatsApp's ~3 billion users evenly. Shown as estimates (≈).
- */
-const WA_USERS: Record<string, [string, number]> = {
-  India: ["🇮🇳", 535], Brazil: ["🇧🇷", 148], Indonesia: ["🇮🇩", 112], "United States of America": ["🇺🇸", 98], Mexico: ["🇲🇽", 77],
-  Turkey: ["🇹🇷", 58], Pakistan: ["🇵🇰", 52], Nigeria: ["🇳🇬", 51], Germany: ["🇩🇪", 51], Italy: ["🇮🇹", 36], Colombia: ["🇨🇴", 35],
-  Egypt: ["🇪🇬", 35], Spain: ["🇪🇸", 33], Argentina: ["🇦🇷", 32], "United Kingdom": ["🇬🇧", 30], "Saudi Arabia": ["🇸🇦", 28],
-  "South Africa": ["🇿🇦", 28], Malaysia: ["🇲🇾", 25], France: ["🇫🇷", 25], Morocco: ["🇲🇦", 24], Peru: ["🇵🇪", 23], Venezuela: ["🇻🇪", 20],
-  Bangladesh: ["🇧🇩", 20], Kenya: ["🇰🇪", 18], Chile: ["🇨🇱", 15], Philippines: ["🇵🇭", 15], Canada: ["🇨🇦", 13], Ecuador: ["🇪🇨", 12],
-  "United Arab Emirates": ["🇦🇪", 9], Guatemala: ["🇬🇹", 9], Ghana: ["🇬🇭", 9], Australia: ["🇦🇺", 9], Thailand: ["🇹🇭", 8],
-  Netherlands: ["🇳🇱", 12], Singapore: ["🇸🇬", 4.5], Vietnam: ["🇻🇳", 5],
+/** Illustrative messages per second by country (world-atlas names). Unlisted countries get a small baseline. */
+const TRAFFIC: Record<string, [string, number]> = {
+  India: ["🇮🇳", 5240], Brazil: ["🇧🇷", 2980], Indonesia: ["🇮🇩", 2160], Mexico: ["🇲🇽", 1540], Colombia: ["🇨🇴", 820], Argentina: ["🇦🇷", 660],
+  Philippines: ["🇵🇭", 640], Malaysia: ["🇲🇾", 520], "United States of America": ["🇺🇸", 880], Peru: ["🇵🇪", 430], Chile: ["🇨🇱", 320],
+  Pakistan: ["🇵🇰", 380], Spain: ["🇪🇸", 360], "United Arab Emirates": ["🇦🇪", 340], "Saudi Arabia": ["🇸🇦", 310], Turkey: ["🇹🇷", 280],
+  Singapore: ["🇸🇬", 240], "United Kingdom": ["🇬🇧", 260], Germany: ["🇩🇪", 230], Italy: ["🇮🇹", 220], Nigeria: ["🇳🇬", 190], "South Africa": ["🇿🇦", 160],
+  Ecuador: ["🇪🇨", 170], Guatemala: ["🇬🇹", 120], Venezuela: ["🇻🇪", 150], Bangladesh: ["🇧🇩", 140], Thailand: ["🇹🇭", 110], Vietnam: ["🇻🇳", 90],
+  Egypt: ["🇪🇬", 130], Kenya: ["🇰🇪", 95], Ghana: ["🇬🇭", 55], Morocco: ["🇲🇦", 60], France: ["🇫🇷", 150], Canada: ["🇨🇦", 120], Australia: ["🇦🇺", 70],
 };
-/** Meta: ~100 billion WhatsApp messages a day across ~3 billion users. Only relative rates are used (arc frequency, dot heat). */
-const WA_MSGS_PER_SEC = 100e9 / 86400;
-const WA_TOTAL_USERS_M = 3000;
 
 const GLOBE_JS = `
 (()=>{
 const cv=document.getElementById('globe'),ctx=cv.getContext('2d'),tip=document.getElementById('tip');
 const R=Math.PI/180,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let names=[],N=0,P,CI,rate=[],share=[],flag=[],hubs=[],total=0,ready=false;
+let names=[],N=0,P,CI,rate=[],flag=[],hubs=[],total=0,ready=false;
 let W,H,S,cx,cy,rot=-95,tilt=12,drag=null,arcs=[],last=performance.now(),hover=-1,mouse=null,scr;
 ${THEME_IS_LIGHT_JS}
 // Palettes: [dark, light]. dot(heat,z) returns the land-dot colour.
@@ -526,8 +548,7 @@ const v3=(lo,la)=>[Math.cos(la*R)*Math.sin(lo*R),Math.sin(la*R),Math.cos(la*R)*M
 fetch('/globe.json').then(r=>r.json()).then(g=>{names=g.names;const d=g.dots;N=d.length/3;P=new Float32Array(N*3);CI=new Int16Array(N);scr=new Float32Array(N*3);
  const sum=names.map(()=>[0,0,0,0]);
  for(let i=0;i<N;i++){const p=v3(d[3*i]/10,d[3*i+1]/10);P.set(p,3*i);const c=d[3*i+2];CI[i]=c;const s=sum[c];s[0]+=p[0];s[1]+=p[1];s[2]+=p[2];s[3]++}
- const listed=names.filter(n=>WA_USERS[n]),lsum=listed.reduce((a,n)=>a+WA_USERS[n][1],0),base=Math.max(.2,(WA_TOTAL-lsum)/Math.max(1,names.length-listed.length));
- names.forEach((n,i)=>{const t=WA_USERS[n];const u=t?t[1]:base;share[i]=u/WA_TOTAL;rate[i]=share[i]*WA_RATE;flag[i]=t?t[0]:'';const s=sum[i];if(t&&s[3]){const l=Math.hypot(s[0],s[1],s[2]);hubs.push({c:i,p:[s[0]/l,s[1]/l,s[2]/l],pulse:Math.random()})}});
+ names.forEach((n,i)=>{const t=TRAFFIC[n];rate[i]=t?t[1]:Math.max(2,Math.round(8+((i*37)%23)));flag[i]=t?t[0]:'';const s=sum[i];if(t&&s[3]){const l=Math.hypot(s[0],s[1],s[2]);hubs.push({c:i,p:[s[0]/l,s[1]/l,s[2]/l],pulse:Math.random()})}});
  total=rate.reduce((a,b)=>a+b,0);ready=true;});
 function size(){const dpr=Math.min(devicePixelRatio||1,2);const r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);S=Math.min(W*.46,H*.46);cx=W/2;cy=H/2}
 new ResizeObserver(size).observe(cv);size();
@@ -548,7 +569,7 @@ function frame(now){const dt=Math.min(50,now-last);last=now;requestAnimationFram
  const ds=Math.max(1.3,S/165);let best=-1,bd=144;
  for(let i=0;i<N;i++){const q=proj([P[3*i],P[3*i+1],P[3*i+2]]);scr[3*i]=q[0];scr[3*i+1]=q[1];scr[3*i+2]=q[2];if(q[2]<=0)continue;
   if(mouse&&!drag){const dx=q[0]-mouse[0],dy=q[1]-mouse[1],dd=dx*dx+dy*dy;if(dd<bd){bd=dd;best=i}}
-  const c=CI[i];const hot=c===hover;const heat=Math.min(1,Math.log10(rate[c]/40+1)/3.7);
+  const c=CI[i];const hot=c===hover;const heat=Math.min(1,Math.log10(rate[c]+1)/3.7);
   ctx.fillStyle=hot?'rgba('+C.hot+','+(.55+.45*q[2]).toFixed(3)+')':C.dot(heat,q[2]);
   const s=hot?ds*1.25:ds;ctx.fillRect(q[0]-s/2,q[1]-s/2,s,s)}
  hover=best>=0?CI[best]:-1;
@@ -561,14 +582,14 @@ function frame(now){const dt=Math.min(50,now-last);last=now;requestAnimationFram
   if(a.t>=1&&!a.hit){a.hit=1;a.to.pulse=0}}
  arcs=arcs.filter(a=>a.t<1.3);
  // hubs
- for(const h of hubs){const q=proj(h.p);if(q[2]<=0)continue;h.pulse=Math.min(1,h.pulse+dt*.0008);const r=1.6+Math.sqrt(rate[h.c]/40)/20;
+ for(const h of hubs){const q=proj(h.p);if(q[2]<=0)continue;h.pulse=Math.min(1,h.pulse+dt*.0008);const r=1.6+Math.sqrt(rate[h.c])/20;
   if(h.pulse<1){ctx.strokeStyle='rgba('+C.hub+','+(.6*(1-h.pulse)).toFixed(3)+')';ctx.lineWidth=1;ctx.beginPath();ctx.arc(q[0],q[1],r+h.pulse*14,0,7);ctx.stroke()}
   ctx.fillStyle='rgba('+C.hub+','+(.3+.7*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r,0,7);ctx.fill();ctx.fillStyle='rgba('+C.core+','+(.4+.6*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r*.4,0,7);ctx.fill()}
  // tooltip
- if(hover>=0&&mouse){if(!tip._t||now-tip._t>500||tip._c!==hover){tip._t=now;tip._c=hover;tip.innerHTML='<div class="t1">'+(flag[hover]?flag[hover]+' ':'')+names[hover]+'</div>'}
+ if(hover>=0&&mouse){const v=rate[hover]*(.94+Math.random()*.12);if(!tip._t||now-tip._t>500){tip._t=now;tip.innerHTML='<div class="t1">'+(flag[hover]?flag[hover]+' ':'')+names[hover]+'</div><div class="t2">'+fmt(v)+'<span> msg/s</span></div><div class="t3">'+(rate[hover]/total*100).toFixed(rate[hover]/total>.01?1:2)+'% of global traffic</div>'}
   tip.style.transform='translate('+Math.min(mouse[0]+16,W-190)+'px,'+Math.max(0,mouse[1]-70)+'px)';tip.hidden=false;cv.style.cursor='pointer'}else{tip.hidden=true;cv.style.cursor='grab'}}
 requestAnimationFrame(frame);
-
+const tot=document.getElementById('tot');function tick(){if(ready)tot.textContent=fmt(total*(.97+Math.random()*.06))}tick();setInterval(tick,reduce?5000:1000);
 })();`;
 
 const ICON = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -627,7 +648,7 @@ h1{font-weight:600;font-size:clamp(40px,4.8vw,66px);line-height:1.02;letter-spac
 .cta{display:flex;flex-wrap:wrap;gap:12px}
 .viz{position:relative;aspect-ratio:1/1;max-height:640px;width:100%}
 #globe{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:pan-y}
-.tip{position:absolute;left:0;top:0;z-index:3;pointer-events:none;padding:8px 12px;border-radius:12px;background:var(--glass);border:1px solid var(--glass-line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:var(--glass-shadow);transition:transform .08s linear}
+.tip{position:absolute;left:0;top:0;z-index:3;pointer-events:none;min-width:170px;padding:12px 14px;border-radius:12px;background:var(--glass);border:1px solid var(--glass-line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:var(--glass-shadow);transition:transform .08s linear}
 .tip .t1{font-size:13px;font-weight:500}.tip .t2{font:500 22px/1.2 "Geist Mono",monospace;letter-spacing:-.03em;margin-top:4px;color:var(--green2)}.tip .t2 span{font:12px Geist,sans-serif;color:var(--muted);letter-spacing:0}.tip .t3{font-size:11px;color:var(--muted);margin-top:2px}
 .live{position:absolute;left:50%;bottom:2%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;white-space:nowrap;padding:8px 14px;border-radius:99px;background:var(--glass2);border:1px solid var(--glass-line2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:13px;color:var(--ink2)}
 .live i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px #25d36630;animation:blink 1.6s infinite}@keyframes blink{50%{opacity:.35}}
@@ -732,8 +753,8 @@ ${nav()}
 <p class="alt">Using Claude Code, Codex or Cursor? Copy the prompt and paste it there.</p>
 </div>
 </div>
-<div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp messages around the world."></canvas><div class="tip" id="tip" hidden></div>
-</div>
+<div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp messages by country. Hover a country to see its volume."></canvas><div class="tip" id="tip" hidden></div>
+<div class="live"><i></i><b id="tot">25,000</b> messages / sec <em>· hover a country · illustrative</em></div></div>
 </div>
 
 
@@ -772,7 +793,7 @@ fetch('/status.json').then(r=>r.json()).then(d=>{const o=d.components[0],days=o.
  const st=d.state==='operational'?'ok':d.state==='down'?'major':d.state==='unknown'?'':'minor';document.getElementById('usd').className='sdot '+st;document.getElementById('ust').textContent=d.headline;
  const up=days.filter(x=>x.uptime!=null);if(up.length){const c=up.reduce((a,x)=>a+x.checks,0),u=up.reduce((a,x)=>a+x.uptime*x.checks,0)/c;document.getElementById('upct').textContent=(u*100).toFixed(2)+'% uptime'}}).catch(()=>{document.getElementById('ust').textContent='See live status'});
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.4});document.querySelectorAll('.c5').forEach(el=>io.observe(el));
-const WA_USERS=${json(WA_USERS)},WA_TOTAL=${WA_TOTAL_USERS_M},WA_RATE=${Math.round(WA_MSGS_PER_SEC)};
+const TRAFFIC=${json(TRAFFIC)};
 ${GLOBE_JS}
 </script></body></html>`;
 }

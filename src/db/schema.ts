@@ -100,7 +100,7 @@ export const workspaceMembers = pgTable(
   ],
 );
 
-export const SESSION_VIA = ["email", "google"] as const;
+export const SESSION_VIA = ["email", "google", "link"] as const;
 
 /** Signed-in console sessions. The cookie holds the token; we store its hash. */
 export const sessions = pgTable(
@@ -122,7 +122,7 @@ export const sessions = pgTable(
   (t) => [index("sessions_user_idx").on(t.userId), oneOf("sessions_via_check", "via", SESSION_VIA)],
 );
 
-export const LOGIN_PURPOSE = ["signup", "login"] as const;
+export const LOGIN_PURPOSE = ["signup", "login", "link"] as const;
 
 /** One-time email codes for signup and login (an agent can start one; the human reads the email). */
 export const loginCodes = pgTable(

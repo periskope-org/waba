@@ -23,6 +23,7 @@ import * as compliance from "../../core/compliance.js";
 import * as bc from "../../core/broadcasts.js";
 import * as quality from "../../core/quality.js";
 import { googleEnabled, googleFinish, googleStart } from "../../auth/google.js";
+import { consumeLoginLink } from "../../core/loginlinks.js";
 import { buildMcpServer } from "../../mcp/server.js";
 import { LOGOS } from "../logos.js";
 import {
@@ -112,7 +113,7 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new workspaces on
 <p class="fine" style="margin-top:14px"><a href="/login">Use a different email</a></p>`,
     );
 
-  const startSession = async (req: Request, res: Response, email: string, workspaceId: string, via: "email" | "google", next: string) => {
+  const startSession = async (req: Request, res: Response, email: string, workspaceId: string, via: "email" | "google" | "link", next: string) => {
     const token = await sessions.createSession(ctx, { email, workspaceId, via, ip: req.ip, userAgent: req.get("user-agent") });
     res.cookie(COOKIE, token, cookieOpts(sessions.SESSION_TTL_MS));
     res.redirect(303, safeNext(next));
@@ -124,6 +125,68 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new workspaces on
     html(res, loginForm({ next: safeNext(req.query.next), error: typeof req.query.error === "string" ? req.query.error.slice(0, 200) : undefined }));
   });
   app.get("/login.md", (_req, res) => res.redirect(301, "/setup.md"));
+
+  // ── Sign-in links from an agent (console_login_link). GET shows a page that signs in with a POST,
+  // so link scanners can't use the link up; with JavaScript on, it continues by itself.
+  app.get("/login/link/:token", (req, res) => {
+    const token = String(req.params.token).slice(0, 200);
+    res.set("referrer-policy", "no-referrer").set("cache-control", "no-store");
+    html(
+      res,
+      authLayout(
+        "Signing you in",
+        `<h1>Signing you in…</h1><p class="sub">Your AI agent sent you a link to the waba.cloud console.</p>
+<form id="lf" method="post" action="/login/link"><input type="hidden" name="token" value="${esc(token)}"><button class="btn solid full">Continue to the console</button></form>
+<script>document.getElementById('lf').submit()</script>`,
+      ),
+    );
+  });
+  app.post("/login/link", form, async (req, res) => {
+    res.set("cache-control", "no-store");
+    try {
+      const l = await consumeLoginLink(ctx, String(req.body.token ?? ""));
+      await startSession(req, res, l.email, l.workspaceId, "link", "/app");
+    } catch (e) {
+      html(res, loginForm({ error: e instanceof AppError ? e.message : "That link didn't work. Sign in with your email." }), 400);
+    }
+  });
+
+  // ── JSON sign-in for the overlay on the website. Same checks as the forms; same-origin only.
+  const sameOrigin = (req: Request) => {
+    const o = req.get("origin");
+    return !o || new URL(o).host === req.get("host");
+  };
+  const jsonBody = express.json({ limit: "8kb" });
+  const jsonErr = (res: Response, e: unknown) =>
+    res.status(e instanceof AppError ? e.status : 500).json({ error: e instanceof AppError ? e.toJSON() : { code: "internal_error", message: "Something went wrong. Try again." } });
+  app.get("/login/state.json", async (req, res) => {
+    res.set("cache-control", "no-store");
+    const u = await sessions.userFromToken(ctx, cookies(req)[COOKIE]);
+    res.json({ signed_in: !!u, google: googleEnabled(ctx), invite_only: ctx.cfg.SIGNUP_MODE === "invite" });
+  });
+  app.post("/login/email.json", jsonBody, async (req, res) => {
+    if (!sameOrigin(req)) return void res.status(403).json({ error: { code: "forbidden", message: "Cross-site request." } });
+    try {
+      const b = req.body ?? {};
+      const ch = await access.startEmailChallenge(ctx, { email: String(b.email ?? ""), purpose: "login", ip: req.ip, inviteCode: String(b.invite ?? "").trim() || undefined });
+      res.json({ challenge: ch.challengeId, email: ch.email, expires_in_seconds: ch.expiresInSeconds });
+    } catch (e) {
+      jsonErr(res, e);
+    }
+  });
+  app.post("/login/code.json", jsonBody, async (req, res) => {
+    if (!sameOrigin(req)) return void res.status(403).json({ error: { code: "forbidden", message: "Cross-site request." } });
+    try {
+      const challenge = String(req.body?.challenge ?? "");
+      const acct = await access.verifyEmailChallenge(ctx, { challengeId: challenge, code: String(req.body?.code ?? "") });
+      const ch = await ctx.db.query.loginCodes.findFirst({ where: eq(schema.loginCodes.id, challenge) });
+      const token = await sessions.createSession(ctx, { email: ch!.email, workspaceId: acct.id, via: "email", ip: req.ip, userAgent: req.get("user-agent") });
+      res.cookie(COOKIE, token, cookieOpts(sessions.SESSION_TTL_MS));
+      res.json({ next: "/app" });
+    } catch (e) {
+      jsonErr(res, e);
+    }
+  });
 
   app.post("/login/email", form, async (req, res) => {
     const next = safeNext(req.body.next);

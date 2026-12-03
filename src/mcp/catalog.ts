@@ -46,7 +46,7 @@ export function toolJson(name: string, def: ToolDef<any>) {
 
 /** Section of the reference each tool belongs to, by name. Order here is the order on the page. */
 export const GROUPS: [string, RegExp][] = [
-  ["Workspace and API keys", /^(workspace|apikey)_/],
+  ["Workspace, console and API keys", /^(workspace|console|apikey)_/],
   ["Setup and onboarding", /^(setup|onboarding)_/],
   ["WhatsApp accounts and numbers", /^(whatsapp_account|marketing_messages|phone|profile|coex)_/],
   ["Templates", /^template_/],

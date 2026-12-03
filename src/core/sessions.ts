@@ -15,10 +15,10 @@ export interface WebUser {
   userId: string;
   workspaceName: string;
   role: Role;
-  via: "email" | "google";
+  via: "email" | "google" | "link";
 }
 
-export async function createSession(ctx: Ctx, s: { email: string; workspaceId: string; via: "email" | "google"; ip?: string; userAgent?: string }) {
+export async function createSession(ctx: Ctx, s: { email: string; workspaceId: string; via: "email" | "google" | "link"; ip?: string; userAgent?: string }) {
   const token = newSecret("wss");
   const user = (await userFor(ctx, s.email, { create: true }))!;
   await ctx.db.insert(sessions).values({
