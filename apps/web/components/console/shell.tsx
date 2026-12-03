@@ -12,18 +12,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { mutate } from "@/lib/mutate";
 import type { Me } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Check, LogOut, Menu, Moon, Sun, User } from "lucide-react";
+import { Check, ChevronsUpDown, LogOut, Menu, Moon, Sun, User } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Tooltip as TooltipPrimitive } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
-import { activeSection, isActive, itemsOf, NAV, type NavSection } from "./nav";
+import { activeSection, isActive, itemsOf, NAV, type NavItem } from "./nav";
 
 const ROLE = { owner: "Owner", admin: "Admin", member: "Member" } as const;
 const ROLE_LINE = { owner: "You own this workspace", admin: "You’re an admin", member: "You’re a member" } as const;
@@ -37,25 +35,6 @@ const initials = (s: string) =>
     .join("") || "W";
 
 // ─────────────────────────── shared pieces ───────────────────────────
-
-/** A tooltip card: bold title and one line of description. No arrow, like the rest of the rail. */
-function TipCard({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
-  return (
-    <Tooltip delayDuration={150}>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content
-          side="right"
-          sideOffset={10}
-          className="z-50 max-w-64 rounded-lg border bg-popover px-3 py-2 text-popover-foreground shadow-md data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:slide-in-from-left-1 data-closed:animate-out data-closed:fade-out-0"
-        >
-          <p className="text-sm font-semibold">{title}</p>
-          {description && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{description}</p>}
-        </TooltipPrimitive.Content>
-      </TooltipPrimitive.Portal>
-    </Tooltip>
-  );
-}
 
 function useWorkspaceActions() {
   const router = useRouter();
@@ -151,116 +130,91 @@ function ThemeButton({ className, withLabel }: { className?: string; withLabel?:
   );
 }
 
-// ─────────────────────────── desktop: rail + section column ───────────────────────────
+// ─────────────────────────── the sidebar: always open, sections with their pages below ───────────────────────────
 
-export function Rail({ me }: { me: Me }) {
-  const path = usePathname();
-  const current = activeSection(path);
-  const userLabel = me.user.name ?? me.user.email;
-  return (
-    <nav aria-label="Console" className="sticky top-0 z-20 hidden h-svh w-12 shrink-0 flex-col items-center gap-1 border-r bg-sidebar py-2 md:flex">
-      <DropdownMenu>
-        <TipCard title={me.workspace.name} description={`${ROLE[me.user.role]} · switch workspace`}>
-          <DropdownMenuTrigger
-            className="mb-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`Workspace: ${me.workspace.name}`}
-          >
-            <WorkspaceAvatar name={me.workspace.name} />
-          </DropdownMenuTrigger>
-        </TipCard>
-        <DropdownMenuContent side="right" align="start" sideOffset={10} className="w-64">
-          <WorkspaceMenuItems me={me} />
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {NAV.map((s) => {
-        const active = s.key === current.key;
-        return (
-          <TipCard key={s.key} title={s.label} description={s.description}>
-            <Link
-              href={s.href}
-              aria-label={s.label}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex size-9 items-center justify-center rounded-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                active ? "bg-brand-soft text-brand-ink" : "text-muted-foreground hover:bg-accent hover:text-foreground",
-              )}
-            >
-              <s.icon className="size-5" strokeWidth={1.75} />
-            </Link>
-          </TipCard>
-        );
-      })}
-
-      <div className="mt-auto flex flex-col items-center gap-1">
-        <TipCard title="Theme" description="Switch between light and dark.">
-          <ThemeButton className="size-9 text-muted-foreground [&_svg:not([class*='size-'])]:size-5" />
-        </TipCard>
-        <DropdownMenu>
-          <TipCard title={userLabel} description={me.user.name ? me.user.email : "Account and sign out"}>
-            <DropdownMenuTrigger className="mt-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Your account">
-              <Avatar className="size-8">
-                <AvatarFallback className="text-xs">{initials(userLabel)}</AvatarFallback>
-              </Avatar>
-            </DropdownMenuTrigger>
-          </TipCard>
-          <DropdownMenuContent side="right" align="end" sideOffset={10} className="w-60">
-            <UserMenuItems me={me} />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </nav>
-  );
-}
-
-function SectionLinks({ section, path, onNavigate }: { section: NavSection; path: string; onNavigate?: () => void }) {
+/** Home, Broadcasts and Templates at the top; then Insights, Connectors and Settings as headings with their pages under them. */
+function NavLinks({ path, onNavigate }: { path: string; onNavigate?: () => void }) {
+  const link = (i: { href: string; label: string; icon: NavItem["icon"]; exact?: boolean; also?: string[] }) => {
+    const active = isActive(path, i as NavItem);
+    return (
+      <li key={i.href}>
+        <Link
+          href={i.href}
+          onClick={onNavigate}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            active ? "bg-brand-soft font-medium text-brand-ink" : "text-foreground/75 hover:bg-accent hover:text-foreground",
+          )}
+        >
+          <i.icon className={cn("size-4 shrink-0", active ? "text-brand-ink" : "text-muted-foreground")} strokeWidth={1.75} />
+          {i.label}
+        </Link>
+      </li>
+    );
+  };
   return (
     <div className="space-y-5">
-      {section.groups!.map((g) => (
-        <div key={g.label} className="space-y-1">
-          <p className="flex items-center gap-2 px-2 text-xs font-medium text-muted-foreground">
-            <g.icon className="size-3.5" />
-            {g.label}
-          </p>
-          <ul className="space-y-0.5">
-            {g.items.map((i) => {
-              const active = isActive(path, i);
-              return (
-                <li key={i.href}>
-                  <Link
-                    href={i.href}
-                    onClick={onNavigate}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "flex h-8 items-center rounded-md pr-2 pl-7.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      active ? "bg-brand-soft font-medium text-brand-ink" : "text-foreground/80 hover:bg-accent hover:text-foreground",
-                    )}
-                  >
-                    {i.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+      <ul className="space-y-0.5">{NAV.filter((s) => !s.groups).map(link)}</ul>
+      {NAV.filter((s) => s.groups).map((s) => (
+        <div key={s.key} className="space-y-1">
+          <p className="px-2 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{s.label}</p>
+          <ul className="space-y-0.5">{itemsOf(s).map(link)}</ul>
         </div>
       ))}
     </div>
   );
 }
 
-/** The second column, for sections with more than one page (Insights, Connectors, Settings). */
-export function SectionNav() {
-  const path = usePathname();
-  const s = activeSection(path);
-  if (!s.groups) return null;
+function WorkspaceSwitcher({ me }: { me: Me }) {
   return (
-    <aside aria-label={s.label} className="sticky top-0 z-10 hidden h-svh w-52 shrink-0 flex-col border-r bg-sidebar md:flex">
-      <div className="flex h-14 shrink-0 items-center px-4">
-        <h2 className="text-sm font-semibold">{s.label}</h2>
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-lg p-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+        <WorkspaceAvatar name={me.workspace.name} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{me.workspace.name}</span>
+          <span className="block text-xs text-muted-foreground">{ROLE[me.user.role]}</span>
+        </span>
+        <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        <WorkspaceMenuItems me={me} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function UserFooter({ me }: { me: Me }) {
+  const userLabel = me.user.name ?? me.user.email;
+  return (
+    <div className="flex items-center gap-1 border-t p-2">
+      <DropdownMenu>
+        <DropdownMenuTrigger className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+          <Avatar className="size-7">
+            <AvatarFallback className="text-xs">{initials(userLabel)}</AvatarFallback>
+          </Avatar>
+          <span className="truncate text-sm">{userLabel}</span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" className="w-60">
+          <UserMenuItems me={me} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ThemeButton className="text-muted-foreground" />
+    </div>
+  );
+}
+
+export function Sidebar({ me }: { me: Me }) {
+  const path = usePathname();
+  return (
+    <aside aria-label="Console" className="sticky top-0 z-20 hidden h-svh w-60 shrink-0 flex-col border-r bg-sidebar md:flex">
+      <div className="p-2">
+        <WorkspaceSwitcher me={me} />
       </div>
-      <div className="flex-1 overflow-y-auto px-2 pb-4">
-        <SectionLinks section={s} path={path} />
-      </div>
+      <nav aria-label="Console" className="flex-1 overflow-y-auto px-2 pt-2 pb-4">
+        <NavLinks path={path} />
+      </nav>
+      <UserFooter me={me} />
     </aside>
   );
 }
@@ -272,7 +226,6 @@ export function MobileBar({ me }: { me: Me }) {
   const s = activeSection(path);
   const [open, setOpen] = useState(false);
   const page = itemsOf(s).find((i) => isActive(path, i));
-  const userLabel = me.user.name ?? me.user.email;
 
   return (
     <div className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/80 md:hidden">
@@ -284,77 +237,15 @@ export function MobileBar({ me }: { me: Me }) {
             </Button>
           </SheetTrigger>
           <SheetContent side="left" className="w-72 gap-0 p-0">
-            <SheetHeader className="border-b p-3 pr-12">
+            <SheetHeader className="border-b p-2 pr-12">
               <SheetTitle className="sr-only">Menu</SheetTitle>
               <SheetDescription className="sr-only">Console navigation</SheetDescription>
-              <DropdownMenu>
-                <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-lg p-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
-                  <WorkspaceAvatar name={me.workspace.name} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{me.workspace.name}</span>
-                    <span className="block text-xs text-muted-foreground">{ROLE[me.user.role]}</span>
-                  </span>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-64">
-                  <WorkspaceMenuItems me={me} />
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <WorkspaceSwitcher me={me} />
             </SheetHeader>
-            <nav aria-label="Console" className="flex-1 space-y-1 overflow-y-auto p-2">
-              {NAV.map((x) => {
-                const active = x.key === s.key;
-                return (
-                  <div key={x.key}>
-                    <Link
-                      href={x.href}
-                      onClick={() => setOpen(false)}
-                      className={cn(
-                        "flex h-9 items-center gap-3 rounded-md px-2 text-sm",
-                        active && !x.groups ? "bg-brand-soft font-medium text-brand-ink" : active ? "font-medium" : "text-foreground/80 hover:bg-accent",
-                      )}
-                    >
-                      <x.icon className={cn("size-4.5", active ? "text-brand-ink" : "text-muted-foreground")} strokeWidth={1.75} />
-                      {x.label}
-                    </Link>
-                    {x.groups && (
-                      <ul className="mb-1 space-y-0.5">
-                        {itemsOf(x).map((i) => {
-                          const on = isActive(path, i);
-                          return (
-                            <li key={i.href}>
-                              <Link
-                                href={i.href}
-                                onClick={() => setOpen(false)}
-                                className={cn(
-                                  "flex h-8 items-center rounded-md pr-2 pl-9.5 text-sm",
-                                  on ? "bg-brand-soft font-medium text-brand-ink" : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                                )}
-                              >
-                                {i.label}
-                              </Link>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                );
-              })}
+            <nav aria-label="Console" className="flex-1 overflow-y-auto p-2">
+              <NavLinks path={path} onNavigate={() => setOpen(false)} />
             </nav>
-            <div className="flex items-center justify-between gap-2 border-t p-3">
-              <DropdownMenu>
-                <DropdownMenuTrigger className="flex min-w-0 items-center gap-2 rounded-lg p-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
-                  <Avatar className="size-7">
-                    <AvatarFallback className="text-xs">{initials(userLabel)}</AvatarFallback>
-                  </Avatar>
-                  <span className="truncate text-sm">{me.user.email}</span>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="start" className="w-60">
-                  <UserMenuItems me={me} />
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <ThemeButton />
-            </div>
+            <UserFooter me={me} />
           </SheetContent>
         </Sheet>
         <p className="min-w-0 flex-1 truncate text-sm font-medium">

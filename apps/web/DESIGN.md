@@ -14,18 +14,16 @@ them there; don't rebuild those pages with shadcn.
 - Icons: `lucide-react`, default stroke.
 
 ## Shell and navigation
-The console layout (`app/app/(console)/layout.tsx`) is four columns: **[rail][section column][page][agent panel]**.
-- **Rail** (`components/console/shell.tsx`, 48px): the workspace avatar on top (opens the workspace switcher and
-  shows your role), then one 20px line icon per section, no labels. The active icon sits on `bg-brand-soft` in
-  `text-brand-ink`. Hovering shows a tooltip card: bold title plus one line of description. At the bottom: the
-  theme toggle, then your avatar (email, account, sign out).
-- **Section column** (208px): only for sections with more than one page. Small muted group headings with an icon,
-  and indented items under them; the active item is `text-brand-ink` on `bg-brand-soft`. Single pages have none.
+The console layout (`app/app/(console)/layout.tsx`) is three columns: **[sidebar][page][agent panel]**.
+- **Sidebar** (`components/console/shell.tsx`, 240px, always open): the workspace switcher on top (name, your
+  role). Then Home, Broadcasts and Templates, then each multi-page section as a small uppercase heading with its
+  pages under it, every page with a 16px line icon and a label. The active page is `text-brand-ink` on
+  `bg-brand-soft`. At the bottom: your account menu (account, sign out) and the theme toggle.
 - **Sections** live in `components/console/nav.ts`, the one place to add a page:
   Home · Broadcasts · Templates · Insights (Analytics, Logs, Blocklist) · Connectors (API, MCP, Webhooks) ·
   Settings (Numbers, Account, Team). Detail pages light up their parent by path prefix (`/app/numbers/…` is
   Settings › Numbers); list anything else under `also`.
-- **Phones** (<768px): the rail and column become a top bar with a menu sheet, plus a row of the section's pages.
+- **Phones** (<768px): the sidebar becomes a menu sheet behind a top bar, plus a row of the section's pages.
 - **Agent panel** (`components/console/agent/agent-panel.tsx`): a 380px right column, a sheet on phones. That file
   owns all panel logic and exports `AgentProvider`, `AgentPanel`, `AgentToggle` and `useAgent()`. `PageHeader`
   puts `AgentToggle` at the top right of every page (the top bar has it on phones).
