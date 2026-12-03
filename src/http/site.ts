@@ -565,7 +565,7 @@ function frame(now){const dt=Math.min(50,now-last);last=now;requestAnimationFram
   if(h.pulse<1){ctx.strokeStyle='rgba('+C.hub+','+(.6*(1-h.pulse)).toFixed(3)+')';ctx.lineWidth=1;ctx.beginPath();ctx.arc(q[0],q[1],r+h.pulse*14,0,7);ctx.stroke()}
   ctx.fillStyle='rgba('+C.hub+','+(.3+.7*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r,0,7);ctx.fill();ctx.fillStyle='rgba('+C.core+','+(.4+.6*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r*.4,0,7);ctx.fill()}
  // tooltip
- if(hover>=0&&mouse){if(!tip._t||now-tip._t>500||tip._c!==hover){tip._t=now;tip._c=hover;const m=share[hover]*WA_TOTAL;tip.innerHTML='<div class="t1">'+(flag[hover]?flag[hover]+' ':'')+names[hover]+'</div><div class="t2">≈'+(m>=10?Math.round(m):m.toFixed(1))+'M<span> people on WhatsApp</span></div><div class="t3">'+(share[hover]*100).toFixed(share[hover]>.01?1:2)+'% of WhatsApp users, estimated</div>'}
+ if(hover>=0&&mouse){if(!tip._t||now-tip._t>500||tip._c!==hover){tip._t=now;tip._c=hover;tip.innerHTML='<div class="t1">'+(flag[hover]?flag[hover]+' ':'')+names[hover]+'</div>'}
   tip.style.transform='translate('+Math.min(mouse[0]+16,W-190)+'px,'+Math.max(0,mouse[1]-70)+'px)';tip.hidden=false;cv.style.cursor='pointer'}else{tip.hidden=true;cv.style.cursor='grab'}}
 requestAnimationFrame(frame);
 
@@ -627,7 +627,7 @@ h1{font-weight:600;font-size:clamp(40px,4.8vw,66px);line-height:1.02;letter-spac
 .cta{display:flex;flex-wrap:wrap;gap:12px}
 .viz{position:relative;aspect-ratio:1/1;max-height:640px;width:100%}
 #globe{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:pan-y}
-.tip{position:absolute;left:0;top:0;z-index:3;pointer-events:none;min-width:170px;padding:12px 14px;border-radius:12px;background:var(--glass);border:1px solid var(--glass-line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:var(--glass-shadow);transition:transform .08s linear}
+.tip{position:absolute;left:0;top:0;z-index:3;pointer-events:none;padding:8px 12px;border-radius:12px;background:var(--glass);border:1px solid var(--glass-line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:var(--glass-shadow);transition:transform .08s linear}
 .tip .t1{font-size:13px;font-weight:500}.tip .t2{font:500 22px/1.2 "Geist Mono",monospace;letter-spacing:-.03em;margin-top:4px;color:var(--green2)}.tip .t2 span{font:12px Geist,sans-serif;color:var(--muted);letter-spacing:0}.tip .t3{font-size:11px;color:var(--muted);margin-top:2px}
 .live{position:absolute;left:50%;bottom:2%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;white-space:nowrap;padding:8px 14px;border-radius:99px;background:var(--glass2);border:1px solid var(--glass-line2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:13px;color:var(--ink2)}
 .live i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px #25d36630;animation:blink 1.6s infinite}@keyframes blink{50%{opacity:.35}}
@@ -732,8 +732,8 @@ ${nav()}
 <p class="alt">Using Claude Code, Codex or Cursor? Copy the prompt and paste it there.</p>
 </div>
 </div>
-<div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp users worldwide. Hover a country to see its estimated users."></canvas><div class="tip" id="tip" hidden></div>
-<div class="live"><i></i>WhatsApp reaches <b>3B+</b> people in <b>180+</b> countries <em>· hover a country</em></div></div>
+<div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp messages around the world."></canvas><div class="tip" id="tip" hidden></div>
+</div>
 </div>
 
 
