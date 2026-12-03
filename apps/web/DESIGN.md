@@ -13,6 +13,22 @@ them there; don't rebuild those pages with shadcn.
 - Status colours are semantic tokens only: `brand` (healthy), `warning`, `destructive`. No raw palette classes in feature code.
 - Icons: `lucide-react`, default stroke.
 
+## Look
+The console borrows Periskope admin's and the Perisclaw desktop app's visual language. The tokens live in
+`app/globals.css` under `.console`, set on the `/app` root layout's `<body>`, so the public site is untouched.
+- **Type:** Inter for the interface; Newsreader serif for page titles only (`PageHeader`, 28/34). Dense text is
+  13px (`text-[13px]`; tailwind-merge drops a custom `text-xs13` next to a colour class). 11px uppercase
+  semibold labels with wide tracking for eyebrows, table headers and sidebar section headings.
+- **Surfaces:** a `#f4f4f5` canvas (`bg-canvas`). The sidebar sits on it, and the page is a white
+  `rounded-xl` pane with no border or shadow. Cards are `rounded-xl border` with `shadow-card`, plus
+  `shadow-floating` on hover when the whole card is a button.
+- **Colour:** ink-black primary buttons, WhatsApp green (`brand-ink`, `brand-soft`) only for the active nav
+  icon and brand moments. Status uses earth tones: `success`, `warning`, `danger`, `info`, each with a
+  `-subtle` fill and a `-foreground` text colour. `StatusChip` is the tinted pill; `StatusDot` is the quiet
+  dot plus word.
+- **Pieces:** `IconTile` (a tinted rounded square around an icon), the borderless gray search field, filter
+  pills (`bg-foreground` when chosen), list rows with an icon tile, a title and a 13px subline.
+
 ## Shell and navigation
 The console layout (`app/app/(console)/layout.tsx`) is three columns: **[sidebar][page][agent panel]**.
 - **Sidebar** (`components/console/shell.tsx`, 240px, always open): the workspace switcher on top (name, your

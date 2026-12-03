@@ -3,12 +3,29 @@ import { cn } from "@/lib/utils";
 
 type Tone = "ok" | "warn" | "bad" | "info" | "muted";
 
-const DOT: Record<Tone, string> = { ok: "bg-brand", warn: "bg-warning", bad: "bg-destructive", info: "bg-sky-500", muted: "bg-muted-foreground/40" };
+const DOT: Record<Tone, string> = { ok: "bg-success", warn: "bg-warning", bad: "bg-destructive", info: "bg-info-foreground", muted: "bg-subtle" };
+const CHIP: Record<Tone, string> = {
+  ok: "bg-success-subtle text-success-foreground",
+  warn: "bg-warning-subtle text-warning-foreground",
+  bad: "bg-danger-subtle text-danger-foreground",
+  info: "bg-info-subtle text-info-foreground",
+  muted: "bg-muted text-secondary-foreground",
+};
+
+/** A tinted pill with a dot, for status that should stand out (Perisclaw's chip). */
+export function StatusChip({ tone, children, className }: { tone: Tone; children: React.ReactNode; className?: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", CHIP[tone], className)}>
+      <span className="size-1.5 shrink-0 rounded-full bg-current" />
+      {children}
+    </span>
+  );
+}
 
 /** A dot and a word. Status never relies on colour alone. */
 export function StatusDot({ tone, children, className }: { tone: Tone; children: React.ReactNode; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5 text-sm", className)}>
+    <span className={cn("inline-flex items-center gap-1.5", className)}>
       <span className={cn("size-1.5 shrink-0 rounded-full", DOT[tone])} />
       {children}
     </span>

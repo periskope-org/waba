@@ -13,6 +13,28 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-foreground: var(--foreground);
+  --color-canvas: var(--canvas);
+  --color-subtle: var(--subtle);
+  --color-success-subtle: var(--success-subtle);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-info-subtle: var(--info-subtle);
+  --color-info-foreground: var(--info-foreground);
+  --text-xs13: 0.8125rem;
+  --text-xs13--line-height: 1.125rem;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.06);
+  --shadow-floating: 0 8px 24px rgb(34 30 26 / 0.08);
+  --font-serif: var(--font-newsreader), Georgia, serif;
+  --animate-lift-up: lift-up 0.2s ease-out both;
+  @keyframes lift-up {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
@@ -159,6 +181,91 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+}
+
+/*
+ * The console (/app) look, borrowed from Periskope admin and the Perisclaw desktop app: Inter, a gray canvas
+ * with white panes on it, earth-tone status colours, hairline borders. Scoped to the console's <body>.
+ */
+.console {
+  --font-geist-sans: var(--font-inter);
+  --canvas: #f4f4f5;
+  --background: #ffffff;
+  --foreground: #141414;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --muted: #f5f5f5;
+  --accent: #f0f0f1;
+  --secondary: #f5f5f5;
+  --secondary-foreground: #4b5563;
+  --muted-foreground: #6b7280;
+  --subtle: #9ca3af;
+  --border: #e5e7eb;
+  --input: #e5e7eb;
+  --ring: #15803d;
+  --primary: #141414;
+  --sidebar: var(--canvas);
+  --brand-ink: #15803d;
+  --brand-soft: #15803d14;
+  --success: #4f7a5a;
+  --success-subtle: #e3ece1;
+  --success-foreground: #3e6448;
+  --warning: #a8741f;
+  --warning-subtle: #f5ebd8;
+  --warning-foreground: #8a5e17;
+  --destructive: #c2410c;
+  --danger-subtle: #f6e3de;
+  --danger-foreground: #a3392f;
+  --info-subtle: #e1e7ec;
+  --info-foreground: #4a5a68;
+}
+.console [data-slot="table"] {
+  font-size: 13px;
+}
+.console [data-slot="table-head"] {
+  height: 2.25rem;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--subtle);
+}
+.console [data-slot="table-cell"] {
+  padding-block: 0.625rem;
+}
+.console [data-slot="table-row"]:hover {
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+.dark .console {
+  --canvas: #0e0e0f;
+  --background: #19191b;
+  --foreground: #ededee;
+  --card: #19191b;
+  --popover: #1f1f21;
+  --muted: #232325;
+  --accent: #29292c;
+  --secondary: #232325;
+  --secondary-foreground: #c4c4c8;
+  --muted-foreground: #9a9aa0;
+  --subtle: #6e6e75;
+  --border: #2c2c2f;
+  --input: #333336;
+  --ring: #4ade80;
+  --primary: #ededee;
+  --sidebar: var(--canvas);
+  --brand-ink: #4ade80;
+  --brand-soft: #4ade801f;
+  --success: #86b591;
+  --success-subtle: #24352a;
+  --success-foreground: #a6d1b0;
+  --warning: #d9a24a;
+  --warning-subtle: #3a2e1a;
+  --warning-foreground: #e6bd76;
+  --destructive: #f87171;
+  --danger-subtle: #3d2320;
+  --danger-foreground: #f0a196;
+  --info-subtle: #26303a;
+  --info-foreground: #a9b8c6;
 }
 
 @layer base {

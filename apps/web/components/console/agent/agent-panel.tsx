@@ -302,7 +302,7 @@ export function AgentPanel() {
     if (!open) return null;
     return (
       <aside aria-label="Assistant" className="sticky top-0 hidden h-svh w-[380px] shrink-0 py-2 pr-2 lg:block">
-        <div className="flex h-full flex-col overflow-hidden rounded-xl border bg-background shadow-sm">
+        <div className="flex h-full flex-col overflow-hidden rounded-xl bg-background">
           <PanelBody onClose={() => setOpen(false)} />
         </div>
       </aside>

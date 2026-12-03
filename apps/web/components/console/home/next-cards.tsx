@@ -1,41 +1,51 @@
 "use client";
 
+import { AlertTriangle, ArrowUpRight, Lightbulb, Sparkles } from "lucide-react";
 import { useAgent } from "@/components/console/agent/agent-panel";
+import { IconTile } from "@/components/console/icon-tile";
 import type { Home } from "@/lib/types";
-import { cn } from "@/lib/utils";
-import { ArrowUpRight } from "lucide-react";
 
 const KIND = {
-  urgent: { label: "Needs attention", dot: "bg-destructive" },
-  next: { label: "Up next", dot: "bg-brand" },
-  idea: { label: "Try", dot: "bg-muted-foreground/40" },
-} as const;
+  urgent: { icon: AlertTriangle, tone: "bad" as const, label: "Needs attention" },
+  next: { icon: Sparkles, tone: "brand" as const, label: "Up next" },
+  idea: { icon: Lightbulb, tone: "muted" as const, label: "Try" },
+};
 
 /** Home's right column. The server works these out on every load; each one opens the assistant. */
 export function NextCards({ items }: { items: Home["suggestions"] }) {
-  const { ask } = useAgent();
+  const { ask, setOpen } = useAgent();
   return (
-    <ul className="space-y-2">
-      {items.map((s) => (
-        <li key={s.prompt}>
-          <button
-            type="button"
-            onClick={() => ask(s.prompt)}
-            className={cn(
-              "group w-full rounded-xl border bg-background p-3.5 text-left transition-colors outline-none hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring",
-              s.kind === "urgent" && "border-destructive/30",
-            )}
-          >
-            <span className="flex items-center gap-1.5 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-              <span className={cn("size-1.5 rounded-full", KIND[s.kind].dot)} />
-              {KIND[s.kind].label}
-              <ArrowUpRight className="ml-auto size-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
-            </span>
-            <span className="mt-1.5 block text-sm font-medium">{s.title}</span>
-            {s.detail && <span className="mt-0.5 block text-sm text-muted-foreground">{s.detail}</span>}
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div className="overflow-hidden rounded-xl border bg-background">
+      <ul>
+        {items.map((s) => {
+          const k = KIND[s.kind];
+          return (
+            <li key={s.prompt} className="border-b">
+              <button
+                type="button"
+                onClick={() => ask(s.prompt)}
+                className="group flex w-full items-start gap-3 px-3.5 py-3 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted/60"
+              >
+                <IconTile icon={k.icon} tone={k.tone} className="size-8 rounded-lg [&_svg]:size-4" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[11px] font-semibold tracking-[0.06em] text-subtle uppercase">{k.label}</span>
+                  <span className="mt-0.5 block text-[13px] font-semibold">{s.title}</span>
+                  {s.detail && <span className="block text-[13px] text-muted-foreground">{s.detail}</span>}
+                </span>
+                <ArrowUpRight className="mt-0.5 size-4 shrink-0 text-subtle opacity-0 transition-opacity group-hover:opacity-100" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center gap-2 bg-muted/50 px-3.5 py-3 text-left text-[13px] text-subtle transition-colors hover:text-foreground"
+      >
+        <Sparkles className="size-4 text-brand-ink" />
+        Ask the assistant anything…
+      </button>
+    </div>
   );
 }

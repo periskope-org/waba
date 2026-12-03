@@ -16,7 +16,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { mutate } from "@/lib/mutate";
 import type { Me } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Check, ChevronsUpDown, LogOut, Menu, Moon, Sun, User } from "lucide-react";
+import { Check, ChevronDown, LogOut, Menu, Moon, Sun, User } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -144,11 +144,11 @@ function NavLinks({ path, onNavigate }: { path: string; onNavigate?: () => void 
           onClick={onNavigate}
           aria-current={active ? "page" : undefined}
           className={cn(
-            "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            active ? "bg-brand-soft font-medium text-brand-ink" : "text-foreground/75 hover:bg-accent hover:text-foreground",
+            "flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            active ? "bg-background text-foreground shadow-card" : "text-secondary-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.05]",
           )}
         >
-          <i.icon className={cn("size-4 shrink-0", active ? "text-brand-ink" : "text-muted-foreground")} strokeWidth={1.75} />
+          <i.icon className={cn("size-[17px] shrink-0", active ? "text-brand-ink" : "text-subtle")} strokeWidth={1.75} />
           {i.label}
         </Link>
       </li>
@@ -159,7 +159,7 @@ function NavLinks({ path, onNavigate }: { path: string; onNavigate?: () => void 
       <ul className="space-y-0.5">{NAV.filter((s) => !s.groups).map(link)}</ul>
       {NAV.filter((s) => s.groups).map((s) => (
         <div key={s.key} className="space-y-1">
-          <p className="px-2 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{s.label}</p>
+          <p className="px-2.5 pb-0.5 text-[11px] font-semibold tracking-[0.08em] text-subtle uppercase">{s.label}</p>
           <ul className="space-y-0.5">{itemsOf(s).map(link)}</ul>
         </div>
       ))}
@@ -170,13 +170,10 @@ function NavLinks({ path, onNavigate }: { path: string; onNavigate?: () => void 
 function WorkspaceSwitcher({ me }: { me: Me }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-lg p-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
-        <WorkspaceAvatar name={me.workspace.name} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{me.workspace.name}</span>
-          <span className="block text-xs text-muted-foreground">{ROLE[me.user.role]}</span>
-        </span>
-        <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
+      <DropdownMenuTrigger className="flex max-w-full items-center gap-2 rounded-lg p-1.5 text-left outline-none hover:bg-black/[0.04] dark:hover:bg-white/[0.05] focus-visible:ring-2 focus-visible:ring-ring">
+        <Mark className="size-7" />
+        <span className="min-w-0 truncate text-[15px] font-semibold tracking-tight">{me.workspace.name}</span>
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         <WorkspaceMenuItems me={me} />
@@ -209,11 +206,7 @@ export function Sidebar({ me }: { me: Me }) {
   const path = usePathname();
   return (
     <aside aria-label="Console" className="sticky top-0 z-20 hidden h-svh w-60 shrink-0 flex-col md:flex">
-      <div className="space-y-2 p-2">
-        <Link href="/app" className="flex h-9 items-center gap-2 px-2 text-[15px] font-semibold tracking-tight" aria-label="waba.cloud home">
-          <Mark />
-          waba.cloud
-        </Link>
+      <div className="p-2">
         <WorkspaceSwitcher me={me} />
       </div>
       <nav aria-label="Console" className="flex-1 overflow-y-auto px-2 pt-2 pb-4">
