@@ -637,7 +637,7 @@ function homePage(cfg: Config) {
     ["Grok", LOGOS.grok, `https://grok.com/?q=${q}`],
   ];
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
-  return `<!doctype html><html lang="en"><head>${headCommon("waba.cloud · WhatsApp Cloud API for developers", "Your AI agent sets up WhatsApp, sends messages and handles replies. Your code can call the same API. Free to use.")}
+  return `<!doctype html><html lang="en"><head>${headCommon("waba.cloud · WhatsApp Cloud API for developers", "All the tools for your agent to run WhatsApp Business APIs. Fully free to use (you pay Meta directly, with no markup).")}
 <link rel="alternate" type="text/markdown" href="/index.md">
 <link rel="preload" href="/globe.json" as="fetch" crossorigin>
 <style>${BASE_CSS}
@@ -745,7 +745,7 @@ ${nav()}
 <div class="hero" id="start">
 <div>
 <h1><span style="white-space:nowrap">WhatsApp Cloud API</span><br>for developers</h1>
-<p class="lede">Your AI agent sets up WhatsApp, sends messages and handles replies. Your code can call the same API. <b>Free to use.</b></p>
+<p class="lede">All the tools for your agent to run WhatsApp Business APIs. <b>Fully free to use</b> (you pay Meta directly, with no markup).</p>
 <div class="setup">
 <div class="label">Set up in one prompt</div>
 <div class="opens">${open.map(([n, l, href], i) => `<a class="btn${i ? "" : " light"}" href="${href}" target="_blank" rel="noopener">${l}Open in ${n}</a>`).join("")}</div>
