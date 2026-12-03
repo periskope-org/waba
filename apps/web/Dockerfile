@@ -3,6 +3,8 @@ FROM node:24-slim AS build
 WORKDIR /repo
 RUN corepack enable
 COPY . .
+# next.config.ts bakes its rewrites (login, console API, .md pages) into the build, so the API origin is a build arg.
+ARG API_ORIGIN=https://mcp.waba.cloud
 ARG NEXT_PUBLIC_SITE_URL=https://waba.cloud
 ARG NEXT_PUBLIC_MCP_URL=https://mcp.waba.cloud/mcp
 ARG NEXT_PUBLIC_DOCS_URL=https://waba.cloud/docs
