@@ -33,7 +33,7 @@ const nextConfig: NextConfig = {
       { source: "/docs", destination: DOCS, permanent: false },
       { source: "/docs/api", destination: `${DOCS}/api`, permanent: false },
       { source: "/docs/:path*", destination: `${DOCS}/:path*`, permanent: false },
-      { source: "/setup", destination: `${DOCS}/quickstart`, permanent: false },
+      { source: "/setup", destination: `${DOCS}/setup-with-your-ai`, permanent: false },
     ];
   },
 };
