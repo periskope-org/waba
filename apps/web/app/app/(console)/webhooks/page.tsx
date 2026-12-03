@@ -17,7 +17,7 @@ export default async function WebhooksPage() {
       <div className="space-y-4">
         <p className="text-sm text-muted-foreground">
           Every request is signed with Standard Webhooks headers using your endpoint’s secret.{" "}
-          <a href={`${DOCS_URL}/guides/receive-events`} target="_blank" rel="noopener" className="text-foreground underline underline-offset-4">
+          <a href={`${DOCS_URL}/api#receiving-events`} target="_blank" rel="noopener" className="text-foreground underline underline-offset-4">
             How to verify signatures
           </a>
         </p>

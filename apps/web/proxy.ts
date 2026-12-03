@@ -1,18 +1,24 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-/** Agents that ask for markdown get the server's markdown version of public pages. */
-const MD: Record<string, string> = { "/": "/index.md", "/privacy": "/privacy.md", "/terms": "/terms.md", "/status": "/status.md" };
+/** Public pages that have a markdown version on the API server. */
+const mdPath = (p: string) => {
+  if (p === "/") return "/index.md";
+  if (["/privacy", "/terms", "/status", "/docs", "/docs/api", "/setup", "/cookbook"].includes(p) || /^\/cookbook\/[a-z0-9-]+$/.test(p)) return `${p}.md`;
+  return null;
+};
 
 export function proxy(req: NextRequest) {
+  const { pathname, search, searchParams } = req.nextUrl;
   // Console pages: pass the path on so a signed-out visit returns here after sign-in.
-  if (req.nextUrl.pathname.startsWith("/app")) {
+  if (pathname.startsWith("/app")) {
     const h = new Headers(req.headers);
-    h.set("x-pathname", req.nextUrl.pathname + req.nextUrl.search);
+    h.set("x-pathname", pathname + search);
     return NextResponse.next({ request: { headers: h } });
   }
-  const md = MD[req.nextUrl.pathname];
+  // Agents that ask for markdown (Accept: text/markdown, or ?format=md) get the page's markdown.
+  const md = mdPath(pathname);
   const accept = req.headers.get("accept") ?? "";
-  if (md && accept.includes("text/markdown") && !accept.includes("text/html")) {
+  if (md && (searchParams.get("format") === "md" || (accept.includes("text/markdown") && !accept.includes("text/html")))) {
     return NextResponse.rewrite(new URL(md, req.url));
   }
   const res = NextResponse.next();
@@ -23,4 +29,4 @@ export function proxy(req: NextRequest) {
   return res;
 }
 
-export const config = { matcher: ["/", "/privacy", "/terms", "/status", "/app", "/app/:path*"] };
+export const config = { matcher: ["/", "/privacy", "/terms", "/status", "/docs", "/docs/api", "/setup", "/cookbook", "/cookbook/:name", "/app", "/app/:path*"] };

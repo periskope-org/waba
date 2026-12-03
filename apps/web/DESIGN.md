@@ -1,8 +1,11 @@
 # waba.cloud web design rules
 
-The site, sign-in and console share one component library: **shadcn/ui** (`components/ui`, style `radix-nova`)
-with a few **Magic UI** pieces on the public site only (globe, number ticker, bento grid, marquee).
-Add components with `npx shadcn@latest add <name>` or `@magicui/<name>`. Don't hand-roll a control that exists there.
+These rules are for the console (`app/app`). It uses one component library: **shadcn/ui** (`components/ui`, style
+`radix-nova`). Add components with `npx shadcn@latest add <name>`. Don't hand-roll a control that exists there.
+
+The public site (home, docs, status, sign-in: `app/(site)`) keeps the original waba.cloud design. Its CSS, markup and
+scripts live in `lib/site` as they were on the server-rendered site, and `<LegacyPage>` renders them unchanged. Edit
+them there; don't rebuild those pages with shadcn.
 
 ## Look
 - Ink and paper: neutral shadcn tokens, Geist, light and dark mode via `next-themes`.

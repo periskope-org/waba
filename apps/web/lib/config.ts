@@ -8,4 +8,3 @@ export const SALES_URL = "mailto:support@waba.cloud?subject=waba.cloud%20Enterpr
 export const SUPPORT_EMAIL = "support@waba.cloud";
 export const COMPANY = "Hashlabs Holdings Inc.";
 
-export const setupPrompt = () => `Read ${SITE_URL}/setup.md and help me set up WhatsApp with waba.cloud.`;

@@ -71,8 +71,3 @@ variable "web_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
-variable "docs_image" {
-  description = "Image for the docs site (apps/docs). CI deploys new ones."
-  type        = string
-  default     = "us-docker.pkg.dev/cloudrun/container/hello"
-}

@@ -5,7 +5,7 @@ resource "google_compute_global_address" "lb" {
 }
 
 locals {
-  # Every Cloud Run service behind the load balancer: api, events, web, docs.
+  # Every Cloud Run service behind the load balancer: api, events, web.
   lb_services = merge(google_cloud_run_v2_service.svc, google_cloud_run_v2_service.front)
 
   # Paths on waba.cloud that the API server answers; everything else is the Next.js site.
@@ -14,9 +14,9 @@ locals {
     "/login/google", "/login/google/*",
     "/login/state.json", "/login/email.json", "/login/code.json", "/login/link",
     "/logout",
-    "/status.json", "/status.md", "/globe.json",
+    "/status.json", "/status.md",
     "/llms.txt", "/index.md", "/setup.md", "/privacy.md", "/terms.md", "/docs.md",
-    "/cookbook", "/cookbook.md", "/cookbook/*",
+    "/cookbook.md",
   ]
 }
 
@@ -121,10 +121,6 @@ resource "google_compute_url_map" "https" {
     path_rule {
       paths   = local.site_api_paths
       service = google_compute_backend_service.svc["api"].id
-    }
-    path_rule {
-      paths   = ["/docs", "/docs/*"]
-      service = google_compute_backend_service.svc["docs"].id
     }
   }
 }

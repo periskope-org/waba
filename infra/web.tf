@@ -1,6 +1,6 @@
 # ───────────────────────────── Next.js frontends ─────────────────────────────
-# waba-web: the website, sign-in and console at waba.cloud. waba-docs: waba.cloud/docs.
-# They hold no secrets and no database access: the console reads and writes through the API.
+# waba-web: the website, docs, sign-in and console at waba.cloud.
+# It holds no secrets and no database access: the console reads and writes through the API.
 
 locals {
   fronts = {
@@ -10,18 +10,12 @@ locals {
       min   = 1 # keep the home page warm
       env   = { API_ORIGIN = "https://${var.api_domain}" }
     }
-    docs = {
-      name  = "waba-docs"
-      image = var.docs_image
-      min   = 0
-      env   = {}
-    }
   }
 }
 
 resource "google_service_account" "front" {
   account_id   = "waba-front"
-  display_name = "waba.cloud website and docs (no data access)"
+  display_name = "waba.cloud website and console (no data access)"
 }
 
 resource "google_cloud_run_v2_service" "front" {

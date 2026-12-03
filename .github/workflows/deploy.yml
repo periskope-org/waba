@@ -19,7 +19,6 @@ env:
   PROJECT: waba-cloud-prod
   IMAGE: asia-south1-docker.pkg.dev/waba-cloud-prod/waba/waba
   WEB_IMAGE: asia-south1-docker.pkg.dev/waba-cloud-prod/waba/web
-  DOCS_IMAGE: asia-south1-docker.pkg.dev/waba-cloud-prod/waba/docs
   WIF_PROVIDER: projects/415868910594/locations/global/workloadIdentityPools/github/providers/github
   DEPLOYER: waba-deployer@waba-cloud-prod.iam.gserviceaccount.com
 
@@ -44,10 +43,8 @@ jobs:
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build -f apps/server/Dockerfile -t "$IMAGE:$TAG" .
           docker build -f apps/web/Dockerfile -t "$WEB_IMAGE:$TAG" .
-          docker build -f apps/docs/Dockerfile -t "$DOCS_IMAGE:$TAG" .
           docker push "$IMAGE:$TAG"
           docker push "$WEB_IMAGE:$TAG"
-          docker push "$DOCS_IMAGE:$TAG"
       - name: Migrate database
         # Runs pending migrations with the new image before any service rolls. Migrations must be
         # backward compatible with the running code (expand, deploy, then contract in a later release).
@@ -58,10 +55,9 @@ jobs:
         run: |
           gcloud run services update waba-events --project "$PROJECT" --region "$REGION" --image "$IMAGE:$TAG" --quiet
           gcloud run services update waba-api --project "$PROJECT" --region "$REGION" --image "$IMAGE:$TAG" --quiet
-      - name: Deploy web and docs
+      - name: Deploy web
         run: |
           gcloud run services update waba-web --project "$PROJECT" --region "$REGION" --image "$WEB_IMAGE:$TAG" --quiet
-          gcloud run services update waba-docs --project "$PROJECT" --region "$REGION" --image "$DOCS_IMAGE:$TAG" --quiet
       - name: Smoke test
         run: |
           curl -fsS https://mcp.waba.cloud/healthz
