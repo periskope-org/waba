@@ -10,12 +10,16 @@ import { sql } from "drizzle-orm";
 const h = openDb({ databaseUrl: process.env.DATABASE_URL, pgliteDir: process.env.PGLITE_DIR });
 try {
   const before = await h.pending();
-  // The pre-launch history was squashed into 0000_baseline. A database built from the old migrations
-  // (it has an `accounts` table) can't be upgraded in place: start from an empty database.
-  const res = await h.db.execute<{ old: string | null }>(sql`select to_regclass('public.accounts')::text as old`);
-  const old = ((res as { rows?: { old: string | null }[] }).rows ?? (res as unknown as { old: string | null }[]))[0]?.old;
-  if (old && before.includes("0000_baseline")) {
-    throw new Error("This database was built from the pre-launch migrations (it has an `accounts` table). The schema was reset in 0000_baseline; point DATABASE_URL at an empty database.");
+  // The pre-launch history was squashed into 0000_baseline. A database built from older migrations
+  // can't be upgraded in place: if the baseline is still pending, the database must be empty.
+  if (before.includes("0000_baseline")) {
+    const res = await h.db.execute<{ n: number }>(
+      sql`select count(*)::int as n from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind in ('r', 'p')`,
+    );
+    const n = ((res as { rows?: { n: number }[] }).rows ?? (res as unknown as { n: number }[]))[0]?.n ?? 0;
+    if (n > 0) {
+      throw new Error(`0000_baseline is pending but the database already has ${n} table(s), so it was built from the pre-launch migrations. The schema was reset in 0000_baseline; point DATABASE_URL at an empty database.`);
+    }
   }
   await h.migrate();
   console.log(before.length ? `applied ${before.length} migration(s): ${before.join(", ")}` : "database already up to date");
