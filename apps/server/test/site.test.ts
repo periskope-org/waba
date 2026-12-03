@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { Server } from "node:http";
 import { makeCtx } from "./helpers.js";
 import { buildApp, buildEventsApp } from "../src/http/app.js";
-import { renderMarkdown } from "../src/http/site.js";
 import { GmailMailer } from "../src/lib/mailer.js";
 
 let t: Awaited<ReturnType<typeof makeCtx>>;
@@ -19,16 +18,9 @@ afterAll(async () => {
 });
 
 describe("site", () => {
-  it("serves HTML to people and markdown to agents", async () => {
-    const html = await fetch(base + "/", { headers: { accept: "text/html,*/*" } });
-    expect(html.headers.get("content-type")).toMatch(/text\/html/);
-    const body = await html.text();
-    expect(body).toContain("WhatsApp Cloud API");
-    expect(body).toContain("Contact sales");
-    expect(body).toContain("Free to use");
-    expect(body).toContain("id=\"faq\"");
-    expect(body).toContain('rel="alternate" type="text/markdown"');
+  const html = (path: string) => fetch(base + path, { headers: { accept: "text/html,*/*" }, redirect: "manual" });
 
+  it("serves markdown to agents", async () => {
     for (const req of [fetch(base + "/", { headers: { accept: "text/markdown" } }), fetch(base + "/index.md"), fetch(base + "/llms.txt"), fetch(base + "/?format=md")]) {
       const r = await req;
       expect(r.headers.get("content-type")).toMatch(/text\/markdown/);
@@ -36,28 +28,63 @@ describe("site", () => {
       expect(md.startsWith("# waba.cloud")).toBe(true);
       expect(md).toContain("http://localhost:8080/mcp");
       expect(md).toContain("/setup.md");
+      expect(md).toContain("https://docs.waba.cloud/api");
+      expect(md).toContain("http://localhost:8080/login");
     }
-    expect((await fetch(base + "/privacy.md")).status).toBe(200);
+    for (const p of ["/privacy", "/terms", "/docs", "/docs/api", "/setup"]) {
+      const r = await fetch(base + p + ".md");
+      expect(r.status, p).toBe(200);
+      expect(r.headers.get("content-type"), p).toMatch(/text\/markdown/);
+      const neg = await fetch(base + p, { headers: { accept: "text/markdown" } });
+      expect(neg.status, p).toBe(200);
+      expect(neg.headers.get("content-type"), p).toMatch(/text\/markdown/);
+      expect(neg.headers.get("vary"), p).toMatch(/Accept/);
+    }
     const setup = await (await fetch(base + "/setup.md")).text();
     expect(setup).toContain("onboarding_start");
     expect(setup).toContain("http://localhost:8080/mcp");
-    const globe = await (await fetch(base + "/globe.json")).json();
-    expect(globe.names).toContain("India");
-    expect(globe.dots.length % 3).toBe(0);
-    expect(await (await fetch(base + "/terms", { headers: { accept: "text/html" } })).text()).toContain("<h1");
+    const docs = await (await fetch(base + "/docs.md")).text();
+    expect(docs).toContain("https://docs.waba.cloud/setup-with-your-ai");
+    expect(docs).not.toMatch(/localhost:8080\/docs/);
+    expect((await fetch(base + "/robots.txt")).status).toBe(200);
+    expect((await fetch(base + "/globe.json")).status).toBe(404);
   });
 
-  it("escapes and renders our markdown subset", () => {
-    const html = renderMarkdown("# T\n\nHi <b> `x` **y** [l](https://e.com)\n\n- a\n- b\n\n```\n<raw>\n```");
-    expect(html).toContain("&lt;b&gt;");
-    expect(html).toContain("<code>x</code>");
-    expect(html).toContain('<a href="https://e.com" rel="noopener" target="_blank">l</a>');
-    expect(html).toContain("<ul>\n<li>a</li>\n<li>b</li>\n</ul>");
-    expect(html).toContain("<pre>&lt;raw&gt;</pre>");
-    const more = renderMarkdown("> quoted <x>\n> line two\n\n| A | B |\n|---|---|\n| `*b*` | 2 |");
-    expect(more).toContain("<blockquote>quoted &lt;x&gt;<br>line two</blockquote>");
-    expect(more).toContain("<th>A</th><th>B</th>");
-    expect(more).toContain("<td><code>*b*</code></td><td>2</td>");
+  it("redirects people to the website and the docs, keeping the query", async () => {
+    const table: [string, string][] = [
+      ["/", "http://localhost:8080/"],
+      ["/privacy", "http://localhost:8080/privacy"],
+      ["/terms?x=1", "http://localhost:8080/terms?x=1"],
+      ["/status", "http://localhost:8080/status"],
+      ["/login?next=%2Fapp%2Flogs", "http://localhost:8080/login?next=%2Fapp%2Flogs"],
+      ["/login/link/wsl_abc", "http://localhost:8080/login/link/wsl_abc"],
+      ["/app", "http://localhost:8080/app"],
+      ["/app/logs/webhooks?status=failed", "http://localhost:8080/app/logs/webhooks?status=failed"],
+      ["/docs", "https://docs.waba.cloud/"],
+      ["/docs/api", "https://docs.waba.cloud/api"],
+      ["/setup?ref=x", "https://docs.waba.cloud/setup-with-your-ai?ref=x"],
+      ["/cookbook", "https://docs.waba.cloud/"],
+      ["/cookbook/campaigns", "https://docs.waba.cloud/guides/broadcasts"],
+      ["/cookbook/number-health", "https://docs.waba.cloud/guides/quality-and-limits"],
+      ["/cookbook/replies", "https://docs.waba.cloud/guides/handle-replies"],
+    ];
+    for (const [from, to] of table) {
+      const r = await html(from);
+      expect(r.status, from).toBe(302);
+      expect(r.headers.get("location"), from).toBe(to);
+    }
+    expect((await html("/login.md")).headers.get("location")).toBe("/setup.md");
+  });
+
+  it("takes the docs origin from DOCS_URL", async () => {
+    const t2 = await makeCtx({ DOCS_URL: "https://docs.example.test" });
+    let s!: Server;
+    await new Promise<void>((r) => (s = buildApp(t2.ctx).listen(0, () => r())));
+    const b = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+    expect((await fetch(b + "/docs/api", { headers: { accept: "text/html" }, redirect: "manual" })).headers.get("location")).toBe("https://docs.example.test/api");
+    expect(await (await fetch(b + "/llms.txt")).text()).toContain("https://docs.example.test/api");
+    await new Promise<void>((r) => s.close(() => r()));
+    await t2.close();
   });
 
   it("serves the logo and icons", async () => {
@@ -67,18 +94,19 @@ describe("site", () => {
       expect(r.headers.get("content-type"), p).toMatch(/image\//);
     }
     expect((await fetch(base + "/brand/nope.png")).status).toBe(404);
-    const html = await (await fetch(base + "/", { headers: { accept: "text/html" } })).text();
-    expect(html).toContain('src="/brand/mark.png"');
-    expect(html).toContain('rel="apple-touch-icon"');
   });
 
-  it("publishes the cookbooks as pages and markdown", async () => {
+  it("publishes the cookbooks as markdown", async () => {
     const index = await (await fetch(base + "/cookbook.md")).text();
     expect(index).toContain("waba://cookbook/campaigns");
+    expect(index).toContain("http://localhost:8080/cookbook/campaigns.md");
+    expect(await (await fetch(base + "/cookbook", { headers: { accept: "text/markdown" } })).text()).toBe(index);
     for (const name of ["campaigns", "templates", "formatting", "number-health", "replies", "re-engagement"]) {
-      const r = await fetch(base + `/cookbook/${name}`, { headers: { accept: "text/html" } });
-      expect(r.status, name).toBe(200);
-      expect(await r.text(), name).toContain("<h1");
+      for (const r of [await fetch(base + `/cookbook/${name}.md`), await fetch(base + `/cookbook/${name}`, { headers: { accept: "text/markdown" } })]) {
+        expect(r.status, name).toBe(200);
+        expect(r.headers.get("content-type"), name).toMatch(/text\/markdown/);
+        expect((await r.text()).startsWith("# "), name).toBe(true);
+      }
     }
     expect(await (await fetch(base + "/llms.txt")).text()).toContain("/cookbook/number-health.md");
   });

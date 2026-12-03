@@ -7,6 +7,8 @@ const Env = z.object({
   PUBLIC_URL: z.string().url().default("http://localhost:8080"),
   /** The website and console origin, when it isn't PUBLIC_URL without "mcp." (e.g. http://localhost:3000 in development). */
   SITE_URL: z.string().url().optional(),
+  /** The docs site (apps/docs). Old /docs, /setup and /cookbook pages redirect there. */
+  DOCS_URL: z.string().url().default("https://docs.waba.cloud"),
   /** Postgres URL. Leave empty in dev/test to use an embedded PGlite database. */
   DATABASE_URL: z.string().optional(),
   PGLITE_DIR: z.string().optional(),
@@ -102,3 +104,6 @@ export function siteOrigin(cfg: Config) {
   u.hostname = u.hostname.replace(/^mcp\./, "");
   return u.origin;
 }
+
+/** The docs origin (https://docs.waba.cloud by default). */
+export const docsOrigin = (cfg: Config) => new URL(cfg.DOCS_URL).origin;

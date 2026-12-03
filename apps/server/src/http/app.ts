@@ -6,7 +6,7 @@ import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middlew
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Ctx, Actor } from "../context.js";
-import { mcpUrl } from "../config.js";
+import { mcpUrl, docsOrigin } from "../config.js";
 import { schema } from "../db/client.js";
 import { AppError } from "../lib/errors.js";
 import { OAuthProvider, SUPPORTED_SCOPES, grantScopes } from "../auth/oauth.js";
@@ -16,12 +16,12 @@ import * as waba from "../core/waba.js";
 import { recordMetaWebhook, processLogged, verifyMetaSignature } from "../core/ingest.js";
 import { addTool, runTool, WRITE } from "../mcp/kit.js";
 import { buildMcpServer, toolCatalog } from "../mcp/server.js";
-import { toolJson } from "../mcp/catalog.js";
+import { toolJson, apiDocsPath } from "../mcp/catalog.js";
 import { adminRouter } from "./admin.js";
-import { mountSite } from "./site.js";
-import { mountStatus } from "./status-page.js";
+import { mountMarkdown } from "./markdown.js";
+import { mountStatus } from "./status-routes.js";
 import { BRAND_DIR } from "./theme.js";
-import { mountConsole } from "./console/index.js";
+import { mountAuth } from "./auth-routes.js";
 import { consoleApiRouter } from "./console-api.js";
 import { loginPage, codePage, consentPage, errorPage, onboardPage } from "./pages.js";
 
@@ -42,9 +42,10 @@ export function buildApp(ctx: Ctx) {
   app.get(["/favicon.ico", "/apple-touch-icon.png"], (req, res) => res.sendFile(req.path.slice(1), { root: BRAND_DIR, maxAge: "7d" }));
   // The console's JSON API (session cookie), used by the Next.js app.
   app.use("/api/console", consoleApiRouter(ctx));
-  mountSite(app, ctx.cfg, toolCatalog(ctx));
+  // Markdown for agents; browsers are redirected to the website (apps/web) or the docs (apps/docs).
+  mountMarkdown(app, ctx.cfg, toolCatalog(ctx));
   mountStatus(app, ctx);
-  mountConsole(app, ctx);
+  mountAuth(app, ctx);
 
   // ───────────── Operator API (kill switches, limits, signupInvites) ─────────────
   if (ctx.cfg.ADMIN_TOKEN) app.use("/admin", adminRouter(ctx));
@@ -258,11 +259,11 @@ export function buildApp(ctx: Ctx) {
   app.post("/v1/:tool", apiAuth, express.json({ limit: "4mb" }), async (req, res) => {
     const name = req.params.tool as string;
     const def = tools.get(name);
-    if (!def) return sendError(res, new AppError("unknown_tool", `There is no tool called ${name}.`, "GET /v1/tools lists them, or see https://waba.cloud/docs/api.", 404));
+    if (!def) return sendError(res, new AppError("unknown_tool", `There is no tool called ${name}.`, `GET /v1/tools lists them, or see ${docsOrigin(ctx.cfg)}/api.`, 404));
     const parsed = z.object(def.input).strict().safeParse(req.body ?? {});
     if (!parsed.success) {
       const issues = parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
-      return sendError(res, new AppError("invalid_request", `Invalid arguments for ${name}: ${issues.map((i) => `${i.path || "body"}: ${i.message}`).join("; ")}`, `See https://waba.cloud/docs/api#${name}.`, 400, { issues }));
+      return sendError(res, new AppError("invalid_request", `Invalid arguments for ${name}: ${issues.map((i) => `${i.path || "body"}: ${i.message}`).join("; ")}`, `See ${docsOrigin(ctx.cfg)}${apiDocsPath(name)}.`, 400, { issues }));
     }
     const actor = (req.auth?.extra as { actor: Actor }).actor;
     const r = await runTool(ctx, name, def, parsed.data as never, actor);

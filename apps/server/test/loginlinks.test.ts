@@ -34,8 +34,10 @@ describe("console sign-in links", () => {
     const r = (await requestConsoleLink(t.ctx, { ...actor, via: "oauth", userId }, {})) as { url: string; signs_in_as: string };
     expect(r.signs_in_as).toBe("owner@acme.test");
     expect(r.url).toMatch(/^http:\/\/localhost:8080\/login\/link\/wsl_/);
-    const page = await fetch(`${base}/login/link/${tokenOf(r.url)}`);
-    expect(await page.text()).toContain('action="/login/link"');
+    // The page that posts the token is the website's; this server only redirects there.
+    const page = await fetch(`${base}/login/link/${tokenOf(r.url)}`, { redirect: "manual" });
+    expect(page.status).toBe(302);
+    expect(page.headers.get("location")).toBe(r.url);
     const ok = await useLink(tokenOf(r.url));
     expect(ok.status).toBe(303);
     expect(ok.headers.get("location")).toBe("/app");

@@ -103,16 +103,20 @@ describe("status page", () => {
   });
   afterEach(async () => new Promise<void>((r) => server.close(() => r())));
 
-  it("serves HTML, JSON and markdown", async () => {
+  it("serves JSON and markdown, and sends browsers to the website", async () => {
     t.setReceiver(healthy);
     await probeAll(t.ctx);
-    const html = await (await fetch(`${base}/status`, { headers: { accept: "text/html" } })).text();
-    expect(html).toContain("All systems operational");
-    expect(html).toContain("API and MCP");
-    expect(html).toContain("No incidents in the last 90 days.");
     const j = await (await fetch(`${base}/status.json`)).json();
     expect(j.components).toHaveLength(4);
-    const md = await (await fetch(`${base}/status`, { headers: { accept: "text/markdown" } })).text();
-    expect(md).toContain("| Webhooks | Operational |");
+    for (const r of [await fetch(`${base}/status`, { headers: { accept: "text/markdown" } }), await fetch(`${base}/status.md`)]) {
+      expect(r.headers.get("content-type")).toMatch(/text\/markdown/);
+      const md = await r.text();
+      expect(md).toContain("All systems operational");
+      expect(md).toContain("| Webhooks | Operational |");
+      expect(md).toContain("No incidents in the last 90 days.");
+    }
+    const html = await fetch(`${base}/status`, { headers: { accept: "text/html" }, redirect: "manual" });
+    expect(html.status).toBe(302);
+    expect(html.headers.get("location")).toBe("http://localhost:8080/status");
   });
 });

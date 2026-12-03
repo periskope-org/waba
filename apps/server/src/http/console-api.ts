@@ -1,6 +1,6 @@
 /**
- * The console's JSON API, for the Next.js app (apps/web). Same data and the same rules as the
- * server-rendered console: session cookie auth, admin-only settings, every change audited as `web:<email>`.
+ * The console's JSON API, for the Next.js app (apps/web): session cookie auth, admin-only settings,
+ * every change audited as `web:<email>`.
  *
  * Mutations (POST/PATCH/DELETE) need `content-type: application/json` and, when an Origin is sent, an
  * Origin whose host matches x-forwarded-host (the Next app proxies these calls) or else Host. Browsers

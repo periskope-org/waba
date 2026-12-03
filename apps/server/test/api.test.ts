@@ -48,13 +48,16 @@ describe("HTTP API", () => {
 
     const unknown = await call("no_such_tool", {});
     expect(unknown.status).toBe(404);
-    expect((await unknown.json()).error.code).toBe("unknown_tool");
+    const u = (await unknown.json()).error;
+    expect(u.code).toBe("unknown_tool");
+    expect(u.hint).toContain("https://docs.waba.cloud/api");
 
     const invalid = await call("message_send", { to: 5, surprise: true });
     expect(invalid.status).toBe(400);
     const e = (await invalid.json()).error;
     expect(e.code).toBe("invalid_request");
     expect(e.details.issues.length).toBeGreaterThan(0);
+    expect(e.hint).toBe("See https://docs.waba.cloud/api/messages#message_send.");
 
     const scoped = await call("webhook_list", {}, readOnlyKey);
     expect(scoped.status).toBe(403);
@@ -86,10 +89,13 @@ describe("API reference", () => {
       expect(md).toContain(`### ${name}\n`);
       expect(md).toContain(`(#${anchor(name)})`);
     }
-    const html = await (await fetch(`${base}/docs/api`, { headers: { accept: "text/html" } })).text();
-    expect(html).toContain('id="message-send"');
-    expect(html).toContain("curl http://localhost:8080/v1/message_send");
-    expect((await fetch(`${base}/docs/api.md`)).headers.get("content-type")).toMatch(/markdown/);
-    expect((await fetch(`${base}/docs`)).status).toBe(200);
+    const served = await fetch(`${base}/docs/api.md`);
+    expect(served.headers.get("content-type")).toMatch(/markdown/);
+    const body = await served.text();
+    expect(body).toContain("### message_send\n");
+    expect(body).toContain("curl http://localhost:8080/v1/message_send");
+    const page = await fetch(`${base}/docs/api`, { headers: { accept: "text/html" }, redirect: "manual" });
+    expect(page.status).toBe(302);
+    expect(page.headers.get("location")).toBe("https://docs.waba.cloud/api");
   });
 });
