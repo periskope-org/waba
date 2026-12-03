@@ -19,9 +19,9 @@ export default async function ApiPage() {
       <PageHeader title="API" description="Keys for servers and scripts that call waba.cloud without an AI app." action={a.can_manage ? <CreateKey scopes={a.all_scopes} mcpUrl={a.mcp_url} /> : undefined} />
       <div className="space-y-10">
         <Section title="Endpoint">
-          <CopyField value={a.mcp_url} className="max-w-xl" />
+          <CopyField value={a.mcp_url.replace(/\/mcp$/, "/v1/<tool>")} className="max-w-xl" />
           <p className="text-sm text-muted-foreground">
-            Send the key as <code className="font-mono text-xs">Authorization: Bearer &lt;key&gt;</code>. AI apps sign in instead: see{" "}
+            POST each tool&apos;s arguments as JSON. Send the key as <code className="font-mono text-xs">Authorization: Bearer &lt;key&gt;</code>. AI apps sign in instead: see{" "}
             <Link href="/app/mcp" className="text-foreground underline underline-offset-4">
               MCP
             </Link>
