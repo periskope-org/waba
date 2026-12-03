@@ -1,0 +1,98 @@
+---
+title: Quickstart
+description: Connect waba.cloud to Claude, ChatGPT, Grok, Claude Code, Codex, Cursor or your own code.
+---
+
+waba.cloud is a remote MCP server. Add it to your AI app once, sign in with your email, and your agent can set up WhatsApp for you. Your code can call the same tools over HTTP with an API key.
+
+<CopyPrompt label="MCP server URL" text="https://mcp.waba.cloud/mcp" code />
+
+## Connect your AI
+
+Sign-in is by email code; there is no password.
+
+<Tabs items={['Claude', 'ChatGPT', 'Grok', 'Claude Code', 'Codex', 'Cursor and others']}>
+  <Tab value="Claude">
+    1. In Claude, open **Customize → Connectors** ([open Claude](https://claude.ai/customize/connectors)).
+    2. Click **Add custom connector** and paste the MCP server URL.
+    3. Click **Connect** and sign in with your email.
+  </Tab>
+  <Tab value="ChatGPT">
+    1. In ChatGPT, open **Plugins** and click **+** ([open ChatGPT](https://chatgpt.com/plugins)).
+    2. Choose **Add custom MCP server** and paste the MCP server URL.
+    3. Sign in with your email when asked.
+
+    Available on Business, Enterprise and Edu plans.
+  </Tab>
+  <Tab value="Grok">
+    1. In Grok, open **Connectors** ([open Grok](https://grok.com/connectors)).
+    2. Click **New Connector → Custom** and paste the MCP server URL.
+    3. Sign in with your email when asked.
+  </Tab>
+  <Tab value="Claude Code">
+    Run this in your terminal, then run `/mcp` in Claude Code and sign in.
+
+    ```bash
+    claude mcp add --transport http waba https://mcp.waba.cloud/mcp
+    ```
+
+    For the plugin with skills, run `/plugin install waba --marketplace periskope-org/waba`.
+  </Tab>
+  <Tab value="Codex">
+    Run this in your terminal. It adds the server and opens the sign-in.
+
+    ```bash
+    codex mcp add waba --url https://mcp.waba.cloud/mcp && codex mcp login waba
+    ```
+  </Tab>
+  <Tab value="Cursor and others">
+    In Cursor, VS Code or another MCP client, add a remote (Streamable HTTP) server named `waba` with the URL `https://mcp.waba.cloud/mcp`. Sign-in uses OAuth.
+
+    From the xAI API, pass the server as a tool:
+
+    ```json
+    {"type":"mcp","server_label":"waba","server_url":"https://mcp.waba.cloud/mcp","authorization":"Bearer wk_live_..."}
+    ```
+  </Tab>
+</Tabs>
+
+## Then ask your AI
+
+Paste this into the chat. Your AI reads the setup guide and walks you through connecting a number, step by step.
+
+<CopyPrompt label="Paste into your AI" text="Read https://waba.cloud/setup.md and help me set up WhatsApp with waba.cloud." />
+
+The agent asks a few questions, opens a Meta sign-up link for you, and finishes with a test message to your own phone. See [Set up with your AI](/setup-with-your-ai) for what it does.
+
+## Call it from your code
+
+<DocSteps>
+  <DocStep number={1} title="Get an API key">
+    Sign up with `POST https://mcp.waba.cloud/v1/signup` and your email, then send the 6-digit code from the email to `POST https://mcp.waba.cloud/v1/signup/verify`. The response has `api_key`. Or sign in at [waba.cloud/login](https://waba.cloud/login) and create a key under API keys.
+  </DocStep>
+  <DocStep number={2} title="Check the workspace and the next setup step">
+    ```bash
+    curl https://mcp.waba.cloud/v1/workspace_get -X POST \
+      -H "Authorization: Bearer $WABA_API_KEY"
+    ```
+  </DocStep>
+  <DocStep number={3} title="Connect a number">
+    Call [`onboarding_start`](/api/setup#onboarding_start). It returns a link for you to finish on Facebook. See [Connect a number](/guides/connect-a-number).
+  </DocStep>
+  <DocStep number={4} title="Send a message">
+    ```bash
+    curl https://mcp.waba.cloud/v1/message_send \
+      -H "Authorization: Bearer $WABA_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{"to": "+14155550123", "message": {"type": "template", "template_name": "hello_world", "language": "en_US"}, "idempotency_key": "first-message"}'
+    ```
+  </DocStep>
+  <DocStep number={5} title="Receive replies">
+    Poll [`events_poll`](/api/events-and-webhooks#events_poll), or register a webhook with [`webhook_create`](/api/events-and-webhooks#webhook_create). See [Receive events and webhooks](/guides/receive-events).
+    <DocCheck>A reply from your phone arrives as a `message.received` event.</DocCheck>
+  </DocStep>
+</DocSteps>
+
+## No browser
+
+An agent that can't open a browser can sign up over MCP at `https://mcp.waba.cloud/mcp/signup`: call `signup_start`, then `signup_verify` with the code from the email. It returns an API key; send it as `Authorization: Bearer wk_live_...` to `https://mcp.waba.cloud/mcp`.

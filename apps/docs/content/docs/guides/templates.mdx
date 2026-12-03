@@ -1,0 +1,69 @@
+---
+title: Templates
+description: Choose the category, write the variables and samples, get approved, and keep templates healthy.
+---
+
+Templates are needed for any message the business starts outside a customer's 24-hour window. Meta reviews each one, which takes from minutes to 24 hours.
+
+## Choose the category honestly
+
+- **UTILITY:** about something the person already started: an order, a booking, an account, a payment. No promotion inside it at all. "Your order shipped. Track it here."
+- **MARKETING:** anything promotional, or anything not tied to a specific transaction: offers, launches, newsletters, "we miss you".
+- **AUTHENTICATION:** one-time codes only, with Meta's fixed wording.
+
+If a utility template contains promotion, Meta changes it to MARKETING (`template.category_updated`), which changes the price and requires opt-in. Pick the honest one up front.
+
+## Structure
+
+- **Header** (optional): short text, or an image, video or document. A relevant image lifts reads for marketing.
+- **Body:** up to 1,024 characters, but aim for 2 to 4 short lines. Put the point in the first line; that's what shows in the notification.
+- **Footer** (optional): small grey text, like "Reply STOP to unsubscribe" for marketing.
+- **Buttons** (optional): quick replies ("Yes, book it", "Not now"), a URL, or a phone number. Button text is short, around 20 characters.
+
+## Variables
+
+- Use `{{1}}`, `{{2}}` (or named variables) for what changes per person: name, order number, date.
+- Every variable needs a realistic example. `template_validate` tells you which are missing.
+- Don't start or end the body with a variable, don't put two next to each other, and don't use so many that the message is mostly variables. These are the most common rejections.
+
+## Get it approved
+
+<DocSteps>
+  <DocStep number={1} title="Draft with the person">
+    Show them exactly what customers will see, with example values filled in.
+  </DocStep>
+  <DocStep number={2} title="Validate">
+    Call [`template_validate`](/api/templates#template_validate) and fix everything it reports.
+  </DocStep>
+  <DocStep number={3} title="Submit">
+    Call [`template_create`](/api/templates#template_create) once the person approves. Meta allows 100 creations an hour per account; waba.cloud also has its own daily cap.
+  </DocStep>
+  <DocStep number={4} title="Wait for review">
+    Wait for `template.status_updated`. If it's REJECTED, read the reason, fix it and resubmit under a new name. You can't edit a rejected template into approval.
+    <DocCheck>`template.status_updated` says APPROVED, and [`template_list`](/api/templates#template_list) shows it.</DocCheck>
+  </DocStep>
+</DocSteps>
+
+```bash
+curl https://mcp.waba.cloud/v1/template_create \
+  -H "Authorization: Bearer $WABA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"waba_id": "102290129340398", "name": "order_shipped", "language": "en_US", "category": "UTILITY", "body": {"text": "Hi {{1}}, order {{2}} has shipped and arrives {{3}}.", "examples": ["Asha", "1042", "Friday"]}}'
+```
+
+## Good examples
+
+Utility, order update:
+
+> Hi `{{1}}`, your order `{{2}}` is on its way and should arrive by `{{3}}`. Track it with the button below.
+
+Marketing, specific offer:
+
+> `{{1}}`, the running shoes you looked at are 20% off until Sunday. Want us to hold a pair in your size?
+> [Show me] [Not interested]
+
+## After approval
+
+Templates have a quality score. If recipients block or ignore one, Meta pauses it: first for hours, then longer, then it disables it. Watch [`quality_report`](/api/quality#quality_report) and `template.quality_updated`. A paused template means change the audience or rewrite it, not resend.
+
+Agents can read this guide as the MCP resource `waba://cookbook/templates`.

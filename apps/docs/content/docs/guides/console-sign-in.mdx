@@ -1,0 +1,25 @@
+---
+title: Console sign-in links
+description: Open the waba.cloud console for a person, already signed in, without a password or code.
+---
+
+Your agent does the work; the console is where people see it. It shows each number's status, logs, webhooks, API keys and team. Sign in at [waba.cloud/login](https://waba.cloud/login) with Google or a code sent to your email, or let your agent open it for you.
+
+## Get a link from your agent
+
+Ask your agent to open the console. It calls [`console_login_link`](/api/workspace#console_login_link) and gives you a one-time link that opens the console already signed in.
+
+<CopyPrompt label="Ask your AI" text="Open the waba.cloud console for me." />
+
+How the link reaches you depends on how the agent is connected:
+
+| Connected with | What happens |
+| --- | --- |
+| OAuth (Claude, ChatGPT and other MCP apps) | The agent already acts for you, so it gets a link that signs you straight in, and gives it to you. |
+| An API key | There's no person behind a key, so pass the `email` of a workspace member. waba.cloud emails them the link, and opening it proves they own the address. |
+
+## Link safety
+
+- Links work once and expire in 10 minutes.
+- Opening a link shows a page that signs in with a button, so email scanners that prefetch links can't use it up.
+- An emailed link only goes to a member of the workspace.

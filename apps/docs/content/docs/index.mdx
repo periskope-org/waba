@@ -1,0 +1,50 @@
+---
+title: What is waba.cloud
+description: The WhatsApp Cloud API as a set of tools, for AI agents and your code.
+---
+
+waba.cloud is the WhatsApp Cloud API for developers and their AI agents, over MCP or HTTP. It is free to use and open source. You pay Meta directly, per message.
+
+Your agent signs up, connects a number (a new one, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks. You see everything in the [console](https://waba.cloud/login): numbers, logs, webhooks, API keys and team.
+
+## How it works
+
+Everything waba.cloud does is a tool. Your AI agent uses the tools over MCP; your code calls the same tools over HTTP. Same arguments, same results, same limits.
+
+| | MCP | HTTP |
+| --- | --- | --- |
+| For | AI agents and apps: Claude, ChatGPT, Grok, Claude Code, Codex, Cursor | Your own code |
+| Endpoint | `https://mcp.waba.cloud/mcp` | `POST https://mcp.waba.cloud/v1/<tool>` |
+| Sign-in | OAuth, in the browser | API key (`Authorization: Bearer wk_live_...`) |
+
+Behind the tools, waba.cloud acts as a Meta Tech Provider. It handles the Meta app, access tokens and Meta's webhooks, and keeps a record of messages, contacts, consent and events for your workspace.
+
+## Key ideas
+
+- **Workspace:** your account on waba.cloud. It holds your WhatsApp Business Accounts, numbers, webhooks, API keys and team.
+- **WhatsApp Business Account (WABA):** owned by your Meta business portfolio. waba.cloud acts on it for you.
+- **Mode**, chosen per number:
+  - `cloud_api`: the number is used only through the API.
+  - `coexistence`: the number stays in the WhatsApp Business app on your phone and also works through the API. Chats and contacts are copied in.
+- **The 24-hour window:** after a customer writes, you can reply with anything for 24 hours. Outside it, the business can only start a conversation with an approved template.
+- **Guardrails:** opt-in records, a do-not-contact list, template checks before you submit, rate limits, and quality monitoring that slows or pauses sending when a number's quality drops.
+
+## Pricing
+
+waba.cloud doesn't charge for anything. Meta bills template messages (marketing, utility and authentication) to your WhatsApp Business Account at its own rates. Replies within 24 hours of a customer's message are free. For enterprise needs (SLAs, compliance, dedicated support), email [support@waba.cloud](mailto:support@waba.cloud).
+
+## Start here
+
+<DocCardGrid columns={3}>
+  <DocCard href="/quickstart" title="Quickstart" action="Connect">
+    Add the MCP server to your AI, or call the HTTP API from your code.
+  </DocCard>
+  <DocCard href="/guides/connect-a-number" title="Guides">
+    Connect a number, send messages, receive events and stay healthy.
+  </DocCard>
+  <DocCard href="/api" title="API reference" action="Browse tools">
+    Every tool with its parameters, scope and an example request.
+  </DocCard>
+</DocCardGrid>
+
+The code is at [github.com/periskope-org/waba](https://github.com/periskope-org/waba) (AGPL-3.0), and you can host it yourself. Run by Hashlabs Holdings Inc. WhatsApp and Meta are trademarks of Meta Platforms, Inc. Not affiliated with Meta.

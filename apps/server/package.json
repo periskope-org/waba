@@ -19,7 +19,8 @@
     "test:watch": "vitest",
     "build": "tsc -p tsconfig.build.json",
     "start:dev": "node --import tsx src/index.ts",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "gen:docs": "tsx scripts/gen-api-docs.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
