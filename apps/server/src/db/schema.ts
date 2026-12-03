@@ -686,6 +686,54 @@ export const webhookEndpoints = pgTable(
   (t) => [index("webhook_endpoints_workspace_idx").on(t.workspaceId), oneOf("webhook_endpoints_status_check", "status", ENDPOINT_STATUS)],
 );
 
+// ───────────────────────────── Console assistant ─────────────────────────────
+
+/** A conversation with the console assistant. Private to one person in one workspace. */
+export const agentThreads = pgTable(
+  "agent_threads",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    /** The first thing the person asked, shortened. */
+    title: text("title").notNull().default(""),
+    /** Rows in agent_messages, so the history cap doesn't need a count. */
+    messageCount: integer("message_count").notNull().default(0),
+    /** Set while a turn runs, so two tabs can't run the same thread at once. Expires on its own if a server dies mid-turn. */
+    busyUntil: ts("busy_until"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("agent_threads_user_idx").on(t.userId, t.workspaceId, t.updatedAt)],
+);
+
+export const AGENT_MESSAGE_ROLE = ["user", "assistant", "tool"] as const;
+
+/**
+ * The assistant's conversation, append-only, as AI SDK model messages (`content` is one ModelMessage).
+ * `assistant` rows are the model's response messages unchanged, provider parts included (Anthropic
+ * thinking signatures, Gemini thought signatures), so they replay byte for byte. Each `tool` row holds one
+ * tool result; consecutive ones are sent as one tool message.
+ */
+export const agentMessages = pgTable(
+  "agent_messages",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => agentThreads.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    role: text("role", { enum: AGENT_MESSAGE_ROLE }).notNull(),
+    content: jsonb("content").$type<unknown>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("agent_messages_thread_seq_idx").on(t.threadId, t.seq), oneOf("agent_messages_role_check", "role", AGENT_MESSAGE_ROLE)],
+);
+
 // ───────────────────────────── Logs (partitioned by month, no foreign keys) ─────────────────────────────
 // The migration creates these with PARTITION BY RANGE; primary keys include the partition column.
 

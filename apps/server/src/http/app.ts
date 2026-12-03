@@ -23,6 +23,7 @@ import { mountStatus } from "./status-routes.js";
 import { BRAND_DIR } from "./theme.js";
 import { mountAuth } from "./auth-routes.js";
 import { consoleApiRouter } from "./console-api.js";
+import { consoleAgentRouter } from "./console-agent.js";
 import { loginPage, codePage, consentPage, errorPage, onboardPage } from "./pages.js";
 
 export function buildApp(ctx: Ctx) {
@@ -41,6 +42,7 @@ export function buildApp(ctx: Ctx) {
   app.use("/brand", express.static(BRAND_DIR, { maxAge: "7d", index: false }), (_req: Request, res: Response) => void res.status(404).end());
   app.get(["/favicon.ico", "/apple-touch-icon.png"], (req, res) => res.sendFile(req.path.slice(1), { root: BRAND_DIR, maxAge: "7d" }));
   // The console's JSON API (session cookie), used by the Next.js app.
+  app.use("/api/console/agent", consoleAgentRouter(ctx));
   app.use("/api/console", consoleApiRouter(ctx));
   // Markdown for agents; browsers are redirected to the same page on the website (apps/web).
   mountMarkdown(app, ctx.cfg, toolCatalog(ctx));

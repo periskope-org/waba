@@ -54,6 +54,7 @@ export const ID_PREFIXES = {
   dlv: "webhook_deliveries",
   evt: "events",
   inc: "incidents",
+  thr: "agent_threads",
 } as const;
 
 /** High-entropy secret token (for API keys, OAuth tokens, onboarding links). */

@@ -16,11 +16,13 @@ import { schema } from "../db/client.js";
 import { PARTITIONED } from "../db/schema.js";
 import { pruneStatus } from "./status.js";
 
-const { workspaces, messages, apiRequests, eventDedupeKeys, loginCodes, sessions, oauthRequests, oauthCodes, onboardingSessions } = schema;
+const { workspaces, messages, apiRequests, eventDedupeKeys, loginCodes, sessions, oauthRequests, oauthCodes, onboardingSessions, agentThreads } = schema;
 const DAY = 86400_000;
 export const MESSAGE_ROW_DAYS = 395; // ~13 months: a year of reporting plus a month of slack
 export const REQUEST_BODY_DAYS = 7;
 export const DEDUPE_KEY_DAYS = 7;
+/** Console assistant conversations go this long after their last message (they quote tool results, so message content). */
+export const AGENT_THREAD_DAYS = 30;
 const BATCH = 5000;
 
 export type RetentionResult = {
@@ -114,6 +116,7 @@ export async function runRetention(ctx: Ctx): Promise<RetentionResult> {
   await ctx.db.delete(oauthRequests).where(lt(oauthRequests.expiresAt, ago(1)));
   await ctx.db.delete(oauthCodes).where(lt(oauthCodes.expiresAt, ago(1)));
   await ctx.db.delete(sessions).where(or(lt(sessions.expiresAt, ago(30)), and(isNotNull(sessions.revokedAt), lt(sessions.revokedAt, ago(30)))));
+  await ctx.db.delete(agentThreads).where(lt(agentThreads.updatedAt, ago(AGENT_THREAD_DAYS)));
   await pruneStatus(ctx);
   await ctx.db.delete(onboardingSessions).where(and(lt(onboardingSessions.expiresAt, ago(90)), isNull(onboardingSessions.completedAt)));
 
