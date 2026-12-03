@@ -20,7 +20,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start:dev": "node --import tsx src/index.ts",
     "check-types": "tsc --noEmit",
-    "eval": "tsx evals/run.ts"
+    "eval": "tsx --env-file-if-exists=.env.local evals/run.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.113",
