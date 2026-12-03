@@ -43,15 +43,18 @@ variable "github_repo" {
   default = "periskope-org/waba"
 }
 
-# Meta app (fill in when ready, then apply).
+# Meta app "waba.cloud" (Hashlabs India Private Limited). Neither ID is secret: both appear in the signup page.
 variable "meta_app_id" {
   type    = string
-  default = ""
+  default = "1654153253096700"
 }
 
+# Facebook Login for Business configuration "waba.cloud signup": WhatsApp Embedded Signup, Cloud API,
+# a token that never expires, whatsapp_business_management + whatsapp_business_messaging.
+# It serves coexistence too (the page passes featureType), so meta_es_coex_config_id can stay empty.
 variable "meta_es_config_id" {
   type    = string
-  default = ""
+  default = "4546261808977897"
 }
 
 variable "meta_es_coex_config_id" {
