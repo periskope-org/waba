@@ -13,3 +13,6 @@ export function ago(iso: string | null | undefined, now = Date.now()) {
 
 export const num = (n: number | null | undefined) => (n ?? 0).toLocaleString("en");
 export const dateTime = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" }) : "—");
+/** A 0–1 ratio as a percentage with one decimal. */
+export const pct = (x: number | null | undefined) => `${Math.round((x ?? 0) * 1000) / 10}%`;
+export const ms = (n: number | null | undefined) => (n == null ? "—" : `${num(n)} ms`);
