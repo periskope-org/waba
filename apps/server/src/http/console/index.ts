@@ -26,6 +26,7 @@ import { googleEnabled, googleFinish, googleStart } from "../../auth/google.js";
 import { consumeLoginLink } from "../../core/loginlinks.js";
 import { buildMcpServer } from "../../mcp/server.js";
 import { LOGOS } from "../logos.js";
+import { sameOrigin } from "../console-api.js";
 import {
   actionForm,
   ago,
@@ -151,11 +152,8 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new workspaces on
     }
   });
 
-  // ── JSON sign-in for the overlay on the website. Same checks as the forms; same-origin only.
-  const sameOrigin = (req: Request) => {
-    const o = req.get("origin");
-    return !o || new URL(o).host === req.get("host");
-  };
+  // ── JSON sign-in for the overlay on the website. Same checks as the forms; same-origin only
+  // (x-forwarded-host counts, so the Next app can proxy these).
   const jsonBody = express.json({ limit: "8kb" });
   const jsonErr = (res: Response, e: unknown) =>
     res.status(e instanceof AppError ? e.status : 500).json({ error: e instanceof AppError ? e.toJSON() : { code: "internal_error", message: "Something went wrong. Try again." } });

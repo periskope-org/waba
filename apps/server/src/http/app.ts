@@ -22,6 +22,7 @@ import { mountSite } from "./site.js";
 import { mountStatus } from "./status-page.js";
 import { BRAND_DIR } from "./theme.js";
 import { mountConsole } from "./console/index.js";
+import { consoleApiRouter } from "./console-api.js";
 import { loginPage, codePage, consentPage, errorPage, onboardPage } from "./pages.js";
 
 export function buildApp(ctx: Ctx) {
@@ -39,6 +40,8 @@ export function buildApp(ctx: Ctx) {
   // Logos and icons (public/brand). Long cache: file names change when the artwork does.
   app.use("/brand", express.static(BRAND_DIR, { maxAge: "7d", index: false }), (_req: Request, res: Response) => void res.status(404).end());
   app.get(["/favicon.ico", "/apple-touch-icon.png"], (req, res) => res.sendFile(req.path.slice(1), { root: BRAND_DIR, maxAge: "7d" }));
+  // The console's JSON API (session cookie), used by the Next.js app.
+  app.use("/api/console", consoleApiRouter(ctx));
   mountSite(app, ctx.cfg, toolCatalog(ctx));
   mountStatus(app, ctx);
   mountConsole(app, ctx);
