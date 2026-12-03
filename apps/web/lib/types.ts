@@ -78,3 +78,56 @@ export type Message = {
   read_at: string | null;
   failed_at: string | null;
 };
+
+// ── Settings pages: webhooks, API, team, do not contact, account ──
+
+export type EventType = { type: string; description: string };
+export type Webhooks = { endpoints: Endpoint[]; event_types: EventType[]; can_manage: boolean };
+export type WebhookTest = { event_id: string; delivery_id: string; ok: boolean; status_code: number | null; error: string | null; duration_ms: number | null };
+
+export type ApiKey = { id: string; name: string; prefix: string; scopes: string[]; full_access: boolean; last_used_at: string | null; created_at: string };
+export type ConnectedApp = { client_id: string; name: string; scopes: string[]; last_authorized_at: string | null };
+export type ApiAccess = { mcp_url: string; can_manage: boolean; all_scopes: string[]; keys: ApiKey[]; apps: ConnectedApp[]; tools: { name: string; title: string; description: string }[] };
+
+export type Member = {
+  id: string;
+  email: string;
+  role: Role;
+  you: boolean;
+  invited_by: string | null;
+  joined_at: string | null;
+  pending: boolean;
+  created_at: string;
+  can_change_role: boolean;
+  can_remove: boolean;
+};
+export type Team = { members: Member[]; can_manage: boolean; roles: { role: "admin" | "member"; description: string }[] };
+
+export type SuppressionReason = "opted_out" | "blocked" | "complaint" | "imported" | "erased" | "manual";
+export type Suppression = {
+  wa_id: string;
+  user_id: string | null;
+  address: string;
+  customer_id: string;
+  scope: "all" | "marketing";
+  reason: SuppressionReason;
+  source: string;
+  since: string;
+  added_by: string | null;
+};
+export type Suppressions = {
+  entries: Suppression[];
+  next_before: string | null;
+  counts: Record<SuppressionReason, number>;
+  total: number;
+  recent_overrides: { id: number; actor: string; target: string | null; detail: Record<string, unknown>; created_at: string }[];
+  can_manage: boolean;
+};
+
+export type Session = { id: string; device: string; user_agent: string | null; ip: string | null; via: string | null; current: boolean; last_seen_at: string | null; created_at: string; expires_at: string | null };
+export type Account = {
+  user: { email: string; name: string | null; role: Role };
+  workspace: { id: string; name: string; owner_email: string | null; created_at: string; plan: string };
+  can_manage: boolean;
+  sessions: Session[];
+};

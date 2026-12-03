@@ -39,7 +39,10 @@ export function Direction({ d }: { d: "in" | "out" | "echo" }) {
   return <Badge variant="outline">{d === "in" ? "Received" : d === "out" ? "Sent" : "From app"}</Badge>;
 }
 
-export const tierLabel = (t: string | null) => {
+export const endpointHealth = (e: { health: "healthy" | "failing" | "paused" | "disabled"; consecutive_failures: number }): [Tone, string] =>
+  e.health === "healthy" ? ["ok", "Healthy"] : e.health === "failing" ? ["warn", `Failing (${e.consecutive_failures})`] : e.health === "paused" ? ["muted", "Paused"] : ["bad", "Disabled"];
+
+export const tierLabel =(t: string | null) => {
   if (!t) return "—";
   const m = /TIER_(\w+)/.exec(t);
   if (!m) return t;
