@@ -1,0 +1,88 @@
+---
+title: Broadcasts
+description: Send one template to many people with a test batch, pacing and automatic pause, without hurting the number.
+---
+
+A broadcast sends one approved template to many people. waba.cloud does the sending: a test batch, pacing, and an automatic pause when something goes wrong. You decide who gets what, and keep the business informed.
+
+<DocNotice type="warning" title="Don't loop message_send for bulk sends">
+  Use a broadcast for anything more than a handful of template sends. The server paces them, tests first and pauses on trouble.
+</DocNotice>
+
+## Before you start
+
+**Agree the goal and the audience.** What is it for: an offer, an announcement, a reminder, an update? That decides the template category; anything promotional is MARKETING. Who should get it, and why would they want it? Good audiences are narrow and recent: bought in the last 90 days, asked about this product, opted in this month. "Everyone we have" is the audience that gets numbers blocked.
+
+**Check consent.** MARKETING needs a recorded opt-in per person. If consent was collected elsewhere (a checkout checkbox, a signup form), import it with [`contact_import_opt_ins`](/api/contacts#contact_import_opt_ins), including the source and date. Never invent consent. People on the do-not-contact list are skipped automatically.
+
+**Pick the template.** [`template_list`](/api/templates#template_list) shows approved templates. If none fits, write one (see [Templates](/guides/templates)) and wait for approval. Fill variables per person; generic messages ("Dear customer") read worse and get reported more.
+
+## Send a broadcast
+
+<DocSteps>
+  <DocStep number={1} title="Create a draft">
+    Call [`broadcast_create`](/api/broadcasts#broadcast_create) with a clear `name`, the template, and up to 5,000 recipients. Add more with [`broadcast_add_recipients`](/api/broadcasts#broadcast_add_recipients).
+  </DocStep>
+  <DocStep number={2} title="Read the preflight">
+    The response's `preflight` says how many will be sent, how many are skipped and why, and how many days it takes at the daily limit.
+  </DocStep>
+  <DocStep number={3} title="Get a clear yes">
+    Show the business the message as recipients will see it, the audience and count, who's skipped, the timing, and that Meta bills them per delivered marketing message. For a first send to a new audience, set `approve_after_test: true` so it stops after the test batch.
+  </DocStep>
+  <DocStep number={4} title="Start and watch">
+    Call [`broadcast_start`](/api/broadcasts#broadcast_start), optionally with `scheduled_at` in the audience's daytime. Check [`broadcast_get`](/api/broadcasts#broadcast_get) after the test batch and report back in plain words: delivered, read, replied, opted out.
+    <DocCheck>`broadcast.completed` arrives with the final counts.</DocCheck>
+  </DocStep>
+</DocSteps>
+
+```bash
+curl https://mcp.waba.cloud/v1/broadcast_create \
+  -H "Authorization: Bearer $WABA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Spring sale, repeat buyers", "template_name": "spring_sale", "language": "en_US", "recipients": [{"wa_id": "+14155550123", "body_params": ["Asha"]}]}'
+```
+
+## How the server sends
+
+- It sends a test batch (5% of recipients, 20 to 100 people) and watches it for 15 minutes.
+- Then it ramps from 10 a minute, doubling every 10 minutes, within the account's limits.
+- It pauses itself if failures pass 15% or opt-outs pass 3%. You can tighten these with `rules`.
+
+Listen for `broadcast.test_completed`, `broadcast.paused` and `quality.warning`.
+
+**Healthy numbers for marketing:** delivery above 90%, reads above 40%, opt-outs well under 1%. Utility messages read higher.
+
+## If it pauses itself
+
+Tell the business the reason from `pause_reason` and what it means. Don't resume without a yes. Usual fixes:
+
+- **Failures (131026):** bad or old numbers. Remove them, and check where the list came from.
+- **Meta holding back marketing (131049):** people are getting too many marketing messages. Wait a day, retry later, and target more engaged people.
+- **Opt-outs:** the message or audience is off. Stop, narrow the audience, rewrite.
+
+[`broadcast_resume`](/api/broadcasts#broadcast_resume) restarts at half the previous rate.
+
+## Afterwards
+
+Summarise results with `broadcast_get` and [`quality_report`](/api/quality#quality_report). Handle replies (see [Handle replies](/guides/handle-replies)). People who replied STOP are already on the do-not-contact list.
+
+Don't send marketing to people who haven't opted in, or more often than they'd expect (weekly at most for most businesses). Don't resend the same day to people who didn't read the last one.
+
+## Marketing Messages API
+
+Meta's Marketing Messages API sends marketing templates with engagement-based delivery and click reporting. Meta is retiring marketing on Cloud API: WhatsApp Business Accounts created from 2027-04-13 can't send it, and from 2027-10-13 it errors for everyone.
+
+- [`marketing_messages_status`](/api/numbers#marketing_messages_status) shows where an account stands.
+- [`marketing_messages_onboard`](/api/numbers#marketing_messages_onboard) emails the business admins the terms; they accept them in WhatsApp Manager.
+- Once onboarded, MARKETING templates go through it automatically. Utility, authentication and replies stay on Cloud API. Messages show `sent_via: marketing_messages_api`, and taps arrive as `message.link_clicked`.
+
+## Win back lapsed customers
+
+Lapsed customers are the riskiest audience: they've forgotten you, so they block and report more.
+
+- **Who:** only people with a marketing opt-in on record. 30 to 90 days since they last bought or wrote is warm; over 6 months is cold. Start with the warm group. Leave out anyone who ignored your last two marketing messages, opted out or complained.
+- **What:** a reason that's about them, like something they bought before or a personal offer, not "We miss you!" alone. One clear action with buttons ("Show me", "Not interested"). A "Not interested" button gives unhappy people an exit that isn't the block button. Say who you are in the first line if it's been a while.
+- **How:** start with `approve_after_test: true` and a tighter opt-out rule (`rules.max_opt_out_rate: 0.02`). If the test batch shows reads under 25% or opt-outs over 1%, stop and rethink. Wait at least a week before one follow-up, and only to people who read but didn't act. Add anyone who taps "Not interested" with `suppression_add` (`scope: marketing`, `reason: opted_out`).
+- **Stop when** opt-outs climb, a `quality.warning` arrives, or the number's rating turns yellow. See [Quality and limits](/guides/quality-and-limits).
+
+Agents can read these guides as the MCP resources `waba://cookbook/campaigns` and `waba://cookbook/re-engagement`.
