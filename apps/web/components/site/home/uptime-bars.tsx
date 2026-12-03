@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
-type Day = { day: string; level: "none" | "ok" | "minor" | "major" | "maintenance" };
+type Day = { date: string; level: "none" | "ok" | "minor" | "major" | "maintenance" };
 type Status = { headline: string; state: string; components: { id: string; uptime: number | null; days: Day[] }[] };
 
 const COLOR: Record<Day["level"], string> = {
@@ -24,7 +24,7 @@ export function UptimeBars({ days = 45 }: { days?: number }) {
       .catch(() => {});
   }, []);
   const overall = s?.components.find((c) => c.id === "overall");
-  const list = overall?.days.slice(-days) ?? Array.from({ length: days }, (_, i) => ({ day: String(i), level: "none" as const }));
+  const list = overall?.days.slice(-days) ?? Array.from({ length: days }, (_, i) => ({ date: String(i), level: "none" as const }));
   return (
     <div className="w-full space-y-3">
       <div className="flex items-center justify-between text-sm">
@@ -36,7 +36,7 @@ export function UptimeBars({ days = 45 }: { days?: number }) {
       </div>
       <div className="flex h-10 gap-[3px]">
         {list.map((d) => (
-          <span key={d.day} className={cn("flex-1 rounded-[2px]", COLOR[d.level])} title={d.day} />
+          <span key={d.date} className={cn("flex-1 rounded-[2px]", COLOR[d.level])} title={d.date} />
         ))}
       </div>
       <div className="flex justify-between text-xs text-muted-foreground">

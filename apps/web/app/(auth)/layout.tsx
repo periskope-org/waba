@@ -1,0 +1,10 @@
+import { Logo } from "@/components/brand/logo";
+
+export default function AuthLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-svh flex-col items-center justify-center gap-8 bg-muted/30 p-6">
+      <Logo />
+      <div className="w-full max-w-sm rounded-xl border bg-background p-6 shadow-sm">{children}</div>
+    </div>
+  );
+}
