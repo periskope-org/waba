@@ -7,27 +7,27 @@
  * can't send a cross-site JSON request without a CORS preflight, which this API never answers, so that
  * stands in for the form CSRF token.
  */
-import express, { type Request, type Response, type NextFunction } from "express";
 import { and, desc, eq } from "drizzle-orm";
+import express, { type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
-import type { Ctx } from "../context.js";
 import { mcpUrl, siteOrigin } from "../config.js";
-import { schema } from "../db/client.js";
-import { AppError } from "../lib/errors.js";
+import type { Ctx } from "../context.js";
 import * as access from "../core/access.js";
-import * as team from "../core/team.js";
-import * as sessions from "../core/sessions.js";
-import * as data from "../core/console.js";
-import * as webhooks from "../core/webhooks.js";
-import * as requestlog from "../core/requestlog.js";
-import { EVENT_TYPES } from "../core/events.js";
-import { safetySummary, ownerEmail } from "../core/safety.js";
-import * as setup from "../core/setup.js";
-import * as compliance from "../core/compliance.js";
 import * as bc from "../core/broadcasts.js";
+import * as compliance from "../core/compliance.js";
+import * as data from "../core/console.js";
+import { EVENT_TYPES } from "../core/events.js";
 import * as quality from "../core/quality.js";
+import * as requestlog from "../core/requestlog.js";
+import { ownerEmail, safetySummary } from "../core/safety.js";
+import * as sessions from "../core/sessions.js";
+import * as setup from "../core/setup.js";
+import * as team from "../core/team.js";
 import * as tpl from "../core/templates.js";
 import { listWabas } from "../core/waba.js";
+import * as webhooks from "../core/webhooks.js";
+import { schema } from "../db/client.js";
+import { AppError } from "../lib/errors.js";
 import { toolCatalog } from "../mcp/server.js";
 
 const COOKIE = sessions.SESSION_COOKIE;
@@ -150,7 +150,8 @@ const messageOut = (m: Msg) => ({
 });
 
 type Endpoint = typeof schema.webhookEndpoints.$inferSelect;
-const endpointHealth = (e: Endpoint) => (e.status === "disabled" ? "disabled" : e.status === "paused" ? "paused" : e.consecutiveFailures > 0 ? "failing" : "healthy");
+const endpointHealth = (e: Endpoint) =>
+  e.status === "disabled" ? "disabled" : e.status === "paused" ? "paused" : e.consecutiveFailures > 0 ? "failing" : "healthy";
 const endpointOut = (e: Endpoint) => ({
   id: e.id,
   url: e.url,
@@ -181,7 +182,17 @@ function actorLabel(actor: string, labels: Map<string, string>) {
 function device(ua: string | null) {
   if (!ua) return "Unknown device";
   const b = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
-  const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  const os = /iPhone|iPad/.test(ua)
+    ? "iOS"
+    : /Android/.test(ua)
+      ? "Android"
+      : /Mac OS X/.test(ua)
+        ? "macOS"
+        : /Windows/.test(ua)
+          ? "Windows"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "";
   return os ? `${b} on ${os}` : b;
 }
 
@@ -191,9 +202,11 @@ interface Suggestion {
 }
 function suggest(nums: Overview[], failing: Endpoint[], restricted: boolean, st: setup.SetupStatus): Suggestion[] {
   const out: Suggestion[] = [];
-  if (!st.complete && st.next) out.push({ text: `Continue setting up WhatsApp on waba.cloud and take me through the next step (${st.next.title.toLowerCase()}).`, hot: true });
+  if (!st.complete && st.next)
+    out.push({ text: `Continue setting up WhatsApp on waba.cloud and take me through the next step (${st.next.title.toLowerCase()}).`, hot: true });
   if (restricted) out.push({ text: "Why is my waba.cloud account restricted, and what should I change?", hot: true });
-  for (const e of failing.slice(0, 1)) out.push({ text: `My webhook to ${hostOf(e.url)} is failing. Look at the recent deliveries and tell me why.`, hot: true });
+  for (const e of failing.slice(0, 1))
+    out.push({ text: `My webhook to ${hostOf(e.url)} is failing. Look at the recent deliveries and tell me why.`, hot: true });
   for (const n of nums.filter((x) => x.metaQualityRating === "RED" || x.metaQualityRating === "YELLOW" || x.marketingPausedReason).slice(0, 1))
     out.push({ text: `The quality of ${n.displayPhoneNumber ?? "my number"} dropped. What caused it and how do I recover?`, hot: true });
   if (!nums.length) {
@@ -220,12 +233,26 @@ const Q = {
     contact: optStr,
     before: z.iso.datetime({ offset: true }).optional(),
   }),
-  deliveries: z.object({ endpoint: optStr, status: z.enum(["pending", "succeeded", "failed", "cancelled"]).optional(), before: z.iso.datetime({ offset: true }).optional() }),
+  deliveries: z.object({
+    endpoint: optStr,
+    status: z.enum(["pending", "succeeded", "failed", "cancelled"]).optional(),
+    before: z.iso.datetime({ offset: true }).optional(),
+  }),
   activity: z.object({ before: cursorNum }),
   requests: z.object({ ok: z.enum(["true", "false"]).optional(), before: cursorNum }),
-  suppressions: z.object({ reason: z.enum(compliance.REASONS as [compliance.SuppressionReason, ...compliance.SuppressionReason[]]).optional(), q: optStr, before: z.iso.datetime({ offset: true }).optional() }),
+  suppressions: z.object({
+    reason: z.enum(compliance.REASONS as [compliance.SuppressionReason, ...compliance.SuppressionReason[]]).optional(),
+    q: optStr,
+    before: z.iso.datetime({ offset: true }).optional(),
+  }),
   recipients: z.object({ status: z.enum(["pending", "sending", "sent", "delivered", "read", "failed", "skipped"]).optional(), after: cursorNum }),
-  analytics: z.object({ days: z.coerce.number().int().refine((d) => (quality.ANALYTICS_DAYS as readonly number[]).includes(d), "days is 7, 30 or 90.").default(30) }),
+  analytics: z.object({
+    days: z.coerce
+      .number()
+      .int()
+      .refine((d) => (quality.ANALYTICS_DAYS as readonly number[]).includes(d), "days is 7, 30 or 90.")
+      .default(30),
+  }),
   templates: z.object({ status: optStr, category: optStr, q: optStr }),
 };
 const B = {
@@ -239,11 +266,19 @@ const B = {
   suppressionsLift: z.object({ wa_id: str.min(1).max(64), reason: str.min(3, "Say why you're removing them.").max(500) }),
   webhookCreate: z.object({ url: str.min(1).max(2000), description: str.max(200).optional(), event_types: z.array(str.max(100)).max(100).default([]) }),
   webhookPatch: z
-    .object({ status: z.enum(["active", "paused"]).optional(), url: str.min(1).max(2000).optional(), description: str.max(200).optional(), event_types: z.array(str.max(100)).max(100).optional() })
+    .object({
+      status: z.enum(["active", "paused"]).optional(),
+      url: str.min(1).max(2000).optional(),
+      description: str.max(200).optional(),
+      event_types: z.array(str.max(100)).max(100).optional(),
+    })
     .refine((x) => Object.values(x).some((v) => v !== undefined), "Nothing to change."),
   apiKeyCreate: z.object({
     name: str.min(1, "Give the key a name.").max(60),
-    scopes: z.array(z.enum(access.ALL_SCOPES)).min(1, "Pick at least one permission.").default([...access.ALL_SCOPES]),
+    scopes: z
+      .array(z.enum(access.ALL_SCOPES))
+      .min(1, "Pick at least one permission.")
+      .default([...access.ALL_SCOPES]),
   }),
   appRevoke: z.object({ client_id: str.min(1).max(500) }),
   invite: z.object({ email: str.min(3).max(254), role: z.enum(["admin", "member"]).default("member") }),
@@ -295,7 +330,8 @@ export function consoleApiRouter(ctx: Ctx) {
   r.post("/switch", async (req, res) => {
     const u = userOf(res);
     const b = B.switch.parse(req.body);
-    if (!(await workspacesOf(u.email)).some((w) => w.id === b.workspace_id)) throw new AppError("not_found", "You're not a member of that workspace.", undefined, 404);
+    if (!(await workspacesOf(u.email)).some((w) => w.id === b.workspace_id))
+      throw new AppError("not_found", "You're not a member of that workspace.", undefined, 404);
     await sessions.switchWorkspace(ctx, u, b.workspace_id);
     res.json({ workspace_id: b.workspace_id });
   });
@@ -323,7 +359,11 @@ export function consoleApiRouter(ctx: Ctx) {
     res.json({
       workspace: { id: u.workspaceId, name: u.workspaceName },
       numbers: nums.map(numberOut),
-      totals_24h: nums.reduce((t, n) => ({ sent: t.sent + n.sent24h, received: t.received + n.received24h, failed: t.failed + n.failed24h }), { sent: 0, received: 0, failed: 0 }),
+      totals_24h: nums.reduce((t, n) => ({ sent: t.sent + n.sent24h, received: t.received + n.received24h, failed: t.failed + n.failed24h }), {
+        sent: 0,
+        received: 0,
+        failed: 0,
+      }),
       webhooks: { total: eps.length, healthy: eps.length - failing.length, failing: failing.map(endpointOut) },
       restrictions,
       warnings: warns.filter((w) => w.severity !== "info").slice(0, 3),
@@ -368,7 +408,14 @@ export function consoleApiRouter(ctx: Ctx) {
     const nums = await data.numbersOverview(ctx, u.workspaceId);
     // `number` takes our id (pn_…) or Meta's phone number id.
     const phoneNumberId = f.number ? (nums.find((x) => x.metaPhoneNumberId === f.number)?.id ?? f.number) : undefined;
-    const rows = await data.messagesPage(ctx, u.workspaceId, { phoneNumberId, direction: f.direction, status: f.status, waId: f.contact, before: f.before, limit: PAGE });
+    const rows = await data.messagesPage(ctx, u.workspaceId, {
+      phoneNumberId,
+      direction: f.direction,
+      status: f.status,
+      waId: f.contact,
+      before: f.before,
+      limit: PAGE,
+    });
     res.json({
       messages: rows.map(messageOut),
       next_before: rows.length === PAGE ? iso(rows.at(-1)!.createdAt) : null,
@@ -402,7 +449,10 @@ export function consoleApiRouter(ctx: Ctx) {
   r.get("/deliveries", async (req, res) => {
     const u = userOf(res);
     const f = Q.deliveries.parse(req.query);
-    const [rows, eps] = await Promise.all([data.deliveriesPage(ctx, u.workspaceId, { endpointId: f.endpoint, status: f.status, before: f.before, limit: PAGE }), data.webhookHealth(ctx, u.workspaceId)]);
+    const [rows, eps] = await Promise.all([
+      data.deliveriesPage(ctx, u.workspaceId, { endpointId: f.endpoint, status: f.status, before: f.before, limit: PAGE }),
+      data.webhookHealth(ctx, u.workspaceId),
+    ]);
     res.json({
       deliveries: rows.map((x) => ({ ...deliveryOut(x.d), event_id: x.eventId, event_type: x.eventType, endpoint_url: x.url })),
       next_before: rows.length === PAGE ? iso(rows.at(-1)!.d.createdAt) : null,
@@ -417,7 +467,14 @@ export function consoleApiRouter(ctx: Ctx) {
     res.json({
       delivery: { ...deliveryOut(d.d), endpoint_url: d.url },
       event: { id: d.e.id, type: d.e.type, created_at: iso(d.e.createdAt), waba_id: d.e.metaWabaId, phone_number_id: d.e.metaPhoneNumberId, data: d.e.data },
-      attempts: d.attempts.map((a) => ({ id: a.id, attempted_at: iso(a.attemptedAt), status_code: a.statusCode, duration_ms: a.durationMs, error: a.error, response_snippet: a.responseSnippet })),
+      attempts: d.attempts.map((a) => ({
+        id: a.id,
+        attempted_at: iso(a.attemptedAt),
+        status_code: a.statusCode,
+        duration_ms: a.durationMs,
+        error: a.error,
+        response_snippet: a.responseSnippet,
+      })),
       can_replay: canManage(u.role),
     });
   });
@@ -438,9 +495,20 @@ export function consoleApiRouter(ctx: Ctx) {
   r.get("/activity", async (req, res) => {
     const u = userOf(res);
     const f = Q.activity.parse(req.query);
-    const [rows, labels] = await Promise.all([team.recentAudit(ctx, u.workspaceId, { before: f.before, limit: PAGE }), data.credentialLabels(ctx, u.workspaceId)]);
+    const [rows, labels] = await Promise.all([
+      team.recentAudit(ctx, u.workspaceId, { before: f.before, limit: PAGE }),
+      data.credentialLabels(ctx, u.workspaceId),
+    ]);
     res.json({
-      entries: rows.map((a) => ({ id: a.id, action: a.action, actor: a.actor, actor_label: actorLabel(a.actor, labels), target: a.target, detail: a.detail, created_at: iso(a.createdAt) })),
+      entries: rows.map((a) => ({
+        id: a.id,
+        action: a.action,
+        actor: a.actor,
+        actor_label: actorLabel(a.actor, labels),
+        target: a.target,
+        detail: a.detail,
+        created_at: iso(a.createdAt),
+      })),
       next_before: rows.length === PAGE ? rows.at(-1)!.id : null,
     });
   });
@@ -556,7 +624,9 @@ export function consoleApiRouter(ctx: Ctx) {
     parameter_format: (t.parameter_format as string | undefined) ?? null,
     components: (t.components as unknown[] | undefined) ?? [],
     waba: { id: w.waba_id, name: w.name },
-    numbers: w.phone_numbers.filter((p) => p.status === "connected").map((p) => ({ phone_number_id: p.phone_number_id, display_phone_number: p.display_phone_number })),
+    numbers: w.phone_numbers
+      .filter((p) => p.status === "connected")
+      .map((p) => ({ phone_number_id: p.phone_number_id, display_phone_number: p.display_phone_number })),
   });
   const connectedWabas = async (workspaceId: string) => (await listWabas(ctx, workspaceId)).filter((w) => w.status === "connected");
 
@@ -572,14 +642,42 @@ export function consoleApiRouter(ctx: Ctx) {
           const list = await tpl.listTemplates(ctx, u.workspaceId, w.waba_id, { limit: 100 });
           all.push(...list.templates.map((t) => templateOut(t, w)));
         } catch (e) {
-          // One WABA failing (an expired token, Meta down) shouldn't hide the others.
+          // One WABA failing (an expired token, Meta down) shouldn't hide the others, or its last-known templates.
           unavailable.push({ waba_id: w.waba_id, name: w.name, message: e instanceof AppError ? e.message : "Meta didn't answer. Try again in a minute." });
+          const cached = await ctx.db
+            .select({ t: schema.templates })
+            .from(schema.templates)
+            .innerJoin(schema.whatsappAccounts, eq(schema.whatsappAccounts.id, schema.templates.whatsappAccountId))
+            .where(and(eq(schema.templates.workspaceId, u.workspaceId), eq(schema.whatsappAccounts.metaWabaId, w.waba_id)));
+          all.push(
+            ...cached.map(({ t }) =>
+              templateOut(
+                {
+                  id: t.metaTemplateId,
+                  name: t.name,
+                  language: t.language,
+                  category: t.category,
+                  status: t.metaStatus,
+                  quality_score: t.metaQualityScore,
+                  rejected_reason: t.rejectedReason,
+                  parameter_format: null,
+                  components: t.components,
+                },
+                w,
+              ),
+            ),
+          );
         }
       }),
     );
     const q = f.q?.toLowerCase();
     const templates = all
-      .filter((t) => (!f.status || t.status === f.status.toUpperCase()) && (!f.category || t.category === f.category.toUpperCase()) && (!q || t.name.toLowerCase().includes(q)))
+      .filter(
+        (t) =>
+          (!f.status || t.status === f.status.toUpperCase()) &&
+          (!f.category || t.category === f.category.toUpperCase()) &&
+          (!q || t.name.toLowerCase().includes(q)),
+      )
       .sort((a, b) => a.name.localeCompare(b.name) || a.language.localeCompare(b.language));
     res.json({ templates, total: all.length, wabas: wabas.map((w) => ({ id: w.waba_id, name: w.name })), unavailable });
   });
@@ -588,7 +686,9 @@ export function consoleApiRouter(ctx: Ctx) {
     const u = userOf(res);
     const id = String(req.params.id);
     // Which WABA a template is on comes from the cache a list filled; the template itself is read fresh from Meta.
-    const cached = await ctx.db.query.templates.findFirst({ where: and(eq(schema.templates.workspaceId, u.workspaceId), eq(schema.templates.metaTemplateId, id)) });
+    const cached = await ctx.db.query.templates.findFirst({
+      where: and(eq(schema.templates.workspaceId, u.workspaceId), eq(schema.templates.metaTemplateId, id)),
+    });
     const row = cached && (await ctx.db.query.whatsappAccounts.findFirst({ where: eq(schema.whatsappAccounts.id, cached.whatsappAccountId) }));
     const w = row && (await connectedWabas(u.workspaceId)).find((x) => x.waba_id === row.metaWabaId);
     if (!w) throw new AppError("not_found", "Template not found.", undefined, 404);
@@ -678,9 +778,13 @@ export function consoleApiRouter(ctx: Ctx) {
     const b = B.webhookPatch.parse(req.body);
     const before = await loadEndpoint(u, id);
     await webhooks.updateEndpoint(ctx, u.workspaceId, id, { status: b.status, url: b.url, description: b.description, eventTypes: b.event_types });
-    if (b.status && b.status !== before.status) await access.audit(ctx, u.workspaceId, actorOf(u), `webhook.${b.status === "paused" ? "paused" : "resumed"}`, id);
+    if (b.status && b.status !== before.status)
+      await access.audit(ctx, u.workspaceId, actorOf(u), `webhook.${b.status === "paused" ? "paused" : "resumed"}`, id);
     if (b.url !== undefined || b.description !== undefined || b.event_types !== undefined)
-      await access.audit(ctx, u.workspaceId, actorOf(u), "webhook.updated", id, { ...(b.url ? { url: b.url } : {}), ...(b.event_types ? { event_types: b.event_types } : {}) });
+      await access.audit(ctx, u.workspaceId, actorOf(u), "webhook.updated", id, {
+        ...(b.url ? { url: b.url } : {}),
+        ...(b.event_types ? { event_types: b.event_types } : {}),
+      });
     res.json({ endpoint: endpointOut(await loadEndpoint(u, id)) });
   });
 
@@ -729,8 +833,21 @@ export function consoleApiRouter(ctx: Ctx) {
       mcp_url: mcpUrl(ctx.cfg),
       can_manage: canManage(u.role),
       all_scopes: access.ALL_SCOPES,
-      keys: keys.map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, scopes: k.scopes, full_access: k.scopes.length === access.ALL_SCOPES.length, last_used_at: iso(k.lastUsedAt), created_at: iso(k.createdAt) })),
-      apps: apps.map((a) => ({ client_id: a.clientId, name: a.name, scopes: a.scopes.filter((s) => s !== "offline_access"), last_authorized_at: iso(a.lastAuthorizedAt) })),
+      keys: keys.map((k) => ({
+        id: k.id,
+        name: k.name,
+        prefix: k.prefix,
+        scopes: k.scopes,
+        full_access: k.scopes.length === access.ALL_SCOPES.length,
+        last_used_at: iso(k.lastUsedAt),
+        created_at: iso(k.createdAt),
+      })),
+      apps: apps.map((a) => ({
+        client_id: a.clientId,
+        name: a.name,
+        scopes: a.scopes.filter((s) => s !== "offline_access"),
+        last_authorized_at: iso(a.lastAuthorizedAt),
+      })),
       tools: toolList(),
     });
   });
@@ -743,7 +860,20 @@ export function consoleApiRouter(ctx: Ctx) {
     const k = await access.createApiKey(ctx, u.workspaceId, b.name, scopes);
     await access.audit(ctx, u.workspaceId, actorOf(u), "apikey.created", k.id, { name: b.name, scopes });
     // The full key is shown once, here. Only the prefix is kept readable.
-    res.status(201).json({ key: { id: k.id, name: k.name, prefix: k.prefix, scopes: k.scopes, full_access: k.scopes.length === access.ALL_SCOPES.length, last_used_at: null, created_at: iso(ctx.now()) }, api_key: k.apiKey });
+    res
+      .status(201)
+      .json({
+        key: {
+          id: k.id,
+          name: k.name,
+          prefix: k.prefix,
+          scopes: k.scopes,
+          full_access: k.scopes.length === access.ALL_SCOPES.length,
+          last_used_at: null,
+          created_at: iso(ctx.now()),
+        },
+        api_key: k.apiKey,
+      });
   });
 
   r.post("/api-keys/:id/revoke", async (req, res) => {
@@ -798,7 +928,19 @@ export function consoleApiRouter(ctx: Ctx) {
     const u = userOf(res);
     const b = B.invite.parse(req.body);
     const m = await team.inviteMember(ctx, u.workspaceId, u, { email: b.email, role: b.role });
-    res.status(201).json({ member: { id: m.id, email: m.email, role: m.role, invited_by: m.invitedBy, joined_at: iso(m.joinedAt), pending: !m.joinedAt, created_at: iso(m.createdAt) } });
+    res
+      .status(201)
+      .json({
+        member: {
+          id: m.id,
+          email: m.email,
+          role: m.role,
+          invited_by: m.invitedBy,
+          joined_at: iso(m.joinedAt),
+          pending: !m.joinedAt,
+          created_at: iso(m.createdAt),
+        },
+      });
   });
 
   r.patch("/team/:memberId", async (req, res) => {
@@ -877,7 +1019,15 @@ export function consoleApiRouter(ctx: Ctx) {
   r.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof AppError) return void res.status(err.status).json({ error: err.toJSON() });
     if (err instanceof z.ZodError)
-      return void res.status(400).json({ error: { code: "invalid_request", message: err.issues[0]?.message ?? "Invalid request.", details: { issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message, code: i.code })) } } });
+      return void res
+        .status(400)
+        .json({
+          error: {
+            code: "invalid_request",
+            message: err.issues[0]?.message ?? "Invalid request.",
+            details: { issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message, code: i.code })) },
+          },
+        });
     const e = err as { type?: string; status?: number };
     if (e?.type === "entity.parse.failed") return void res.status(400).json({ error: { code: "invalid_json", message: "The request body isn't valid JSON." } });
     if (e?.type === "entity.too.large") return void res.status(413).json({ error: { code: "too_large", message: "The request body is too large." } });

@@ -1,13 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { Server } from "node:http";
-import { makeCtx, makeWorkspace, seedNumber } from "./helpers.js";
-import { buildApp } from "../src/http/app.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Actor } from "../src/context.js";
+import { chatFor, resolveCustomer } from "../src/core/customers.js";
+import * as requestlog from "../src/core/requestlog.js";
 import * as sessions from "../src/core/sessions.js";
 import * as team from "../src/core/team.js";
-import * as requestlog from "../src/core/requestlog.js";
-import type { Actor } from "../src/context.js";
 import { schema } from "../src/db/client.js";
-import { chatFor, resolveCustomer } from "../src/core/customers.js";
+import { buildApp } from "../src/http/app.js";
+import { makeCtx, makeWorkspace, seedNumber } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof makeCtx>>;
 let server: Server;
@@ -15,7 +15,8 @@ let base: string;
 let actor: Actor;
 let owner: string;
 
-const cookieFor = async (email: string, workspaceId: string) => `${sessions.SESSION_COOKIE}=${await sessions.createSession(t.ctx, { email, workspaceId, via: "email" })}`;
+const cookieFor = async (email: string, workspaceId: string) =>
+  `${sessions.SESSION_COOKIE}=${await sessions.createSession(t.ctx, { email, workspaceId, via: "email" })}`;
 
 beforeEach(async () => {
   t = await makeCtx();
@@ -43,7 +44,11 @@ describe("console API auth", () => {
   });
 
   it("refuses mutations that aren't JSON", async () => {
-    const r = await fetch(`${base}/webhooks`, { method: "POST", headers: { cookie: owner, "content-type": "application/x-www-form-urlencoded" }, body: "url=https://example.test/hook" });
+    const r = await fetch(`${base}/webhooks`, {
+      method: "POST",
+      headers: { cookie: owner, "content-type": "application/x-www-form-urlencoded" },
+      body: "url=https://example.test/hook",
+    });
     expect(r.status).toBe(403);
     expect((await r.json()).error.code).toBe("forbidden");
   });
@@ -51,9 +56,15 @@ describe("console API auth", () => {
   it("refuses cross-origin mutations and honours x-forwarded-host", async () => {
     const bad = await send("POST", "/webhooks", { url: "https://example.test/hook" }, owner, { origin: "https://evil.test" });
     expect(bad.status).toBe(403);
-    const proxied = await send("POST", "/webhooks", { url: "https://example.test/hook" }, owner, { origin: "https://app.waba.test", "x-forwarded-host": "app.waba.test" });
+    const proxied = await send("POST", "/webhooks", { url: "https://example.test/hook" }, owner, {
+      origin: "https://app.waba.test",
+      "x-forwarded-host": "app.waba.test",
+    });
     expect(proxied.status).toBe(201);
-    const spoofed = await send("POST", "/webhooks", { url: "https://example.test/hook" }, owner, { origin: `http://${new URL(base).host}`, "x-forwarded-host": "app.waba.test" });
+    const spoofed = await send("POST", "/webhooks", { url: "https://example.test/hook" }, owner, {
+      origin: `http://${new URL(base).host}`,
+      "x-forwarded-host": "app.waba.test",
+    });
     expect(spoofed.status).toBe(403);
   });
 
@@ -123,7 +134,8 @@ describe("console API reads", () => {
 
   it("lists API requests with a filter and a cursor, masks bodies and audits reveals", async () => {
     const a = { workspaceId: actor.workspaceId, via: "api_key", credentialId: "key_x" } as const;
-    for (let i = 0; i < 55; i++) await requestlog.logRequest(t.ctx, a, { operation: "message_send", ok: true, durationMs: 5, request: { text: "secret hello" }, response: { id: i } });
+    for (let i = 0; i < 55; i++)
+      await requestlog.logRequest(t.ctx, a, { operation: "message_send", ok: true, durationMs: 5, request: { text: "secret hello" }, response: { id: i } });
     for (let i = 0; i < 3; i++) await requestlog.logRequest(t.ctx, a, { operation: "template_create", ok: false, errorCode: "invalid", durationMs: 5 });
     const p1 = await (await get("/requests?ok=true")).json();
     expect(p1.requests).toHaveLength(50);
@@ -201,8 +213,24 @@ describe("console API changes", () => {
 
 describe("console API templates and analytics", () => {
   const META_TEMPLATES = [
-    { id: "tpl_order", name: "order_update", language: "en_US", category: "UTILITY", status: "APPROVED", quality_score: { score: "GREEN" }, components: [{ type: "BODY", text: "Hi {{1}}, your order shipped." }] },
-    { id: "tpl_promo", name: "spring_sale", language: "en_US", category: "MARKETING", status: "REJECTED", rejected_reason: "PROMOTIONAL", components: [{ type: "BODY", text: "20% off" }] },
+    {
+      id: "tpl_order",
+      name: "order_update",
+      language: "en_US",
+      category: "UTILITY",
+      status: "APPROVED",
+      quality_score: { score: "GREEN" },
+      components: [{ type: "BODY", text: "Hi {{1}}, your order shipped." }],
+    },
+    {
+      id: "tpl_promo",
+      name: "spring_sale",
+      language: "en_US",
+      category: "MARKETING",
+      status: "REJECTED",
+      rejected_reason: "PROMOTIONAL",
+      components: [{ type: "BODY", text: "20% off" }],
+    },
   ];
 
   it("lists templates across the workspace's WABAs, with filters, and reads one", async () => {
@@ -231,7 +259,7 @@ describe("console API templates and analytics", () => {
     expect((await get("/templates/tpl_nope")).status).toBe(404);
   });
 
-  it("keeps listing when Meta fails for a WABA", async () => {
+  it("keeps listing when Meta fails for a WABA, from the last-known copy", async () => {
     await seedNumber(t.ctx, actor.workspaceId);
     t.meta.on("GET", /^\/111\/message_templates$/, () => ({ error: { message: "Invalid OAuth access token", code: 190 } }), 400);
     const r = await get("/templates");
@@ -239,6 +267,16 @@ describe("console API templates and analytics", () => {
     const j = await r.json();
     expect(j.templates).toEqual([]);
     expect(j.unavailable).toEqual([expect.objectContaining({ waba_id: "111" })]);
+
+    t.meta.on("GET", /^\/111\/message_templates$/, () => ({ data: META_TEMPLATES }));
+    await get("/templates");
+    t.meta.on("GET", /^\/111\/message_templates$/, () => ({ error: { message: "Service unavailable", code: 2 } }), 503);
+    const stale = await (await get("/templates")).json();
+    expect(stale.unavailable).toHaveLength(1);
+    expect(stale.templates.map((x: { id: string; status: string; quality_score: string }) => [x.id, x.status, x.quality_score])).toEqual([
+      ["tpl_order", "APPROVED", "GREEN"],
+      ["tpl_promo", "REJECTED", null],
+    ]);
   });
 
   it("doesn't show another workspace's template", async () => {
@@ -276,13 +314,15 @@ describe("console API templates and analytics", () => {
       status: o.status,
       createdAt: new Date(t.ctx.now().getTime() - o.daysAgo * 86400_000 - 3600_000),
     });
-    await t.ctx.db.insert(schema.messages).values([
-      msg(1, { direction: "out", status: "read", template: "order_update", daysAgo: 2 }),
-      msg(2, { direction: "out", status: "delivered", template: "order_update", daysAgo: 2 }),
-      msg(3, { direction: "out", status: "failed", template: "spring_sale", daysAgo: 1 }),
-      msg(4, { direction: "in", status: "received", daysAgo: 1 }),
-      msg(5, { direction: "out", status: "read", template: "order_update", daysAgo: 40 }),
-    ]);
+    await t.ctx.db
+      .insert(schema.messages)
+      .values([
+        msg(1, { direction: "out", status: "read", template: "order_update", daysAgo: 2 }),
+        msg(2, { direction: "out", status: "delivered", template: "order_update", daysAgo: 2 }),
+        msg(3, { direction: "out", status: "failed", template: "spring_sale", daysAgo: 1 }),
+        msg(4, { direction: "in", status: "received", daysAgo: 1 }),
+        msg(5, { direction: "out", status: "read", template: "order_update", daysAgo: 40 }),
+      ]);
 
     const week = await (await get("/analytics?days=7")).json();
     expect(week.daily).toHaveLength(7);
