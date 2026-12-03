@@ -17,7 +17,7 @@ const onNumber = (i: Input) => (i.phone_number_id ? ` from number ${s(i.phone_nu
 
 function messageKind(m: unknown) {
   const t = (m as { type?: string } | undefined)?.type;
-  return t === "template" ? `the ${q((m as { template?: { name?: string } }).template?.name ?? (m as { name?: string }).name)} template` : t ? `a ${t} message` : "a message";
+  return t === "template" ? `the ${q((m as { template_name?: string }).template_name)} template` : t ? `a ${t} message` : "a message";
 }
 
 /** What a change will do, for the approval card. */
