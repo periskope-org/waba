@@ -501,7 +501,7 @@ const WA_USERS: Record<string, [string, number]> = {
   "United Arab Emirates": ["🇦🇪", 9], Guatemala: ["🇬🇹", 9], Ghana: ["🇬🇭", 9], Australia: ["🇦🇺", 9], Thailand: ["🇹🇭", 8],
   Netherlands: ["🇳🇱", 12], Singapore: ["🇸🇬", 4.5], Vietnam: ["🇻🇳", 5],
 };
-/** Meta: ~100 billion WhatsApp messages a day, across ~3 billion users. */
+/** Meta: ~100 billion WhatsApp messages a day across ~3 billion users. Only relative rates are used (arc frequency, dot heat). */
 const WA_MSGS_PER_SEC = 100e9 / 86400;
 const WA_TOTAL_USERS_M = 3000;
 
@@ -565,10 +565,10 @@ function frame(now){const dt=Math.min(50,now-last);last=now;requestAnimationFram
   if(h.pulse<1){ctx.strokeStyle='rgba('+C.hub+','+(.6*(1-h.pulse)).toFixed(3)+')';ctx.lineWidth=1;ctx.beginPath();ctx.arc(q[0],q[1],r+h.pulse*14,0,7);ctx.stroke()}
   ctx.fillStyle='rgba('+C.hub+','+(.3+.7*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r,0,7);ctx.fill();ctx.fillStyle='rgba('+C.core+','+(.4+.6*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r*.4,0,7);ctx.fill()}
  // tooltip
- if(hover>=0&&mouse){const v=rate[hover]*(.99+Math.random()*.02);if(!tip._t||now-tip._t>500){tip._t=now;tip.innerHTML='<div class="t1">'+(flag[hover]?flag[hover]+' ':'')+names[hover]+'</div><div class="t2">≈'+fmt(v)+'<span> msg/s</span></div><div class="t3">'+(share[hover]*100).toFixed(share[hover]>.01?1:2)+'% of WhatsApp users</div>'}
+ if(hover>=0&&mouse){if(!tip._t||now-tip._t>500||tip._c!==hover){tip._t=now;tip._c=hover;const m=share[hover]*WA_TOTAL;tip.innerHTML='<div class="t1">'+(flag[hover]?flag[hover]+' ':'')+names[hover]+'</div><div class="t2">≈'+(m>=10?Math.round(m):m.toFixed(1))+'M<span> people on WhatsApp</span></div><div class="t3">'+(share[hover]*100).toFixed(share[hover]>.01?1:2)+'% of WhatsApp users, estimated</div>'}
   tip.style.transform='translate('+Math.min(mouse[0]+16,W-190)+'px,'+Math.max(0,mouse[1]-70)+'px)';tip.hidden=false;cv.style.cursor='pointer'}else{tip.hidden=true;cv.style.cursor='grab'}}
 requestAnimationFrame(frame);
-const tot=document.getElementById('tot');function tick(){if(ready)tot.textContent='≈'+fmt(total*(.995+Math.random()*.01))}tick();setInterval(tick,reduce?5000:1000);
+
 })();`;
 
 const ICON = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -732,8 +732,8 @@ ${nav()}
 <p class="alt">Using Claude Code, Codex or Cursor? Copy the prompt and paste it there.</p>
 </div>
 </div>
-<div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp messages worldwide. Hover a country to see its estimated share."></canvas><div class="tip" id="tip" hidden></div>
-<div class="live"><i></i><b id="tot">≈1,157,407</b> WhatsApp messages / sec, worldwide</div></div>
+<div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp users worldwide. Hover a country to see its estimated users."></canvas><div class="tip" id="tip" hidden></div>
+<div class="live"><i></i>WhatsApp reaches <b>3B+</b> people in <b>180+</b> countries <em>· hover a country</em></div></div>
 </div>
 
 
