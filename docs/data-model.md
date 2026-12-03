@@ -37,6 +37,7 @@ users ──< workspace_members >── workspaces
 | Outbound webhooks | `webhook_endpoints`, `webhook_deliveries`, `webhook_attempts` | |
 | Event stream | `events` (+ `event_dedupe_keys`) | What agents poll and webhooks deliver. |
 | Logs | `meta_webhooks`, `api_requests`, `audit_log` | Raw Meta payloads, API calls with bodies, and who did what. |
+| Console assistant | `agent_threads`, `agent_messages` | One person's conversations in one workspace. Messages are append-only AI SDK model messages, stored exactly as the model returned them so they replay unchanged. |
 | Service status | `status_components`, `status_days`, `incidents` | What waba.cloud/status shows: the latest probe per component, probe counts per day, and incidents an operator posts. Not tenant data. |
 
 ## Naming
@@ -72,6 +73,7 @@ users ──< workspace_members >── workspaces
 | `api_requests` request/response bodies | 7 days | Set to null |
 | `audit_log` | 2 years | Monthly partition dropped |
 | `event_dedupe_keys` | 7 days | Deleted |
+| Console assistant conversations (`agent_threads`, `agent_messages`) | 30 days after the last message | Deleted (messages cascade). `contact_erase` doesn't reach them. |
 | `status_days` | 120 days (the page shows 90) | Deleted |
 | Login codes, OAuth requests and codes | 1 day after expiry | Deleted |
 | Sessions | 30 days after expiry or sign-out | Deleted |

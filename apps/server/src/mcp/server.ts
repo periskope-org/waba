@@ -31,6 +31,7 @@ Do-not-contact list: people who replied STOP, turned off marketing in WhatsApp, 
 5. Receive inbound messages and status updates with events_poll (cursor-based), or register a webhook with webhook_create.
 Limits: the workspace has a per-minute rate, a daily cap on new conversations (templates to people who haven't written in 24h) and a daily template cap; workspace_get shows them with today's usage. For more than a handful of template sends, use broadcast_create/broadcast_start: the server paces them, tests first and pauses on trouble. Don't loop message_send. High failure or opt-out rates restrict marketing automatically for 24h.
 To show the person the console, call console_login_link and give them the link (no password or code needed).
+Team: team_list shows who has access. team_invite, team_resend_invite, team_set_role, team_remove and workspace_rename work only for a signed-in owner or admin (OAuth, not an API key). Ask the person for the exact email and role; never guess.
 Errors include a "hint" field: follow it. Always pass idempotency_key to message_send when you might retry.
 `.trim();
 
@@ -189,6 +190,89 @@ export function registerTools(ctx: Ctx, t: ToolSink) {
       const r = await access.revokeApiKey(ctx, actor.workspaceId, a.key_id);
       await access.audit(ctx, actor.workspaceId, access.actorLabel(actor), "apikey.revoked", a.key_id);
       return r;
+    },
+  });
+  t("workspace_rename", {
+    title: "Rename workspace",
+    description: "Change the workspace's name, shown in the console and in invite emails. Owners and admins only, and only when connected as a person (OAuth or the console assistant), not with an API key.",
+    input: { name: z.string().trim().min(1).max(80).describe("The new name, 1 to 80 characters.") },
+    hints: WRITE_IDEMPOTENT,
+    run: async (a, actor) => {
+      await team.renameWorkspace(ctx, actor.workspaceId, await team.personFor(ctx, actor), a.name);
+      return { workspace: { id: actor.workspaceId, name: a.name } };
+    },
+  });
+
+  // ───────────── Team ─────────────
+  const member = z.string().min(1).max(254).describe("The person's email, or their member id (mem_…) from team_list.");
+  const memberOut = (m: team.Member, youId?: string) => ({
+    id: m.id,
+    email: m.email,
+    role: m.role,
+    pending: !m.joinedAt,
+    you: m.userId === youId,
+    invited_by: m.invitedBy,
+    joined_at: m.joinedAt?.toISOString() ?? null,
+    created_at: m.createdAt.toISOString(),
+  });
+  t("team_list", {
+    title: "List team members",
+    description:
+      "Everyone with access to this workspace's console: their email, role (owner, admin or member) and whether they've accepted (pending: true means invited but not signed in yet). " +
+      "Owners and admins can change settings, keys, webhooks and the team; members can see everything but change nothing.",
+    input: {},
+    hints: READ,
+    run: async (_a, actor) => ({ members: (await team.listMembers(ctx, actor.workspaceId)).map((m) => memberOut(m, actor.userId)) }),
+  });
+  t("team_invite", {
+    title: "Invite a team member",
+    description:
+      "Invite someone to this workspace by email. They get an email and join when they sign in with that address. role: admin (can change everything) or member (read-only). " +
+      "Ask the person for the exact email and role; never guess them. Owners and admins only, and only when connected as a person (OAuth or the console assistant), not with an API key. At most 50 people per team.",
+    input: {
+      email: z.string().min(3).max(254).describe("Email address to invite, exactly as the person gave it."),
+      role: z.enum(["admin", "member"]).describe("admin: everything, including keys, webhooks and the team. member: sees everything, changes nothing."),
+    },
+    hints: WRITE,
+    invoking: "Sending the invite…",
+    invoked: "Invite sent",
+    run: async (a, actor) => ({ member: memberOut(await team.inviteMember(ctx, actor.workspaceId, await team.personFor(ctx, actor), a), actor.userId) }),
+  });
+  t("team_resend_invite", {
+    title: "Resend an invite",
+    description: "Email a pending invite again, for someone who lost or never got it. Only for people who haven't joined yet; at most once every 10 minutes per person. Owners and admins only, connected as a person.",
+    input: { member },
+    hints: WRITE,
+    run: async (a, actor) => {
+      const by = await team.personFor(ctx, actor);
+      const m = await team.findMember(ctx, actor.workspaceId, a.member);
+      return { member: memberOut(await team.resendInvite(ctx, actor.workspaceId, by, m.id), actor.userId), resent: true };
+    },
+  });
+  t("team_set_role", {
+    title: "Change a member's role",
+    description: "Make someone an admin or a member. The owner's role can't be changed, and ownership can't be transferred here. Owners and admins only, connected as a person.",
+    input: { member, role: z.enum(["admin", "member"]) },
+    hints: WRITE_IDEMPOTENT,
+    run: async (a, actor) => {
+      const by = await team.personFor(ctx, actor);
+      const m = await team.findMember(ctx, actor.workspaceId, a.member);
+      await team.setRole(ctx, actor.workspaceId, by, m.id, a.role);
+      return { member: memberOut({ ...m, role: a.role }, actor.userId) };
+    },
+  });
+  t("team_remove", {
+    title: "Remove a team member",
+    description:
+      "Remove someone from the workspace, or cancel their pending invite. They're signed out of this workspace's console at once; API keys and connected apps keep working. " +
+      "Owners and admins can remove anyone but the owner; anyone can remove themselves (leave). Connected as a person only.",
+    input: { member, confirm },
+    hints: DESTRUCTIVE,
+    run: async (a, actor) => {
+      const by = await team.personFor(ctx, actor);
+      const m = await team.findMember(ctx, actor.workspaceId, a.member);
+      await team.removeMember(ctx, actor.workspaceId, by, m.id);
+      return { removed: { id: m.id, email: m.email }, left: m.email === by.email };
     },
   });
 

@@ -22,6 +22,13 @@
       "when": 1796284812367,
       "tag": "0002_allow_login_links",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796300744014,
+      "tag": "0003_add_agent_threads",
+      "breakpoints": true
     }
   ]
 }

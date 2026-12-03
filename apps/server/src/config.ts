@@ -56,6 +56,19 @@ const Env = z.object({
   LIMIT_TEMPLATES_PER_DAY: z.coerce.number().int().positive().default(20),
   /** Signup and login codes one IP address can request per hour. */
   LIMIT_SIGNUPS_PER_IP_PER_HOUR: z.coerce.number().int().positive().default(10),
+  /**
+   * The console assistant's model, as provider:model-id. Providers: google, anthropic, deepseek. The
+   * assistant is off (503 agent_unavailable) until the chosen provider's key below is set.
+   */
+  AGENT_MODEL: z
+    .string()
+    .regex(/^(google|anthropic|deepseek):[\w.\-]+$/, "Use provider:model-id, e.g. google:gemini-3.8-flash")
+    .default("google:gemini-3.8-flash"),
+  GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  DEEPSEEK_API_KEY: z.string().optional(),
+  /** Messages one person can send the console assistant per hour, across their threads. */
+  LIMIT_AGENT_MESSAGES_PER_HOUR: z.coerce.number().int().positive().default(60),
   /** Run the webhook delivery worker inside the web process (convenient for single-node deploys). */
   /** all: one process does everything (dev). api: MCP, OAuth, pages, site. events: Meta webhook intake + delivery to customer endpoints. */
   ROLE: z.enum(["all", "api", "events"]).default("all"),
