@@ -71,8 +71,8 @@ async function outcomes(ctx: Ctx, workspaceId: string, since: Date, byTemplate: 
   }));
 }
 
-/** phoneNumberId is our id (pn_…). */
-async function daily(ctx: Ctx, workspaceId: string, phoneNumberId: string, days: number) {
+/** Per-day counts, oldest first. phoneNumberId is our id (pn_…); without it, the whole workspace. */
+async function daily(ctx: Ctx, workspaceId: string, phoneNumberId: string | null, days: number) {
   const since = new Date(ctx.now().getTime() - days * DAY);
   const day = sql<string>`to_char(${messages.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`;
   return ctx.db
@@ -85,7 +85,7 @@ async function daily(ctx: Ctx, workspaceId: string, phoneNumberId: string, days:
       received: sql<number>`count(*) filter (where ${messages.direction} = 'in')::int`,
     })
     .from(messages)
-    .where(and(eq(messages.workspaceId, workspaceId), eq(messages.phoneNumberId, phoneNumberId), gt(messages.createdAt, since)))
+    .where(and(eq(messages.workspaceId, workspaceId), phoneNumberId ? eq(messages.phoneNumberId, phoneNumberId) : sql`true`, gt(messages.createdAt, since)))
     .groupBy(day)
     .orderBy(day);
 }
@@ -264,6 +264,67 @@ export async function qualityReport(ctx: Ctx, workspaceId: string, q: { phone_nu
     numbers,
     templates: tpl,
     how_to_read: "Rates: delivery = delivered/sent, read = read/delivered, reply and opt_out = share of people who replied or opted out within 24h of a message. Healthy marketing usually reads above 40% with opt-outs well under 1%.",
+  };
+}
+
+export const ANALYTICS_DAYS = [7, 30, 90] as const;
+
+/**
+ * Workspace-wide figures for the console's Analytics page: a gap-free daily series, totals and rates,
+ * each number's quality and the top templates. Built from the same queries as qualityReport.
+ */
+export async function workspaceAnalytics(ctx: Ctx, workspaceId: string, q: { days?: number } = {}) {
+  const days = Math.min(Math.max(Math.round(q.days ?? 30), 1), 90);
+  const since = new Date(ctx.now().getTime() - days * DAY);
+  const [phones, byNumber, byTemplate, tplRows, rows] = await Promise.all([
+    ctx.db.select().from(phoneNumbers).where(and(eq(phoneNumbers.workspaceId, workspaceId), eq(phoneNumbers.status, "connected"))),
+    outcomes(ctx, workspaceId, since, false),
+    outcomes(ctx, workspaceId, since, true),
+    ctx.db.select().from(templates).where(eq(templates.workspaceId, workspaceId)),
+    daily(ctx, workspaceId, null, days),
+  ]);
+
+  // Every day in the window, including quiet ones, so a chart has a continuous axis.
+  const byDate = new Map(rows.map((r) => [r.date, r]));
+  const series = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const date = new Date(ctx.now().getTime() - i * DAY).toISOString().slice(0, 10);
+    const r = byDate.get(date);
+    series.push({ date, sent: r?.sent ?? 0, delivered: r?.delivered ?? 0, read: r?.read ?? 0, failed: r?.failed ?? 0, received: r?.received ?? 0 });
+  }
+
+  const sum = <T extends Record<string, unknown>>(xs: T[], k: keyof T) => xs.reduce((t, x) => t + (x[k] as number), 0);
+  const counts = (xs: typeof byNumber) => {
+    const c = { sent: sum(xs, "sent"), delivered: sum(xs, "delivered"), read: sum(xs, "read"), failed: sum(xs, "failed"), replied: sum(xs, "replied"), opted_out: sum(xs, "opted_out") };
+    return { ...c, rates: { delivery: ratio(c.delivered, c.sent), read: ratio(c.read, c.delivered), reply: ratio(c.replied, c.sent), failure: ratio(c.failed, c.sent), opt_out: ratio(c.opted_out, c.sent) } };
+  };
+
+  const names = [...new Set(byTemplate.map((x) => x.template).filter((x): x is string => !!x))];
+  const topTemplates = names
+    .map((name) => {
+      const meta = tplRows.find((t) => t.name === name);
+      return { template: name, category: meta?.category ?? null, meta_quality: meta?.metaQualityScore ?? null, ...counts(byTemplate.filter((x) => x.template === name)) };
+    })
+    .sort((a, b) => b.sent - a.sent)
+    .slice(0, 10);
+
+  return {
+    window_days: days,
+    totals: { ...counts(byNumber), received: sum(series, "received") },
+    daily: series,
+    numbers: phones.map((p) => {
+      const o = byNumber.filter((x) => x.pn === p.id);
+      return {
+        phone_number_id: p.metaPhoneNumberId,
+        display_phone_number: p.displayPhoneNumber,
+        verified_name: p.verifiedName,
+        quality_rating: p.metaQualityRating,
+        messaging_limit: p.metaMessagingLimit,
+        marketing_paused: p.marketingPausedReason,
+        totals: o.length ? counts(o) : null,
+      };
+    }),
+    templates: topTemplates,
   };
 }
 

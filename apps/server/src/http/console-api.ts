@@ -26,6 +26,8 @@ import * as setup from "../core/setup.js";
 import * as compliance from "../core/compliance.js";
 import * as bc from "../core/broadcasts.js";
 import * as quality from "../core/quality.js";
+import * as tpl from "../core/templates.js";
+import { listWabas } from "../core/waba.js";
 import { toolCatalog } from "../mcp/server.js";
 
 const COOKIE = sessions.SESSION_COOKIE;
@@ -223,6 +225,8 @@ const Q = {
   requests: z.object({ ok: z.enum(["true", "false"]).optional(), before: cursorNum }),
   suppressions: z.object({ reason: z.enum(compliance.REASONS as [compliance.SuppressionReason, ...compliance.SuppressionReason[]]).optional(), q: optStr, before: z.iso.datetime({ offset: true }).optional() }),
   recipients: z.object({ status: z.enum(["pending", "sending", "sent", "delivered", "read", "failed", "skipped"]).optional(), after: cursorNum }),
+  analytics: z.object({ days: z.coerce.number().int().refine((d) => (quality.ANALYTICS_DAYS as readonly number[]).includes(d), "days is 7, 30 or 90.").default(30) }),
+  templates: z.object({ status: optStr, category: optStr, q: optStr }),
 };
 const B = {
   switch: z.object({ workspace_id: str.min(1).max(100) }),
@@ -535,6 +539,69 @@ export function consoleApiRouter(ctx: Ctx) {
       res.json(await broadcastDetail(u, id));
     });
   }
+
+  // ── Templates ──
+  // The same core calls as the MCP template_list / template_get tools: Meta is the source of truth, and
+  // each read refreshes the local cache that sending and quality use.
+
+  type Waba = Awaited<ReturnType<typeof listWabas>>[number];
+  const templateOut = (t: Awaited<ReturnType<typeof tpl.getTemplate>>, w: Waba) => ({
+    id: String(t.id),
+    name: String(t.name),
+    language: String(t.language),
+    category: String(t.category ?? ""),
+    status: String(t.status ?? ""),
+    quality_score: (t.quality_score as string | null) ?? null,
+    rejected_reason: (t.rejected_reason as string | null) ?? null,
+    parameter_format: (t.parameter_format as string | undefined) ?? null,
+    components: (t.components as unknown[] | undefined) ?? [],
+    waba: { id: w.waba_id, name: w.name },
+    numbers: w.phone_numbers.filter((p) => p.status === "connected").map((p) => ({ phone_number_id: p.phone_number_id, display_phone_number: p.display_phone_number })),
+  });
+  const connectedWabas = async (workspaceId: string) => (await listWabas(ctx, workspaceId)).filter((w) => w.status === "connected");
+
+  r.get("/templates", async (req, res) => {
+    const u = userOf(res);
+    const f = Q.templates.parse(req.query);
+    const wabas = await connectedWabas(u.workspaceId);
+    const all: ReturnType<typeof templateOut>[] = [];
+    const unavailable: { waba_id: string; name: string | null; message: string }[] = [];
+    await Promise.all(
+      wabas.map(async (w) => {
+        try {
+          const list = await tpl.listTemplates(ctx, u.workspaceId, w.waba_id, { limit: 100 });
+          all.push(...list.templates.map((t) => templateOut(t, w)));
+        } catch (e) {
+          // One WABA failing (an expired token, Meta down) shouldn't hide the others.
+          unavailable.push({ waba_id: w.waba_id, name: w.name, message: e instanceof AppError ? e.message : "Meta didn't answer. Try again in a minute." });
+        }
+      }),
+    );
+    const q = f.q?.toLowerCase();
+    const templates = all
+      .filter((t) => (!f.status || t.status === f.status.toUpperCase()) && (!f.category || t.category === f.category.toUpperCase()) && (!q || t.name.toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.language.localeCompare(b.language));
+    res.json({ templates, total: all.length, wabas: wabas.map((w) => ({ id: w.waba_id, name: w.name })), unavailable });
+  });
+
+  r.get("/templates/:id", async (req, res) => {
+    const u = userOf(res);
+    const id = String(req.params.id);
+    // Which WABA a template is on comes from the cache a list filled; the template itself is read fresh from Meta.
+    const cached = await ctx.db.query.templates.findFirst({ where: and(eq(schema.templates.workspaceId, u.workspaceId), eq(schema.templates.metaTemplateId, id)) });
+    const row = cached && (await ctx.db.query.whatsappAccounts.findFirst({ where: eq(schema.whatsappAccounts.id, cached.whatsappAccountId) }));
+    const w = row && (await connectedWabas(u.workspaceId)).find((x) => x.waba_id === row.metaWabaId);
+    if (!w) throw new AppError("not_found", "Template not found.", undefined, 404);
+    res.json({ template: templateOut(await tpl.getTemplate(ctx, u.workspaceId, w.waba_id, id), w) });
+  });
+
+  // ── Analytics ──
+
+  r.get("/analytics", async (req, res) => {
+    const u = userOf(res);
+    const f = Q.analytics.parse(req.query);
+    res.json(await quality.workspaceAnalytics(ctx, u.workspaceId, { days: f.days }));
+  });
 
   // ── Do not contact ──
 

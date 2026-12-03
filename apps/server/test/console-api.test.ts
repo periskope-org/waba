@@ -6,6 +6,8 @@ import * as sessions from "../src/core/sessions.js";
 import * as team from "../src/core/team.js";
 import * as requestlog from "../src/core/requestlog.js";
 import type { Actor } from "../src/context.js";
+import { schema } from "../src/db/client.js";
+import { chatFor, resolveCustomer } from "../src/core/customers.js";
 
 let t: Awaited<ReturnType<typeof makeCtx>>;
 let server: Server;
@@ -194,5 +196,105 @@ describe("console API changes", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get("set-cookie")).toMatch(/wc_session=;/);
     expect((await get("/me")).status).toBe(401);
+  });
+});
+
+describe("console API templates and analytics", () => {
+  const META_TEMPLATES = [
+    { id: "tpl_order", name: "order_update", language: "en_US", category: "UTILITY", status: "APPROVED", quality_score: { score: "GREEN" }, components: [{ type: "BODY", text: "Hi {{1}}, your order shipped." }] },
+    { id: "tpl_promo", name: "spring_sale", language: "en_US", category: "MARKETING", status: "REJECTED", rejected_reason: "PROMOTIONAL", components: [{ type: "BODY", text: "20% off" }] },
+  ];
+
+  it("lists templates across the workspace's WABAs, with filters, and reads one", async () => {
+    expect(await (await get("/templates")).json()).toEqual({ templates: [], total: 0, wabas: [], unavailable: [] });
+
+    await seedNumber(t.ctx, actor.workspaceId);
+    t.meta.on("GET", /^\/111\/message_templates$/, () => ({ data: META_TEMPLATES }));
+    const j = await (await get("/templates")).json();
+    expect(j.total).toBe(2);
+    expect(j.templates.map((x: { name: string }) => x.name)).toEqual(["order_update", "spring_sale"]);
+    expect(j.templates[0]).toMatchObject({
+      id: "tpl_order",
+      category: "UTILITY",
+      status: "APPROVED",
+      quality_score: "GREEN",
+      waba: { id: "111", name: "Acme WABA" },
+      numbers: [{ phone_number_id: "222", display_phone_number: "+1 555-010-0000" }],
+    });
+    expect(j.templates[1].rejected_reason).toBe("PROMOTIONAL");
+    expect((await (await get("/templates?status=approved")).json()).templates).toHaveLength(1);
+    expect((await (await get("/templates?category=marketing&q=SALE")).json()).templates.map((x: { id: string }) => x.id)).toEqual(["tpl_promo"]);
+
+    t.meta.on("GET", /^\/tpl_order$/, () => ({ ...META_TEMPLATES[0], status: "PAUSED" }));
+    const one = await (await get("/templates/tpl_order")).json();
+    expect(one.template).toMatchObject({ id: "tpl_order", status: "PAUSED", waba: { id: "111" } });
+    expect((await get("/templates/tpl_nope")).status).toBe(404);
+  });
+
+  it("keeps listing when Meta fails for a WABA", async () => {
+    await seedNumber(t.ctx, actor.workspaceId);
+    t.meta.on("GET", /^\/111\/message_templates$/, () => ({ error: { message: "Invalid OAuth access token", code: 190 } }), 400);
+    const r = await get("/templates");
+    expect(r.status).toBe(200);
+    const j = await r.json();
+    expect(j.templates).toEqual([]);
+    expect(j.unavailable).toEqual([expect.objectContaining({ waba_id: "111" })]);
+  });
+
+  it("doesn't show another workspace's template", async () => {
+    await seedNumber(t.ctx, actor.workspaceId);
+    t.meta.on("GET", /^\/111\/message_templates$/, () => ({ data: META_TEMPLATES }));
+    await get("/templates");
+    const other = await makeWorkspace(t.ctx, "someone@else.test");
+    const cookie = await cookieFor("someone@else.test", other.workspaceId);
+    expect((await get("/templates/tpl_order", cookie)).status).toBe(404);
+  });
+
+  it("serves analytics with a gap-free daily series, even when empty", async () => {
+    const empty = await (await get("/analytics")).json();
+    expect(empty.window_days).toBe(30);
+    expect(empty.daily).toHaveLength(30);
+    expect(empty.daily.every((d: { sent: number }) => d.sent === 0)).toBe(true);
+    expect(empty.totals).toMatchObject({ sent: 0, delivered: 0, read: 0, failed: 0, received: 0, replied: 0, opted_out: 0 });
+    expect(empty.numbers).toEqual([]);
+    expect(empty.templates).toEqual([]);
+    expect((await get("/analytics?days=12")).status).toBe(400);
+
+    const { pnRowId } = await seedNumber(t.ctx, actor.workspaceId);
+    const c = await resolveCustomer(t.ctx, actor.workspaceId, { phone: "14155550100" });
+    const chat = await chatFor(t.ctx, actor.workspaceId, pnRowId, c.id);
+    const msg = (i: number, o: { direction: "in" | "out"; status: string; template?: string; daysAgo: number }) => ({
+      id: `msg_a${i}`,
+      workspaceId: actor.workspaceId,
+      phoneNumberId: pnRowId,
+      chatId: chat.id,
+      customerId: c.id,
+      address: "14155550100",
+      direction: o.direction,
+      type: o.template ? "template" : "text",
+      payload: o.template ? { template: { name: o.template, language: { code: "en_US" } } } : { text: { body: "hi" } },
+      status: o.status,
+      createdAt: new Date(t.ctx.now().getTime() - o.daysAgo * 86400_000 - 3600_000),
+    });
+    await t.ctx.db.insert(schema.messages).values([
+      msg(1, { direction: "out", status: "read", template: "order_update", daysAgo: 2 }),
+      msg(2, { direction: "out", status: "delivered", template: "order_update", daysAgo: 2 }),
+      msg(3, { direction: "out", status: "failed", template: "spring_sale", daysAgo: 1 }),
+      msg(4, { direction: "in", status: "received", daysAgo: 1 }),
+      msg(5, { direction: "out", status: "read", template: "order_update", daysAgo: 40 }),
+    ]);
+
+    const week = await (await get("/analytics?days=7")).json();
+    expect(week.daily).toHaveLength(7);
+    expect(week.totals).toMatchObject({ sent: 3, delivered: 2, read: 1, failed: 1, received: 1 });
+    expect(week.totals.rates.delivery).toBeCloseTo(0.667, 3);
+    expect(week.numbers).toEqual([expect.objectContaining({ phone_number_id: "222", totals: expect.objectContaining({ sent: 3 }) })]);
+    expect(week.templates.map((x: { template: string; sent: number }) => [x.template, x.sent])).toEqual([
+      ["order_update", 2],
+      ["spring_sale", 1],
+    ]);
+    const quarter = await (await get("/analytics?days=90")).json();
+    expect(quarter.daily).toHaveLength(90);
+    expect(quarter.totals.sent).toBe(4);
   });
 });
