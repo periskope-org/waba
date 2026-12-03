@@ -40,9 +40,15 @@ export function Direction({ d }: { d: "in" | "out" | "echo" }) {
 }
 
 export const endpointHealth = (e: { health: "healthy" | "failing" | "paused" | "disabled"; consecutive_failures: number }): [Tone, string] =>
-  e.health === "healthy" ? ["ok", "Healthy"] : e.health === "failing" ? ["warn", `Failing (${e.consecutive_failures})`] : e.health === "paused" ? ["muted", "Paused"] : ["bad", "Disabled"];
+  e.health === "healthy"
+    ? ["ok", "Healthy"]
+    : e.health === "failing"
+      ? ["warn", `Failing (${e.consecutive_failures})`]
+      : e.health === "paused"
+        ? ["muted", "Paused"]
+        : ["bad", "Disabled"];
 
-export const tierLabel =(t: string | null) => {
+export const tierLabel = (t: string | null) => {
   if (!t) return "—";
   const m = /TIER_(\w+)/.exec(t);
   if (!m) return t;
@@ -55,7 +61,12 @@ const words = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g
 export const nameStatus = (s: string | null): [Tone, string] =>
   !s ? ["muted", "—"] : s === "APPROVED" ? ["ok", "Approved"] : [s.includes("DECLINED") || s.includes("REJECT") ? "bad" : "info", words(s)];
 
-const DELIVERY: Record<string, [Tone, string]> = { succeeded: ["ok", "Delivered"], failed: ["bad", "Failed"], pending: ["warn", "Retrying"], cancelled: ["muted", "Cancelled"] };
+const DELIVERY: Record<string, [Tone, string]> = {
+  succeeded: ["ok", "Delivered"],
+  failed: ["bad", "Failed"],
+  pending: ["warn", "Retrying"],
+  cancelled: ["muted", "Cancelled"],
+};
 export const deliveryStatus = (s: string) => DELIVERY[s] ?? (["muted", s] as [Tone, string]);
 
 const BROADCAST: Record<string, [Tone, string]> = {
@@ -73,3 +84,16 @@ export const broadcastStatus = (s: string, pausedBy?: string | null): [Tone, str
 
 const RECIPIENT: Record<string, Tone> = { pending: "muted", sending: "info", sent: "info", delivered: "ok", read: "ok", failed: "bad", skipped: "muted" };
 export const recipientStatus = (s: string): [Tone, string] => [RECIPIENT[s] ?? "muted", s.charAt(0).toUpperCase() + s.slice(1)];
+
+const TEMPLATE: Record<string, [Tone, string]> = {
+  APPROVED: ["ok", "Approved"],
+  PENDING: ["info", "In review"],
+  IN_APPEAL: ["info", "In appeal"],
+  REJECTED: ["bad", "Rejected"],
+  PAUSED: ["warn", "Paused"],
+  DISABLED: ["bad", "Disabled"],
+  PENDING_DELETION: ["muted", "Being deleted"],
+};
+export const templateStatus = (s: string): [Tone, string] => TEMPLATE[s] ?? ["muted", s ? words(s) : "—"];
+/** Meta's template quality: GREEN/YELLOW/RED, or UNKNOWN until it has enough sends. */
+export const templateQuality = (q: string | null): [Tone, string] => (q && q !== "UNKNOWN" ? quality(q) : ["muted", "Not rated"]);

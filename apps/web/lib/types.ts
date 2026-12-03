@@ -43,9 +43,27 @@ export type Endpoint = {
   created_at: string;
 };
 
-export type Warning = { key: string; severity: "warn" | "critical" | "info"; phone_number_id: string | null; template: string | null; title: string; detail: string; what_to_do: string; cookbook?: string };
+export type Warning = {
+  key: string;
+  severity: "warn" | "critical" | "info";
+  phone_number_id: string | null;
+  template: string | null;
+  title: string;
+  detail: string;
+  what_to_do: string;
+  cookbook?: string;
+};
 export type Restriction = { scope: "sending" | "marketing" | "templates"; reason: string | null; until: string | null; at: string | null };
-export type SetupStep = { id: string; title: string; who: "agent" | "human" | "meta"; status: "done" | "todo" | "waiting" | "skipped" | "not_needed"; required: boolean; why: string; how?: string; detail?: string };
+export type SetupStep = {
+  id: string;
+  title: string;
+  who: "agent" | "human" | "meta";
+  status: "done" | "todo" | "waiting" | "skipped" | "not_needed";
+  required: boolean;
+  why: string;
+  how?: string;
+  detail?: string;
+};
 
 export type Home = {
   workspace: { id: string; name: string };
@@ -54,7 +72,14 @@ export type Home = {
   webhooks: { total: number; healthy: number; failing: Endpoint[] };
   restrictions: Restriction[];
   warnings: Warning[];
-  setup: { complete: boolean; progress: string; next: { step: string; who: string; title: string; how: string } | null; waiting_on_human: string[]; steps: SetupStep[]; note: string };
+  setup: {
+    complete: boolean;
+    progress: string;
+    next: { step: string; who: string; title: string; how: string } | null;
+    waiting_on_human: string[];
+    steps: SetupStep[];
+    note: string;
+  };
   suggestions: { text: string; hot: boolean }[];
 };
 
@@ -87,7 +112,14 @@ export type WebhookTest = { event_id: string; delivery_id: string; ok: boolean; 
 
 export type ApiKey = { id: string; name: string; prefix: string; scopes: string[]; full_access: boolean; last_used_at: string | null; created_at: string };
 export type ConnectedApp = { client_id: string; name: string; scopes: string[]; last_authorized_at: string | null };
-export type ApiAccess = { mcp_url: string; can_manage: boolean; all_scopes: string[]; keys: ApiKey[]; apps: ConnectedApp[]; tools: { name: string; title: string; description: string }[] };
+export type ApiAccess = {
+  mcp_url: string;
+  can_manage: boolean;
+  all_scopes: string[];
+  keys: ApiKey[];
+  apps: ConnectedApp[];
+  tools: { name: string; title: string; description: string }[];
+};
 
 export type Member = {
   id: string;
@@ -124,7 +156,17 @@ export type Suppressions = {
   can_manage: boolean;
 };
 
-export type Session = { id: string; device: string; user_agent: string | null; ip: string | null; via: string | null; current: boolean; last_seen_at: string | null; created_at: string; expires_at: string | null };
+export type Session = {
+  id: string;
+  device: string;
+  user_agent: string | null;
+  ip: string | null;
+  via: string | null;
+  current: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+  expires_at: string | null;
+};
 export type Account = {
   user: { email: string; name: string | null; role: Role };
   workspace: { id: string; name: string; owner_email: string | null; created_at: string; plan: string };
@@ -139,7 +181,14 @@ export type NumberDetail = {
   number: NumberRow & { coex_sync: { contacts?: SyncState; history?: SyncState } | null };
   safety: {
     limits: { messages_per_minute: number; new_conversations_per_day: number; templates_per_day: number; trusted: boolean; trusted_reason: string | null };
-    usage: { messages_last_minute: number; templates_created_24h: number; new_conversations_24h: number; spam_failures_24h: number; opt_outs_24h: number; template_rejections_24h: number };
+    usage: {
+      messages_last_minute: number;
+      templates_created_24h: number;
+      new_conversations_24h: number;
+      spam_failures_24h: number;
+      opt_outs_24h: number;
+      template_rejections_24h: number;
+    };
     restrictions: Restriction[];
   };
   quality: {
@@ -148,12 +197,28 @@ export type NumberDetail = {
     daily: { date: string; sent: number; delivered: number; read: number; failed: number; received: number }[];
     rating_history: { at: string; event: string | null; limit: string | null }[];
     warnings: Warning[];
-    templates: { template: string | null; phone_number_id: string | null; category: string | null; meta_quality: string | null; sent: number; delivered: number; read: number; failed: number; replied: number; opted_out: number; rates: Rates }[];
+    templates: {
+      template: string | null;
+      phone_number_id: string | null;
+      category: string | null;
+      meta_quality: string | null;
+      sent: number;
+      delivered: number;
+      read: number;
+      failed: number;
+      replied: number;
+      opted_out: number;
+      rates: Rates;
+    }[];
   };
   recent_messages: Message[];
 };
 
-export type MessagesPage = { messages: Message[]; next_before: string | null; numbers: { id: string; phone_number_id: string; display_phone_number: string | null }[] };
+export type MessagesPage = {
+  messages: Message[];
+  next_before: string | null;
+  numbers: { id: string; phone_number_id: string; display_phone_number: string | null }[];
+};
 export type MessageDetail = { message: Message & { payload: unknown; error: unknown; pricing: unknown } };
 
 export type Delivery = {
@@ -175,14 +240,39 @@ export type DeliveriesPage = { deliveries: Delivery[]; next_before: string | nul
 export type DeliveryDetail = {
   delivery: Omit<Delivery, "event_id" | "event_type">;
   event: { id: string; type: string; created_at: string; waba_id: string | null; phone_number_id: string | null; data: unknown };
-  attempts: { id: string; attempted_at: string; status_code: number | null; duration_ms: number | null; error: string | null; response_snippet: string | null }[];
+  attempts: {
+    id: string;
+    attempted_at: string;
+    status_code: number | null;
+    duration_ms: number | null;
+    error: string | null;
+    response_snippet: string | null;
+  }[];
   can_replay: boolean;
 };
 
-export type ActivityEntry = { id: number; action: string; actor: string; actor_label: string; target: string | null; detail: Record<string, unknown> | null; created_at: string };
+export type ActivityEntry = {
+  id: number;
+  action: string;
+  actor: string;
+  actor_label: string;
+  target: string | null;
+  detail: Record<string, unknown> | null;
+  created_at: string;
+};
 export type ActivityPage = { entries: ActivityEntry[]; next_before: number | null };
 
-export type ApiRequest = { id: number; operation: string; ok: boolean; error_code: string | null; via: string; credential_id: string; credential_label: string; duration_ms: number; created_at: string };
+export type ApiRequest = {
+  id: number;
+  operation: string;
+  ok: boolean;
+  error_code: string | null;
+  via: string;
+  credential_id: string;
+  credential_label: string;
+  duration_ms: number;
+  created_at: string;
+};
 export type RequestsPage = { requests: ApiRequest[]; next_before: number | null };
 export type RequestDetail = { request: ApiRequest & { has_body: boolean; revealed: boolean; request: unknown; response: unknown } };
 
@@ -206,11 +296,76 @@ export type BroadcastBase = {
   created_at: string;
 };
 export type BroadcastRow = BroadcastBase & { recipients: number; sent: number; failed: number; skipped: number; pending: number };
-export type BroadcastStats = { recipients: number; pending: number; sent: number; delivered: number; read: number; failed: number; skipped: number; replied: number; opted_out: number; rates: Rates };
-export type Recipient = { wa_id: string; customer_id: string | null; status: string; batch: string | null; reason: string | null; detail: string | null; message_id: string | null; sent_at: string | null };
+export type BroadcastStats = {
+  recipients: number;
+  pending: number;
+  sent: number;
+  delivered: number;
+  read: number;
+  failed: number;
+  skipped: number;
+  replied: number;
+  opted_out: number;
+  rates: Rates;
+};
+export type Recipient = {
+  wa_id: string;
+  customer_id: string | null;
+  status: string;
+  batch: string | null;
+  reason: string | null;
+  detail: string | null;
+  message_id: string | null;
+  sent_at: string | null;
+};
 export type BroadcastDetail = {
   broadcast: BroadcastBase & { stats: BroadcastStats; test_batch?: BroadcastStats; preflight?: { warnings: string[] } };
   actions: { pause: boolean; resume: boolean; cancel: boolean };
   recipients: { items: Recipient[]; next_after: number | null };
   not_sent: Recipient[];
+};
+
+// ── Templates and analytics ──
+
+export type TemplateComponent = {
+  type: string;
+  format?: string;
+  text?: string;
+  buttons?: { type: string; text?: string; url?: string; phone_number?: string }[];
+};
+export type Template = {
+  id: string;
+  name: string;
+  language: string;
+  category: string;
+  status: string;
+  quality_score: string | null;
+  rejected_reason: string | null;
+  parameter_format: string | null;
+  components: TemplateComponent[];
+  waba: { id: string; name: string | null };
+  numbers: { phone_number_id: string; display_phone_number: string | null }[];
+};
+export type Templates = {
+  templates: Template[];
+  total: number;
+  wabas: { id: string; name: string | null }[];
+  unavailable: { waba_id: string; name: string | null; message: string }[];
+};
+
+type Counts = { sent: number; delivered: number; read: number; failed: number; replied: number; opted_out: number; rates: Rates };
+export type Analytics = {
+  window_days: number;
+  totals: Counts & { received: number };
+  daily: { date: string; sent: number; delivered: number; read: number; failed: number; received: number }[];
+  numbers: {
+    phone_number_id: string;
+    display_phone_number: string | null;
+    verified_name: string | null;
+    quality_rating: "GREEN" | "YELLOW" | "RED" | null;
+    messaging_limit: string | null;
+    marketing_paused: string | null;
+    totals: Counts | null;
+  }[];
+  templates: (Counts & { template: string; category: string | null; meta_quality: string | null })[];
 };
