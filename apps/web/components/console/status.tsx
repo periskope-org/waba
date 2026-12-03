@@ -45,3 +45,28 @@ export const tierLabel = (t: string | null) => {
   if (!m) return t;
   return m[1] === "UNLIMITED" ? "Unlimited" : `${m[1]!.replace("K", ",000")} / day`;
 };
+
+const words = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
+
+/** Meta's review of the display name. */
+export const nameStatus = (s: string | null): [Tone, string] =>
+  !s ? ["muted", "—"] : s === "APPROVED" ? ["ok", "Approved"] : [s.includes("DECLINED") || s.includes("REJECT") ? "bad" : "info", words(s)];
+
+const DELIVERY: Record<string, [Tone, string]> = { succeeded: ["ok", "Delivered"], failed: ["bad", "Failed"], pending: ["warn", "Retrying"], cancelled: ["muted", "Cancelled"] };
+export const deliveryStatus = (s: string) => DELIVERY[s] ?? (["muted", s] as [Tone, string]);
+
+const BROADCAST: Record<string, [Tone, string]> = {
+  draft: ["muted", "Draft"],
+  scheduled: ["info", "Scheduled"],
+  testing: ["info", "Testing"],
+  awaiting_approval: ["warn", "Waiting for go-ahead"],
+  running: ["ok", "Sending"],
+  paused: ["warn", "Paused"],
+  completed: ["muted", "Completed"],
+  cancelled: ["muted", "Cancelled"],
+};
+export const broadcastStatus = (s: string, pausedBy?: string | null): [Tone, string] =>
+  s === "paused" && pausedBy === "system" ? ["bad", "Paused automatically"] : (BROADCAST[s] ?? ["muted", s]);
+
+const RECIPIENT: Record<string, Tone> = { pending: "muted", sending: "info", sent: "info", delivered: "ok", read: "ok", failed: "bad", skipped: "muted" };
+export const recipientStatus = (s: string): [Tone, string] => [RECIPIENT[s] ?? "muted", s.charAt(0).toUpperCase() + s.slice(1)];
