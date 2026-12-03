@@ -40,13 +40,15 @@ describe("console sign-in links", () => {
     expect(ok.status).toBe(303);
     expect(ok.headers.get("location")).toBe("/app");
     expect(ok.headers.get("set-cookie")).toMatch(/wss_/);
-    expect((await useLink(tokenOf(r.url))).status).toBe(400);
+    const again = await useLink(tokenOf(r.url));
+    expect(again.status).toBe(303);
+    expect(again.headers.get("location")).toMatch(/^\/login\?error=/);
   });
 
   it("expires after 10 minutes", async () => {
     const r = (await requestConsoleLink(t.ctx, { ...actor, userId }, {})) as { url: string };
     t.advance(11 * 60_000);
-    expect((await useLink(tokenOf(r.url))).status).toBe(400);
+    expect((await useLink(tokenOf(r.url))).headers.get("location")).toMatch(/^\/login\?error=/);
   });
 
   it("emails members when the connection is an API key, and says the same for strangers", async () => {

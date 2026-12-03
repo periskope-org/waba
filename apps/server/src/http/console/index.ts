@@ -148,7 +148,7 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new workspaces on
       const l = await consumeLoginLink(ctx, String(req.body.token ?? ""));
       await startSession(req, res, l.email, l.workspaceId, "link", "/app");
     } catch (e) {
-      html(res, loginForm({ error: e instanceof AppError ? e.message : "That link didn't work. Sign in with your email." }), 400);
+      res.redirect(303, `/login?error=${encodeURIComponent(e instanceof AppError ? e.message : "That link didn't work. Sign in with your email.")}`);
     }
   });
 
@@ -226,7 +226,7 @@ ${inviteOnly ? `<label class="field"><span>Invite code <small>(new workspaces on
       const acct = await team.resolveWorkspace(ctx, g.email, { name: undefined, via: "google" });
       await startSession(req, res, g.email, acct.id, "google", g.next);
     } catch (e) {
-      html(res, loginForm({ error: e instanceof AppError ? e.message : "Google sign-in failed. Try again, or use an email code." }), 400);
+      res.redirect(303, `/login?error=${encodeURIComponent(e instanceof AppError ? e.message : "Google sign-in failed. Try again, or use an email code.")}`);
     }
   });
 
