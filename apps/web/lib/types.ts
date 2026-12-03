@@ -80,7 +80,8 @@ export type Home = {
     steps: SetupStep[];
     note: string;
   };
-  suggestions: { text: string; hot: boolean }[];
+  /** What to do next, worked out on every load. Each card opens the assistant with `prompt`. */
+  suggestions: { kind: "urgent" | "next" | "idea"; title: string; detail: string; prompt: string }[];
 };
 
 export type Message = {

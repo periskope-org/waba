@@ -1,5 +1,6 @@
 "use client";
 
+import { Mark } from "@/components/brand/logo";
 import { AgentToggle } from "@/components/console/agent/agent-panel";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -187,7 +188,7 @@ function WorkspaceSwitcher({ me }: { me: Me }) {
 function UserFooter({ me }: { me: Me }) {
   const userLabel = me.user.name ?? me.user.email;
   return (
-    <div className="flex items-center gap-1 border-t p-2">
+    <div className="flex items-center gap-1 p-2">
       <DropdownMenu>
         <DropdownMenuTrigger className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
           <Avatar className="size-7">
@@ -207,8 +208,12 @@ function UserFooter({ me }: { me: Me }) {
 export function Sidebar({ me }: { me: Me }) {
   const path = usePathname();
   return (
-    <aside aria-label="Console" className="sticky top-0 z-20 hidden h-svh w-60 shrink-0 flex-col border-r bg-sidebar md:flex">
-      <div className="p-2">
+    <aside aria-label="Console" className="sticky top-0 z-20 hidden h-svh w-60 shrink-0 flex-col md:flex">
+      <div className="space-y-2 p-2">
+        <Link href="/app" className="flex h-9 items-center gap-2 px-2 text-[15px] font-semibold tracking-tight" aria-label="waba.cloud home">
+          <Mark />
+          waba.cloud
+        </Link>
         <WorkspaceSwitcher me={me} />
       </div>
       <nav aria-label="Console" className="flex-1 overflow-y-auto px-2 pt-2 pb-4">

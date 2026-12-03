@@ -6,7 +6,6 @@ import {
   FileText,
   Home,
   KeyRound,
-  Megaphone,
   Phone,
   Plug,
   ScrollText,
@@ -30,18 +29,29 @@ export type NavSection = { key: string; label: string; icon: LucideIcon; descrip
 export const NAV: NavSection[] = [
   { key: "home", label: "Home", icon: Home, href: "/app", exact: true, description: "Your numbers, today's traffic and anything that needs a look." },
   {
-    key: "broadcasts",
-    label: "Broadcasts",
-    icon: Megaphone,
-    href: "/app/broadcasts",
-    description: "One template to many people, paced and watched for opt-outs.",
-  },
-  {
     key: "templates",
     label: "Templates",
     icon: FileText,
     href: "/app/templates",
     description: "Every message template on your WhatsApp accounts, with its review status.",
+  },
+  {
+    key: "connectors",
+    label: "Connectors",
+    icon: Plug,
+    href: "/app/mcp",
+    description: "Connect AI apps over MCP, call the API with a key, or get events by webhook.",
+    groups: [
+      {
+        label: "Connect",
+        icon: Cable,
+        items: [
+          { href: "/app/api", label: "API", icon: KeyRound, description: "API keys for servers and scripts." },
+          { href: "/app/mcp", label: "MCP", icon: Sparkles, description: "Add waba.cloud to Claude, ChatGPT, Cursor and other AI apps." },
+          { href: "/app/webhooks", label: "Webhooks", icon: Webhook, description: "WhatsApp events delivered to your server." },
+        ],
+      },
+    ],
   },
   {
     key: "insights",
@@ -63,24 +73,6 @@ export const NAV: NavSection[] = [
         icon: ShieldOff,
         items: [
           { href: "/app/blocklist", label: "Blocklist", icon: ShieldOff, description: "People your numbers won't message: opt-outs, blocks and imports." },
-        ],
-      },
-    ],
-  },
-  {
-    key: "connectors",
-    label: "Connectors",
-    icon: Plug,
-    href: "/app/mcp",
-    description: "Connect AI apps over MCP, call the API with a key, or get events by webhook.",
-    groups: [
-      {
-        label: "Connect",
-        icon: Cable,
-        items: [
-          { href: "/app/api", label: "API", icon: KeyRound, description: "API keys for servers and scripts." },
-          { href: "/app/mcp", label: "MCP", icon: Sparkles, description: "Add waba.cloud to Claude, ChatGPT, Cursor and other AI apps." },
-          { href: "/app/webhooks", label: "Webhooks", icon: Webhook, description: "WhatsApp events delivered to your server." },
         ],
       },
     ],

@@ -211,28 +211,71 @@ function device(ua: string | null) {
   return os ? `${b} on ${os}` : b;
 }
 
+/**
+ * Home's right column: what to do next, as cards. Each opens the console assistant with `prompt`.
+ * `urgent` is something wrong, `next` is the next setup step, `idea` is something worth trying.
+ * Worked out fresh on every load, so it only ever shows what matters now.
+ */
 interface Suggestion {
-  text: string;
-  hot: boolean;
+  kind: "urgent" | "next" | "idea";
+  title: string;
+  detail: string;
+  prompt: string;
 }
+const WHO_DOES = { agent: "The assistant can do this with you.", human: "This one needs you.", meta: "Waiting on Meta." } as const;
 function suggest(nums: Overview[], failing: Endpoint[], restricted: boolean, st: setup.SetupStatus): Suggestion[] {
   const out: Suggestion[] = [];
-  if (!st.complete && st.next)
-    out.push({ text: `Continue setting up WhatsApp on waba.cloud and take me through the next step (${st.next.title.toLowerCase()}).`, hot: true });
-  if (restricted) out.push({ text: "Why is my waba.cloud account restricted, and what should I change?", hot: true });
+  if (restricted)
+    out.push({
+      kind: "urgent",
+      title: "Your account is restricted",
+      detail: "Meta limited what this account can do.",
+      prompt: "Why is my waba.cloud account restricted, and what should I change?",
+    });
   for (const e of failing.slice(0, 1))
-    out.push({ text: `My webhook to ${hostOf(e.url)} is failing. Look at the recent deliveries and tell me why.`, hot: true });
+    out.push({
+      kind: "urgent",
+      title: `Webhook ${hostOf(e.url)} ${e.status === "disabled" ? "was turned off" : "is failing"}`,
+      detail: `${e.consecutiveFailures} failed deliveries in a row.`,
+      prompt: `My webhook to ${hostOf(e.url)} is failing. Look at the recent deliveries and tell me why.`,
+    });
   for (const n of nums.filter((x) => x.metaQualityRating === "RED" || x.metaQualityRating === "YELLOW" || x.marketingPausedReason).slice(0, 1))
-    out.push({ text: `The quality of ${n.displayPhoneNumber ?? "my number"} dropped. What caused it and how do I recover?`, hot: true });
+    out.push({
+      kind: "urgent",
+      title: `${n.displayPhoneNumber ?? "A number"}: quality is ${n.metaQualityRating === "RED" ? "low" : "medium"}`,
+      detail: "Find out what caused it and how to recover.",
+      prompt: `The quality of ${n.displayPhoneNumber ?? "my number"} dropped. What caused it and how do I recover?`,
+    });
+  if (!st.complete && st.next)
+    out.push({
+      kind: "next",
+      title: st.next.title,
+      detail: WHO_DOES[st.next.who as keyof typeof WHO_DOES] ?? "",
+      prompt: `Continue setting up WhatsApp on waba.cloud and take me through the next step (${st.next.title.toLowerCase()}).`,
+    });
   if (!nums.length) {
-    if (st.complete || !st.next) out.push({ text: "Connect a WhatsApp number to my waba.cloud account.", hot: false });
-    out.push({ text: "Connect my existing WhatsApp Business app number and keep using the app.", hot: false });
+    if (st.complete || !st.next)
+      out.push({
+        kind: "next",
+        title: "Connect a WhatsApp number",
+        detail: "A new number, or the one on your WhatsApp Business app.",
+        prompt: "Connect a WhatsApp number to my waba.cloud account.",
+      });
   } else {
-    out.push({ text: "Send a test message to my own WhatsApp number.", hot: false });
-    out.push({ text: "Create an order confirmation template and submit it for approval.", hot: false });
-    out.push({ text: "Summarise yesterday's conversations and list anyone waiting on a reply.", hot: false });
+    out.push({
+      kind: "idea",
+      title: "Send yourself a test message",
+      detail: "Check a number end to end.",
+      prompt: "Send a test message to my own WhatsApp number.",
+    });
+    out.push({
+      kind: "idea",
+      title: "Who's waiting on a reply?",
+      detail: "A summary of yesterday's conversations.",
+      prompt: "Summarise yesterday's conversations and list anyone waiting on a reply.",
+    });
   }
-  return out.slice(0, 4);
+  return out.slice(0, 5);
 }
 
 // ─────────────────────────── input schemas ───────────────────────────
