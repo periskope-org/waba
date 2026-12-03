@@ -4,8 +4,24 @@ resource "google_compute_global_address" "lb" {
   name = "waba-lb"
 }
 
+locals {
+  # Every Cloud Run service behind the load balancer: api, events, web, docs.
+  lb_services = merge(google_cloud_run_v2_service.svc, google_cloud_run_v2_service.front)
+
+  # Paths on waba.cloud that the API server answers; everything else is the Next.js site.
+  site_api_paths = [
+    "/api/*",
+    "/login/google", "/login/google/*",
+    "/login/state.json", "/login/email.json", "/login/code.json", "/login/link",
+    "/logout",
+    "/status.json", "/status.md", "/globe.json",
+    "/llms.txt", "/index.md", "/setup.md", "/privacy.md", "/terms.md", "/docs.md",
+    "/cookbook", "/cookbook.md", "/cookbook/*",
+  ]
+}
+
 resource "google_compute_region_network_endpoint_group" "neg" {
-  for_each              = google_cloud_run_v2_service.svc
+  for_each              = local.lb_services
   name                  = "${each.value.name}-neg"
   region                = var.region
   network_endpoint_type = "SERVERLESS"
@@ -65,7 +81,7 @@ resource "google_compute_security_policy" "edge" {
 
 resource "google_compute_backend_service" "svc" {
   for_each              = google_compute_region_network_endpoint_group.neg
-  name                  = "${google_cloud_run_v2_service.svc[each.key].name}-backend"
+  name                  = "${local.lb_services[each.key].name}-backend"
   load_balancing_scheme = "EXTERNAL_MANAGED"
   protocol              = "HTTPS"
   security_policy       = google_compute_security_policy.edge.id
@@ -80,8 +96,16 @@ resource "google_compute_url_map" "https" {
   name            = "waba-https"
   default_service = google_compute_backend_service.svc["api"].id
   host_rule {
-    hosts        = [var.site_domain, var.api_domain]
+    hosts        = [var.api_domain]
     path_matcher = "main"
+  }
+  host_rule {
+    hosts        = [var.site_domain]
+    path_matcher = "site"
+  }
+  host_rule {
+    hosts        = [var.docs_domain]
+    path_matcher = "docs"
   }
   path_matcher {
     name            = "main"
@@ -91,6 +115,22 @@ resource "google_compute_url_map" "https" {
       service = google_compute_backend_service.svc["events"].id
     }
   }
+  path_matcher {
+    name            = "site"
+    default_service = google_compute_backend_service.svc["web"].id
+    path_rule {
+      paths   = ["/webhooks/meta", "/webhooks/meta/*"]
+      service = google_compute_backend_service.svc["events"].id
+    }
+    path_rule {
+      paths   = local.site_api_paths
+      service = google_compute_backend_service.svc["api"].id
+    }
+  }
+  path_matcher {
+    name            = "docs"
+    default_service = google_compute_backend_service.svc["docs"].id
+  }
 }
 
 resource "google_compute_managed_ssl_certificate" "certs" {
@@ -99,10 +139,17 @@ resource "google_compute_managed_ssl_certificate" "certs" {
   lifecycle { create_before_destroy = true }
 }
 
+# docs.waba.cloud gets its own certificate so the live one is never replaced while a new one provisions.
+resource "google_compute_managed_ssl_certificate" "docs" {
+  name = "waba-docs-cert"
+  managed { domains = [var.docs_domain] }
+  lifecycle { create_before_destroy = true }
+}
+
 resource "google_compute_target_https_proxy" "https" {
   name             = "waba-https"
   url_map          = google_compute_url_map.https.id
-  ssl_certificates = [google_compute_managed_ssl_certificate.certs.id]
+  ssl_certificates = [google_compute_managed_ssl_certificate.certs.id, google_compute_managed_ssl_certificate.docs.id]
 }
 
 resource "google_compute_global_forwarding_rule" "https" {

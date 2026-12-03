@@ -64,3 +64,20 @@ variable "meta_app_secret_ready" {
   default     = false
   description = "Set true after adding a version to the meta-app-secret secret."
 }
+
+variable "docs_domain" {
+  type    = string
+  default = "docs.waba.cloud"
+}
+
+variable "web_image" {
+  description = "Image for the Next.js site and console (apps/web). CI deploys new ones."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
+variable "docs_image" {
+  description = "Image for the docs site (apps/docs). CI deploys new ones."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
