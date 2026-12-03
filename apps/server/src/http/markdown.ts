@@ -1,12 +1,12 @@
 /**
- * The agent-readable site: the same content the website (apps/web) and docs (apps/docs) show people,
+ * The agent-readable site: the same content the website (apps/web) shows people,
  * as markdown (Accept: text/markdown, /index.md, /llms.txt, /setup.md, /cookbook/<name>.md, ...).
- * People who open one of these paths in a browser are redirected to the website or the docs.
+ * People who open one of these paths in a browser are redirected to the same page on the website.
  */
 import type { Express, Request, Response } from "express";
 import type { Config } from "../config.js";
 import { COOKBOOKS, cookbookIndexMarkdown } from "../mcp/cookbooks.js";
-import { mcpUrl, siteOrigin, docsOrigin } from "../config.js";
+import { mcpUrl, siteOrigin } from "../config.js";
 import { REPO } from "./theme.js";
 import type { ToolDef } from "../mcp/kit.js";
 import { apiReferenceMarkdown } from "../mcp/catalog.js";
@@ -68,8 +68,6 @@ const CLIENTS: Client[] = [
 
 /** A page on the website (waba.cloud). */
 const siteUrl = (cfg: Config, path: string) => `${siteOrigin(cfg)}${path}`;
-/** A page on the docs site (waba.cloud/docs). */
-const docsUrl = (cfg: Config, path: string) => `${docsOrigin(cfg)}${path}`;
 
 /** The one-prompt setup: people paste this into their AI, which reads /setup.md and walks them through. */
 export const setupPrompt = (cfg: Config) => `Read ${siteUrl(cfg, "/setup.md")} and help me set up WhatsApp with waba.cloud.`;
@@ -152,7 +150,7 @@ export function homeMarkdown(cfg: Config) {
 WhatsApp Cloud API for developers and their AI agents, over MCP or HTTP. Free to use, open source. You pay Meta directly, per message. Your agent does the work; you see everything in the console at ${siteUrl(cfg, "/login")}. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
 
 MCP server: \`${mcp}\`
-HTTP API: \`POST ${new URL(cfg.PUBLIC_URL).origin}/v1/<tool>\` with an API key. Reference: ${docsUrl(cfg, "/api")}
+HTTP API: \`POST ${new URL(cfg.PUBLIC_URL).origin}/v1/<tool>\` with an API key. Reference: ${siteUrl(cfg, "/docs/api")}
 
 ## Connect
 
@@ -171,7 +169,7 @@ ${COOKBOOKS.map((c) => `- [${c.title}](${siteUrl(cfg, `/cookbook/${c.name}.md`)}
 
 ## Links
 
-- API reference: ${docsUrl(cfg, "/api")}
+- API reference: ${siteUrl(cfg, "/docs/api")}
 - Status: ${siteUrl(cfg, "/status")}
 - Code: ${REPO} (AGPL-3.0)
 - Support: support@waba.cloud
@@ -191,10 +189,9 @@ waba.cloud is the WhatsApp Cloud API as a set of tools. Your AI agent uses them 
 
 ## Start here
 
-- **[Docs](${docsUrl(cfg, "/")})**: guides and the full reference at waba.cloud/docs.
-- **[Set up with your AI](${docsUrl(cfg, "/setup-with-your-ai")})**: paste one prompt into Claude, ChatGPT or Grok and it walks you through connecting a number.
-- **[API reference](${docsUrl(cfg, "/api")})**: every tool with its parameters, required scope and an example request.
-- **[Cookbooks](${siteUrl(cfg, "/cookbook.md")})**: step-by-step playbooks for support inboxes, order updates, broadcasts and more.
+- **[Set up with your AI](${siteUrl(cfg, "/setup")})**: paste one prompt into Claude, ChatGPT or Grok and it walks you through connecting a number.
+- **[API reference](${siteUrl(cfg, "/docs/api")})**: every tool with its parameters, required scope and an example request.
+- **[Cookbooks](${siteUrl(cfg, "/cookbook")})**: step-by-step playbooks for support inboxes, order updates, broadcasts and more.
 - **[Status](${siteUrl(cfg, "/status")})**: live uptime and incidents.
 
 ## Two ways in
@@ -306,16 +303,6 @@ We may change these terms or the service. We'll update the date above, and email
 `;
 }
 
-/** Docs page (on waba.cloud/docs) that replaces each cookbook. */
-const COOKBOOK_GUIDES: Record<string, string> = {
-  campaigns: "/guides/broadcasts",
-  templates: "/guides/templates",
-  formatting: "/guides/send-messages",
-  "number-health": "/guides/quality-and-limits",
-  replies: "/guides/handle-replies",
-  "re-engagement": "/guides/broadcasts",
-};
-
 export function wantsMarkdown(req: Request) {
   if (req.query.format === "md") return true;
   return req.accepts(["text/html", "text/markdown", "text/plain"]) !== "text/html" && !!req.get("accept");
@@ -330,17 +317,16 @@ export const queryOf = (req: Request) => {
 export function mountMarkdown(app: Express, cfg: Config, tools: Map<string, ToolDef<any>>) {
   const apiMd = apiReferenceMarkdown(tools, new URL(cfg.PUBLIC_URL).origin, mcpUrl(cfg));
   const site = (path: string) => () => siteUrl(cfg, path);
-  const docs = (path: string) => () => docsUrl(cfg, path);
   /** Path → its markdown, and where a browser goes instead. */
   const pages: Record<string, { md: () => string; html: () => string }> = {
     "/": { md: () => homeMarkdown(cfg), html: site("/") },
     "/privacy": { md: privacyMarkdown, html: site("/privacy") },
     "/terms": { md: termsMarkdown, html: site("/terms") },
-    "/docs": { md: () => docsMarkdown(cfg), html: docs("/") },
-    "/docs/api": { md: () => apiMd, html: docs("/api") },
-    "/setup": { md: () => setupMarkdown(cfg), html: docs("/setup-with-your-ai") },
-    "/cookbook": { md: () => cookbookIndexMarkdown((p) => siteUrl(cfg, `${p}.md`)), html: docs("/") },
-    ...Object.fromEntries(COOKBOOKS.map((c) => [`/cookbook/${c.name}`, { md: () => c.body, html: docs(COOKBOOK_GUIDES[c.name] ?? "/") }])),
+    "/docs": { md: () => docsMarkdown(cfg), html: site("/docs") },
+    "/docs/api": { md: () => apiMd, html: site("/docs/api") },
+    "/setup": { md: () => setupMarkdown(cfg), html: site("/setup") },
+    "/cookbook": { md: () => cookbookIndexMarkdown((p) => siteUrl(cfg, p)), html: site("/cookbook") },
+    ...Object.fromEntries(COOKBOOKS.map((c) => [`/cookbook/${c.name}`, { md: () => c.body, html: site(`/cookbook/${c.name}`) }])),
   };
   const sendMd = (res: Response, md: string) => {
     res.type("text/markdown; charset=utf-8").set("cache-control", "public, max-age=300").send(md);

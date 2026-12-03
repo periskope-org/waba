@@ -58,24 +58,11 @@ export const GROUPS: [string, RegExp][] = [
 ];
 export const groupOf = (name: string) => GROUPS.find(([, re]) => re.test(name))?.[0] ?? "Other";
 
-/** Page of each group on waba.cloud/docs (/api/<slug>); scripts/gen-api-docs.ts writes them. */
-export const GROUP_SLUGS: Record<string, string> = {
-  "Workspace, console and API keys": "workspace",
-  "Setup and onboarding": "setup",
-  "WhatsApp accounts and numbers": "numbers",
-  Templates: "templates",
-  "Messages and media": "messages",
-  "Contacts, consent and do-not-contact": "contacts",
-  Broadcasts: "broadcasts",
-  Quality: "quality",
-  "Events and webhooks": "events-and-webhooks",
-  Other: "other",
-};
-/** A tool's section on waba.cloud/docs, e.g. /api/messages#message_send. */
-export const apiDocsPath = (name: string) => `/api/${GROUP_SLUGS[groupOf(name)]}#${name}`;
-
-/** Anchor for a tool's section in the markdown reference. */
+/** Anchor for a tool's section in the reference (its heading's id). */
 export const anchor = (name: string) => name.replace(/_/g, "-");
+
+/** A tool's section in the API reference under the docs, e.g. /api#message-send. */
+export const apiDocsPath = (name: string) => `/api#${anchor(name)}`;
 
 /** Hand-written example bodies for tools where a generated one would be unhelpful. */
 const EXAMPLES: Record<string, object> = {

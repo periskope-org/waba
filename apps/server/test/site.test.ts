@@ -28,7 +28,7 @@ describe("site", () => {
       expect(md.startsWith("# waba.cloud")).toBe(true);
       expect(md).toContain("http://localhost:8080/mcp");
       expect(md).toContain("/setup.md");
-      expect(md).toContain("https://waba.cloud/docs/api");
+      expect(md).toContain("http://localhost:8080/docs/api");
       expect(md).toContain("http://localhost:8080/login");
     }
     for (const p of ["/privacy", "/terms", "/docs", "/docs/api", "/setup"]) {
@@ -44,13 +44,13 @@ describe("site", () => {
     expect(setup).toContain("onboarding_start");
     expect(setup).toContain("http://localhost:8080/mcp");
     const docs = await (await fetch(base + "/docs.md")).text();
-    expect(docs).toContain("https://waba.cloud/docs/setup-with-your-ai");
-    expect(docs).not.toMatch(/localhost:8080\/docs/);
+    expect(docs).toContain("http://localhost:8080/setup");
+    expect(docs).toContain("http://localhost:8080/cookbook");
     expect((await fetch(base + "/robots.txt")).status).toBe(200);
     expect((await fetch(base + "/globe.json")).status).toBe(404);
   });
 
-  it("redirects people to the website and the docs, keeping the query", async () => {
+  it("redirects people to the same page on the website, keeping the query", async () => {
     const table: [string, string][] = [
       ["/", "http://localhost:8080/"],
       ["/privacy", "http://localhost:8080/privacy"],
@@ -60,13 +60,12 @@ describe("site", () => {
       ["/login/link/wsl_abc", "http://localhost:8080/login/link/wsl_abc"],
       ["/app", "http://localhost:8080/app"],
       ["/app/logs/webhooks?status=failed", "http://localhost:8080/app/logs/webhooks?status=failed"],
-      ["/docs", "https://waba.cloud/docs/"],
-      ["/docs/api", "https://waba.cloud/docs/api"],
-      ["/setup?ref=x", "https://waba.cloud/docs/setup-with-your-ai?ref=x"],
-      ["/cookbook", "https://waba.cloud/docs/"],
-      ["/cookbook/campaigns", "https://waba.cloud/docs/guides/broadcasts"],
-      ["/cookbook/number-health", "https://waba.cloud/docs/guides/quality-and-limits"],
-      ["/cookbook/replies", "https://waba.cloud/docs/guides/handle-replies"],
+      ["/docs", "http://localhost:8080/docs"],
+      ["/docs/api", "http://localhost:8080/docs/api"],
+      ["/setup?ref=x", "http://localhost:8080/setup?ref=x"],
+      ["/cookbook", "http://localhost:8080/cookbook"],
+      ["/cookbook/campaigns", "http://localhost:8080/cookbook/campaigns"],
+      ["/cookbook/number-health", "http://localhost:8080/cookbook/number-health"],
     ];
     for (const [from, to] of table) {
       const r = await html(from);
@@ -76,13 +75,13 @@ describe("site", () => {
     expect((await html("/login.md")).headers.get("location")).toBe("/setup.md");
   });
 
-  it("takes the docs origin from DOCS_URL", async () => {
-    const t2 = await makeCtx({ DOCS_URL: "https://docs.example.test" });
+  it("follows SITE_URL for the website and docs links", async () => {
+    const t2 = await makeCtx({ SITE_URL: "https://site.example.test" });
     let s!: Server;
     await new Promise<void>((r) => (s = buildApp(t2.ctx).listen(0, () => r())));
     const b = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
-    expect((await fetch(b + "/docs/api", { headers: { accept: "text/html" }, redirect: "manual" })).headers.get("location")).toBe("https://docs.example.test/api");
-    expect(await (await fetch(b + "/llms.txt")).text()).toContain("https://docs.example.test/api");
+    expect((await fetch(b + "/docs/api", { headers: { accept: "text/html" }, redirect: "manual" })).headers.get("location")).toBe("https://site.example.test/docs/api");
+    expect(await (await fetch(b + "/llms.txt")).text()).toContain("https://site.example.test/docs/api");
     await new Promise<void>((r) => s.close(() => r()));
     await t2.close();
   });
@@ -99,7 +98,7 @@ describe("site", () => {
   it("publishes the cookbooks as markdown", async () => {
     const index = await (await fetch(base + "/cookbook.md")).text();
     expect(index).toContain("waba://cookbook/campaigns");
-    expect(index).toContain("http://localhost:8080/cookbook/campaigns.md");
+    expect(index).toContain("http://localhost:8080/cookbook/campaigns");
     expect(await (await fetch(base + "/cookbook", { headers: { accept: "text/markdown" } })).text()).toBe(index);
     for (const name of ["campaigns", "templates", "formatting", "number-health", "replies", "re-engagement"]) {
       for (const r of [await fetch(base + `/cookbook/${name}.md`), await fetch(base + `/cookbook/${name}`, { headers: { accept: "text/markdown" } })]) {

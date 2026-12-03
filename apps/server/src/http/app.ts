@@ -42,7 +42,7 @@ export function buildApp(ctx: Ctx) {
   app.get(["/favicon.ico", "/apple-touch-icon.png"], (req, res) => res.sendFile(req.path.slice(1), { root: BRAND_DIR, maxAge: "7d" }));
   // The console's JSON API (session cookie), used by the Next.js app.
   app.use("/api/console", consoleApiRouter(ctx));
-  // Markdown for agents; browsers are redirected to the website (apps/web) or the docs (apps/docs).
+  // Markdown for agents; browsers are redirected to the same page on the website (apps/web).
   mountMarkdown(app, ctx.cfg, toolCatalog(ctx));
   mountStatus(app, ctx);
   mountAuth(app, ctx);
