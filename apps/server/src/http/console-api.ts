@@ -73,6 +73,20 @@ export function sameOrigin(req: Request) {
 
 const isJson = (req: Request) => (req.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase() === "application/json";
 
+/** Session cookie auth plus the JSON + same-origin rule for mutations. Sets res.locals.user. Shared with the assistant (console-agent.ts). */
+export function consoleSession(ctx: Ctx) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const user = await sessions.userFromToken(ctx, cookies(req)[COOKIE]);
+    if (!user) return void res.status(401).json({ error: { code: "unauthenticated", message: "You're signed out. Sign in again." } });
+    res.locals.user = user;
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      if (!isJson(req)) return void res.status(403).json({ error: { code: "forbidden", message: "Send JSON (content-type: application/json)." } });
+      if (!sameOrigin(req)) return void res.status(403).json({ error: { code: "forbidden", message: "Cross-site request." } });
+    }
+    next();
+  };
+}
+
 // ─────────────────────────── shapes ───────────────────────────
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -172,6 +186,7 @@ function actorLabel(actor: string, labels: Map<string, string>) {
   if (actor === "system") return "waba.cloud";
   const [via, id = ""] = actor.split(/:(.*)/s);
   if (via === "web") return id;
+  if (via === "console_agent") return `${id} (assistant)`;
   if (via === "operator" || via === "admin") return "waba.cloud support";
   return labels.get(id) ?? (via === "api_key" ? "API key" : via === "oauth" ? "AI app" : actor);
 }
@@ -258,16 +273,7 @@ export function consoleApiRouter(ctx: Ctx) {
     next();
   });
 
-  r.use(async (req: Request, res: Response, next: NextFunction) => {
-    const user = await sessions.userFromToken(ctx, cookies(req)[COOKIE]);
-    if (!user) return void res.status(401).json({ error: { code: "unauthenticated", message: "You're signed out. Sign in again." } });
-    res.locals.user = user;
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      if (!isJson(req)) return void res.status(403).json({ error: { code: "forbidden", message: "Send JSON (content-type: application/json)." } });
-      if (!sameOrigin(req)) return void res.status(403).json({ error: { code: "forbidden", message: "Cross-site request." } });
-    }
-    next();
-  });
+  r.use(consoleSession(ctx));
   r.use(json);
 
   const workspacesOf = async (email: string) =>
@@ -451,7 +457,7 @@ export function consoleApiRouter(ctx: Ctx) {
     error_code: x.errorCode,
     via: x.via,
     credential_id: x.credentialId,
-    credential_label: labels.get(x.credentialId) ?? (x.via === "api_key" ? "API key" : "AI app"),
+    credential_label: labels.get(x.credentialId) ?? (x.via === "api_key" ? "API key" : x.via === "console_agent" ? `Assistant (${x.credentialId})` : "AI app"),
     duration_ms: x.durationMs,
     created_at: iso(x.createdAt),
   });
@@ -732,6 +738,12 @@ export function consoleApiRouter(ctx: Ctx) {
     const b = B.invite.parse(req.body);
     const m = await team.inviteMember(ctx, u.workspaceId, u, { email: b.email, role: b.role });
     res.status(201).json({ member: { id: m.id, email: m.email, role: m.role, invited_by: m.invitedBy, joined_at: iso(m.joinedAt), pending: !m.joinedAt, created_at: iso(m.createdAt) } });
+  });
+
+  r.post("/team/:memberId/resend", async (req, res) => {
+    const u = userOf(res);
+    const m = await team.resendInvite(ctx, u.workspaceId, u, String(req.params.memberId));
+    res.json({ resent: m.id, email: m.email });
   });
 
   r.patch("/team/:memberId", async (req, res) => {

@@ -108,6 +108,8 @@ describe("site", () => {
       }
     }
     expect(await (await fetch(base + "/llms.txt")).text()).toContain("/cookbook/number-health.md");
+    expect(await (await fetch(base + "/llms.txt")).text()).toContain("invites your team");
+    expect(await (await fetch(base + "/setup.md")).text()).toContain("`team_invite`");
   });
 
   it("the events app exposes only health and the Meta webhook", async () => {

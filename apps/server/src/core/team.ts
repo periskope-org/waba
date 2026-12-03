@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, isNull, lt } from "drizzle-orm";
-import type { Ctx } from "../context.js";
+import { and, asc, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
+import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { AppError } from "../lib/errors.js";
@@ -99,7 +99,51 @@ export async function listMembers(ctx: Ctx, workspaceId: string): Promise<Member
 
 const canManage = (role: Role) => role === "owner" || role === "admin";
 
-export async function inviteMember(ctx: Ctx, workspaceId: string, by: { email: string; role: Role }, input: { email: string; role: Role }) {
+/**
+ * The person making a team change. `actor` is the audit label: `web:<email>` from the console (the
+ * default), or the tool's actor label (`oauth:<client>`, `console_agent:<email>`) when it came through a tool.
+ */
+export type By = { email: string; role: Role; actor?: string };
+const auditActor = (by: By) => by.actor ?? `web:${by.email}`;
+
+/** The signed-in person behind a tool call, with their role here. Team changes need one: API keys belong to no one. */
+export async function personFor(ctx: Ctx, actor: Actor): Promise<By> {
+  if (!actor.userId) {
+    throw new AppError(
+      "person_required",
+      "Team changes need a signed-in person, and an API key doesn't belong to one.",
+      "Ask an owner or admin to do this in the console (Team), or connect with OAuth as them.",
+      403,
+    );
+  }
+  const [m] = await ctx.db
+    .select({ email: users.email, role: workspaceMembers.role })
+    .from(workspaceMembers)
+    .innerJoin(users, eq(users.id, workspaceMembers.userId))
+    .where(and(eq(workspaceMembers.workspaceId, actor.workspaceId), eq(workspaceMembers.userId, actor.userId)));
+  if (!m) throw new AppError("forbidden", "You're no longer a member of this workspace.", undefined, 403);
+  return { email: m.email, role: m.role as Role, actor: `${actor.via}:${actor.credentialId}` };
+}
+
+/** A member or pending invite, by id (mem_…) or email. */
+export async function findMember(ctx: Ctx, workspaceId: string, idOrEmail: string) {
+  const key = idOrEmail.trim();
+  const m = (await listMembers(ctx, workspaceId)).find((x) => x.id === key || x.email === normEmail(key));
+  if (!m) throw new AppError("not_found", `${key} isn't on this team.`, "Call team_list to see members and pending invites.", 404);
+  return m;
+}
+
+async function sendInvite(ctx: Ctx, workspaceId: string, inviter: string, email: string, role: Role) {
+  const acct = await ctx.db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) });
+  const site = ctx.cfg.PUBLIC_URL.replace("://mcp.", "://");
+  await ctx.mailer.send(
+    email,
+    `${inviter} invited you to ${acct?.name ?? "a workspace"} on ${ctx.cfg.SERVICE_NAME}`,
+    `${inviter} invited you to join ${acct?.name ?? "their workspace"} on ${ctx.cfg.SERVICE_NAME} as ${role === "admin" ? "an admin" : "a member"}.\n\nSign in with this email address to accept:\n${new URL("/login", site).href}\n\nIf you weren't expecting this, you can ignore this email.`,
+  );
+}
+
+export async function inviteMember(ctx: Ctx, workspaceId: string, by: By, input: { email: string; role: Role }) {
   if (!canManage(by.role)) throw new AppError("forbidden", "Only owners and admins can invite people.", undefined, 403);
   const email = normEmail(input.email);
   if (!EMAIL_RE.test(email)) throw new AppError("invalid_email", "That does not look like an email address.");
@@ -111,14 +155,32 @@ export async function inviteMember(ctx: Ctx, workspaceId: string, by: { email: s
   const invitee = (await userFor(ctx, email, { create: true }))!;
   const [row] = await ctx.db.insert(workspaceMembers).values({ id: newId("mem"), workspaceId, userId: invitee.id, role: input.role, invitedBy: `web:${by.email}` }).returning();
   const m: Member = { ...row!, email };
-  const acct = await ctx.db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) });
-  const site = ctx.cfg.PUBLIC_URL.replace("://mcp.", "://");
-  await ctx.mailer.send(
-    email,
-    `${by.email} invited you to ${acct?.name ?? "a workspace"} on ${ctx.cfg.SERVICE_NAME}`,
-    `${by.email} invited you to join ${acct?.name ?? "their workspace"} on ${ctx.cfg.SERVICE_NAME} as ${input.role === "admin" ? "an admin" : "a member"}.\n\nSign in with this email address to accept:\n${new URL("/login", site).href}\n\nIf you weren't expecting this, you can ignore this email.`,
-  );
-  await audit(ctx, workspaceId, `web:${by.email}`, "team.invited", email, { role: input.role });
+  await sendInvite(ctx, workspaceId, by.email, email, input.role);
+  await audit(ctx, workspaceId, auditActor(by), "team.invited", email, { role: input.role });
+  return m;
+}
+
+/** Sends a pending invite's email again. At most once every 10 minutes per invite. */
+export async function resendInvite(ctx: Ctx, workspaceId: string, by: By, memberId: string) {
+  if (!canManage(by.role)) throw new AppError("forbidden", "Only owners and admins can resend invites.", undefined, 403);
+  const m = await target(ctx, workspaceId, memberId);
+  if (m.joinedAt) throw new AppError("already_joined", `${m.email} has already joined.`, "Nothing to resend.", 409);
+  const { auditLog } = schema;
+  const [recent] = await ctx.db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.workspaceId, workspaceId),
+        inArray(auditLog.action, ["team.invited", "team.invite_resent"]),
+        eq(auditLog.target, m.email),
+        gt(auditLog.createdAt, new Date(ctx.now().getTime() - 10 * 60_000)),
+      ),
+    )
+    .limit(1);
+  if (recent) throw new AppError("rate_limited", `The invite to ${m.email} was sent in the last 10 minutes.`, "Wait 10 minutes before sending it again.", 429);
+  await sendInvite(ctx, workspaceId, by.email, m.email, m.role);
+  await audit(ctx, workspaceId, auditActor(by), "team.invite_resent", m.email, { role: m.role });
   return m;
 }
 
@@ -128,16 +190,16 @@ async function target(ctx: Ctx, workspaceId: string, memberId: string) {
   return m;
 }
 
-export async function setRole(ctx: Ctx, workspaceId: string, by: { email: string; role: Role }, memberId: string, role: Role) {
+export async function setRole(ctx: Ctx, workspaceId: string, by: By, memberId: string, role: Role) {
   if (!canManage(by.role)) throw new AppError("forbidden", "Only owners and admins can change roles.", undefined, 403);
   if (role === "owner") throw new AppError("invalid_role", "Ownership can't be transferred here.", "Email support to transfer ownership.");
   const m = await target(ctx, workspaceId, memberId);
   if (m.role === "owner") throw new AppError("forbidden", "The owner's role can't be changed.", undefined, 403);
   await ctx.db.update(workspaceMembers).set({ role }).where(eq(workspaceMembers.id, m.id));
-  await audit(ctx, workspaceId, `web:${by.email}`, "team.role_changed", m.email, { from: m.role, to: role });
+  await audit(ctx, workspaceId, auditActor(by), "team.role_changed", m.email, { from: m.role, to: role });
 }
 
-export async function removeMember(ctx: Ctx, workspaceId: string, by: { email: string; role: Role }, memberId: string) {
+export async function removeMember(ctx: Ctx, workspaceId: string, by: By, memberId: string) {
   const m = await target(ctx, workspaceId, memberId);
   const self = m.email === normEmail(by.email);
   if (!self && !canManage(by.role)) throw new AppError("forbidden", "Only owners and admins can remove people.", undefined, 403);
@@ -148,15 +210,15 @@ export async function removeMember(ctx: Ctx, workspaceId: string, by: { email: s
     .update(schema.sessions)
     .set({ revokedAt: ctx.now() })
     .where(and(eq(schema.sessions.workspaceId, workspaceId), eq(schema.sessions.userId, m.userId), isNull(schema.sessions.revokedAt)));
-  await audit(ctx, workspaceId, `web:${by.email}`, self ? "team.left" : "team.removed", m.email);
+  await audit(ctx, workspaceId, auditActor(by), self ? "team.left" : "team.removed", m.email);
 }
 
-export async function renameWorkspace(ctx: Ctx, workspaceId: string, by: { email: string; role: Role }, name: string) {
+export async function renameWorkspace(ctx: Ctx, workspaceId: string, by: By, name: string) {
   if (!canManage(by.role)) throw new AppError("forbidden", "Only owners and admins can rename the workspace.", undefined, 403);
   const n = name.trim();
   if (!n || n.length > 80) throw new AppError("invalid_name", "Use a name between 1 and 80 characters.");
   await ctx.db.update(workspaces).set({ name: n }).where(eq(workspaces.id, workspaceId));
-  await audit(ctx, workspaceId, `web:${by.email}`, "workspace.renamed", workspaceId, { name: n });
+  await audit(ctx, workspaceId, auditActor(by), "workspace.renamed", workspaceId, { name: n });
 }
 
 export async function recentAudit(ctx: Ctx, workspaceId: string, q: { before?: number; limit?: number }) {

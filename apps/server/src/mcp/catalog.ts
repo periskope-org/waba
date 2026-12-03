@@ -47,6 +47,7 @@ export function toolJson(name: string, def: ToolDef<any>) {
 /** Section of the reference each tool belongs to, by name. Order here is the order on the page. */
 export const GROUPS: [string, RegExp][] = [
   ["Workspace, console and API keys", /^(workspace|console|apikey)_/],
+  ["Team", /^team_/],
   ["Setup and onboarding", /^(setup|onboarding)_/],
   ["WhatsApp accounts and numbers", /^(whatsapp_account|marketing_messages|phone|profile|coex)_/],
   ["Templates", /^template_/],
@@ -80,6 +81,11 @@ const EXAMPLES: Record<string, object> = {
   broadcast_create: { name: "Spring sale, repeat buyers", template_name: "spring_sale", language: "en_US", recipients: [{ wa_id: "+14155550123", body_params: ["Asha"] }] },
   broadcast_add_recipients: { broadcast_id: "bc_06h3fcz2qk9x", recipients: [{ wa_id: "+14155550123", body_params: ["Asha"] }, { wa_id: "+919876543210", body_params: ["Ravi"] }] },
   contact_import_opt_ins: { contacts: [{ wa_id: "+14155550123", source: "checkout_checkbox" }] },
+  team_invite: { email: "jane@acme.com", role: "admin" },
+  team_resend_invite: { member: "jane@acme.com" },
+  team_set_role: { member: "jane@acme.com", role: "member" },
+  team_remove: { member: "jane@acme.com", confirm: true },
+  workspace_rename: { name: "Acme Support" },
 };
 
 const PLACEHOLDER: Record<string, unknown> = {

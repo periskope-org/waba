@@ -196,3 +196,17 @@ describe("console API changes", () => {
     expect((await get("/me")).status).toBe(401);
   });
 });
+
+describe("console API team invites", () => {
+  it("resends a pending invite, at most every 10 minutes", async () => {
+    const inv = await send("POST", "/team/invite", { email: "jane@acme.test", role: "member" });
+    expect(inv.status).toBe(201);
+    const { member } = await inv.json();
+    const soon = await send("POST", `/team/${member.id}/resend`);
+    expect(soon.status).toBe(429);
+    t.advance(11 * 60_000);
+    const ok = await send("POST", `/team/${member.id}/resend`);
+    expect(await ok.json()).toEqual({ resent: member.id, email: "jane@acme.test" });
+    expect(t.mailer.sent.filter((m) => m.to === "jane@acme.test")).toHaveLength(2);
+  });
+});

@@ -89,6 +89,10 @@ describe("API reference", () => {
       expect(md).toContain(`### ${name}\n`);
       expect(md).toContain(`(#${anchor(name)})`);
     }
+    // Team tools have their own section, right after the workspace tools.
+    expect(md).toContain("- **Team:** [team_list](#team-list), [team_invite](#team-invite), [team_resend_invite](#team-resend-invite), [team_set_role](#team-set-role), [team_remove](#team-remove)");
+    expect(md.indexOf("## Team\n")).toBeGreaterThan(md.indexOf("## Workspace, console and API keys\n"));
+    expect(md).toContain("### workspace_rename\n");
     const served = await fetch(`${base}/docs/api.md`);
     expect(served.headers.get("content-type")).toMatch(/markdown/);
     const body = await served.text();

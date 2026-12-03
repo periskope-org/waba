@@ -91,7 +91,7 @@ ${CLIENTS.map((c) => `- **${c.name}:** ${c.steps.map((s) => s.replace(/<[^>]+>/g
 
 In a chat app (Claude, ChatGPT, Grok) you cannot add the connector yourself: give the person the exact clicks above and the URL, and wait until they say it's connected. A terminal agent can run the command, then the person may need to restart or reload it.
 
-Sign-in is by email code. There is no password. Your agent does the work; the person can see everything (numbers, logs, webhooks, API keys, team) in the console. To open it for them, call \`console_login_link\` and give them the link: it signs them straight in. Otherwise they sign in at ${siteUrl(cfg, "/login")}.
+Sign-in is by email code. There is no password. Your agent does the work; the person can see everything (numbers, logs, webhooks, API keys, team) in the console. To open it for them, call \`console_login_link\` and give them the link: it signs them straight in. Otherwise they sign in at ${siteUrl(cfg, "/login")}. To give a teammate access, ask for their email and role (admin or member), then call \`team_invite\`.
 
 ## 2. Follow the setup checklist
 
@@ -147,7 +147,7 @@ export function homeMarkdown(cfg: Config) {
   const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
   return `# waba.cloud
 
-WhatsApp Cloud API for developers and their AI agents, over MCP or HTTP. Free to use, open source. You pay Meta directly, per message. Your agent does the work; you see everything in the console at ${siteUrl(cfg, "/login")}. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
+WhatsApp Cloud API for developers and their AI agents, over MCP or HTTP. Free to use, open source. You pay Meta directly, per message. Your agent does the work; you see everything in the console at ${siteUrl(cfg, "/login")}. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages, receives webhooks and invites your team.
 
 MCP server: \`${mcp}\`
 HTTP API: \`POST ${new URL(cfg.PUBLIC_URL).origin}/v1/<tool>\` with an API key. Reference: ${siteUrl(cfg, "/docs/api")}
