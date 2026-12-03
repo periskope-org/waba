@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'waba.cloud Docs',
     description: 'The WhatsApp Cloud API for developers and their AI agents, over MCP or HTTP.',
-    images: ['/brand/logo-color-512.png'],
+    images: ['/docs/brand/logo-color-512.png'],
     type: 'website',
   },
 };

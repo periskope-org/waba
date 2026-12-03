@@ -1,4 +1,4 @@
-# docs.waba.cloud. Build from the repo root: docker build -f apps/docs/Dockerfile .
+# waba.cloud/docs. Build from the repo root: docker build -f apps/docs/Dockerfile .
 FROM node:24-slim AS build
 WORKDIR /repo
 RUN corepack enable

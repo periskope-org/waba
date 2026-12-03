@@ -7,6 +7,8 @@ const withMDX = createMDX();
 const config = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Served at waba.cloud/docs: the load balancer sends /docs and /docs/* here.
+  basePath: '/docs',
   output: 'standalone',
   // The monorepo root, so the standalone build traces hoisted workspace dependencies.
   outputFileTracingRoot: fileURLToPath(new URL('../..', import.meta.url)),

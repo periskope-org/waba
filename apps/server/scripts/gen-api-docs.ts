@@ -1,5 +1,5 @@
 /**
- * Generates the API reference for docs.waba.cloud (apps/docs/content/docs/api) from the tool catalog,
+ * Generates the API reference for waba.cloud/docs (apps/docs/content/docs/api) from the tool catalog,
  * the same definitions MCP and the HTTP API serve. Run `yarn workspace server gen:docs` after changing
  * a tool; test/docs.test.ts fails while the committed pages are stale.
  */

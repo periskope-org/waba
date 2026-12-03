@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 import { COMPANY, DOCS_URL, REPO_URL, SUPPORT_EMAIL } from "@/lib/config";
 
@@ -22,9 +21,9 @@ export function SiteFooter() {
             <ul className="space-y-2">
               {c.links.map(([label, href]) => (
                 <li key={label}>
-                  <Link href={href} className="text-muted-foreground transition-colors hover:text-foreground">
+                  <a href={href} className="text-muted-foreground transition-colors hover:text-foreground">
                     {label}
-                  </Link>
+                  </a>
                 </li>
               ))}
             </ul>

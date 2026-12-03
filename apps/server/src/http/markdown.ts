@@ -68,7 +68,7 @@ const CLIENTS: Client[] = [
 
 /** A page on the website (waba.cloud). */
 const siteUrl = (cfg: Config, path: string) => `${siteOrigin(cfg)}${path}`;
-/** A page on the docs site (docs.waba.cloud). */
+/** A page on the docs site (waba.cloud/docs). */
 const docsUrl = (cfg: Config, path: string) => `${docsOrigin(cfg)}${path}`;
 
 /** The one-prompt setup: people paste this into their AI, which reads /setup.md and walks them through. */
@@ -191,7 +191,7 @@ waba.cloud is the WhatsApp Cloud API as a set of tools. Your AI agent uses them 
 
 ## Start here
 
-- **[Docs](${docsUrl(cfg, "/")})**: guides and the full reference at docs.waba.cloud.
+- **[Docs](${docsUrl(cfg, "/")})**: guides and the full reference at waba.cloud/docs.
 - **[Set up with your AI](${docsUrl(cfg, "/setup-with-your-ai")})**: paste one prompt into Claude, ChatGPT or Grok and it walks you through connecting a number.
 - **[API reference](${docsUrl(cfg, "/api")})**: every tool with its parameters, required scope and an example request.
 - **[Cookbooks](${siteUrl(cfg, "/cookbook.md")})**: step-by-step playbooks for support inboxes, order updates, broadcasts and more.
@@ -306,7 +306,7 @@ We may change these terms or the service. We'll update the date above, and email
 `;
 }
 
-/** Docs page (on docs.waba.cloud) that replaces each cookbook. */
+/** Docs page (on waba.cloud/docs) that replaces each cookbook. */
 const COOKBOOK_GUIDES: Record<string, string> = {
   campaigns: "/guides/broadcasts",
   templates: "/guides/templates",

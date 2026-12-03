@@ -28,7 +28,7 @@ describe("site", () => {
       expect(md.startsWith("# waba.cloud")).toBe(true);
       expect(md).toContain("http://localhost:8080/mcp");
       expect(md).toContain("/setup.md");
-      expect(md).toContain("https://docs.waba.cloud/api");
+      expect(md).toContain("https://waba.cloud/docs/api");
       expect(md).toContain("http://localhost:8080/login");
     }
     for (const p of ["/privacy", "/terms", "/docs", "/docs/api", "/setup"]) {
@@ -44,7 +44,7 @@ describe("site", () => {
     expect(setup).toContain("onboarding_start");
     expect(setup).toContain("http://localhost:8080/mcp");
     const docs = await (await fetch(base + "/docs.md")).text();
-    expect(docs).toContain("https://docs.waba.cloud/setup-with-your-ai");
+    expect(docs).toContain("https://waba.cloud/docs/setup-with-your-ai");
     expect(docs).not.toMatch(/localhost:8080\/docs/);
     expect((await fetch(base + "/robots.txt")).status).toBe(200);
     expect((await fetch(base + "/globe.json")).status).toBe(404);
@@ -60,13 +60,13 @@ describe("site", () => {
       ["/login/link/wsl_abc", "http://localhost:8080/login/link/wsl_abc"],
       ["/app", "http://localhost:8080/app"],
       ["/app/logs/webhooks?status=failed", "http://localhost:8080/app/logs/webhooks?status=failed"],
-      ["/docs", "https://docs.waba.cloud/"],
-      ["/docs/api", "https://docs.waba.cloud/api"],
-      ["/setup?ref=x", "https://docs.waba.cloud/setup-with-your-ai?ref=x"],
-      ["/cookbook", "https://docs.waba.cloud/"],
-      ["/cookbook/campaigns", "https://docs.waba.cloud/guides/broadcasts"],
-      ["/cookbook/number-health", "https://docs.waba.cloud/guides/quality-and-limits"],
-      ["/cookbook/replies", "https://docs.waba.cloud/guides/handle-replies"],
+      ["/docs", "https://waba.cloud/docs/"],
+      ["/docs/api", "https://waba.cloud/docs/api"],
+      ["/setup?ref=x", "https://waba.cloud/docs/setup-with-your-ai?ref=x"],
+      ["/cookbook", "https://waba.cloud/docs/"],
+      ["/cookbook/campaigns", "https://waba.cloud/docs/guides/broadcasts"],
+      ["/cookbook/number-health", "https://waba.cloud/docs/guides/quality-and-limits"],
+      ["/cookbook/replies", "https://waba.cloud/docs/guides/handle-replies"],
     ];
     for (const [from, to] of table) {
       const r = await html(from);

@@ -5,7 +5,7 @@ RUN corepack enable
 COPY . .
 ARG NEXT_PUBLIC_SITE_URL=https://waba.cloud
 ARG NEXT_PUBLIC_MCP_URL=https://mcp.waba.cloud/mcp
-ARG NEXT_PUBLIC_DOCS_URL=https://docs.waba.cloud
+ARG NEXT_PUBLIC_DOCS_URL=https://waba.cloud/docs
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN yarn workspaces focus web && yarn workspace web build
 

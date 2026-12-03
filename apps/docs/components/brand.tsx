@@ -5,7 +5,7 @@ import { REPO_URL } from '@/lib/source';
 export function BrandMark() {
   return (
     <span className="docs-brand">
-      <Image src="/brand/mark.png" width={24} height={24} alt="" priority />
+      <Image src="/docs/brand/mark.png" width={24} height={24} alt="" priority />
       waba.cloud
       <span className="docs-brand-label">Docs</span>
     </span>

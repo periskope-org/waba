@@ -5,7 +5,7 @@ import { generateApiDocs, mdxText, OUT_DIR } from "../scripts/gen-api-docs.js";
 import { toolCatalog } from "../src/mcp/server.js";
 import { apiDocsPath } from "../src/mcp/catalog.js";
 
-describe("docs.waba.cloud API reference", () => {
+describe("waba.cloud/docs API reference", () => {
   const files = generateApiDocs();
 
   it("is up to date (run `yarn workspace server gen:docs`)", () => {

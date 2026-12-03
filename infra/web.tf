@@ -1,5 +1,5 @@
 # ───────────────────────────── Next.js frontends ─────────────────────────────
-# waba-web: the website, sign-in and console at waba.cloud. waba-docs: docs.waba.cloud.
+# waba-web: the website, sign-in and console at waba.cloud. waba-docs: waba.cloud/docs.
 # They hold no secrets and no database access: the console reads and writes through the API.
 
 locals {

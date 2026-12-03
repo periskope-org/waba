@@ -65,11 +65,6 @@ variable "meta_app_secret_ready" {
   description = "Set true after adding a version to the meta-app-secret secret."
 }
 
-variable "docs_domain" {
-  type    = string
-  default = "docs.waba.cloud"
-}
-
 variable "web_image" {
   description = "Image for the Next.js site and console (apps/web). CI deploys new ones."
   type        = string

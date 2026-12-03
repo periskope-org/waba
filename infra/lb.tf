@@ -103,10 +103,6 @@ resource "google_compute_url_map" "https" {
     hosts        = [var.site_domain]
     path_matcher = "site"
   }
-  host_rule {
-    hosts        = [var.docs_domain]
-    path_matcher = "docs"
-  }
   path_matcher {
     name            = "main"
     default_service = google_compute_backend_service.svc["api"].id
@@ -126,10 +122,10 @@ resource "google_compute_url_map" "https" {
       paths   = local.site_api_paths
       service = google_compute_backend_service.svc["api"].id
     }
-  }
-  path_matcher {
-    name            = "docs"
-    default_service = google_compute_backend_service.svc["docs"].id
+    path_rule {
+      paths   = ["/docs", "/docs/*"]
+      service = google_compute_backend_service.svc["docs"].id
+    }
   }
 }
 
@@ -139,17 +135,11 @@ resource "google_compute_managed_ssl_certificate" "certs" {
   lifecycle { create_before_destroy = true }
 }
 
-# docs.waba.cloud gets its own certificate so the live one is never replaced while a new one provisions.
-resource "google_compute_managed_ssl_certificate" "docs" {
-  name = "waba-docs-cert"
-  managed { domains = [var.docs_domain] }
-  lifecycle { create_before_destroy = true }
-}
 
 resource "google_compute_target_https_proxy" "https" {
   name             = "waba-https"
   url_map          = google_compute_url_map.https.id
-  ssl_certificates = [google_compute_managed_ssl_certificate.certs.id, google_compute_managed_ssl_certificate.docs.id]
+  ssl_certificates = [google_compute_managed_ssl_certificate.certs.id]
 }
 
 resource "google_compute_global_forwarding_rule" "https" {

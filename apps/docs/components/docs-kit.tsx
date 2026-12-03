@@ -56,10 +56,11 @@ export function DocStep({ children, number, title }: { children: ReactNode; numb
 /** A visible success condition inside a step. */
 export function DocCheck({ children }: { children: ReactNode }) {
   return (
-    <p className="docs-check">
+    // A span (styled as a block) so it stays valid HTML when MDX puts it inside a paragraph.
+    <span className="docs-check">
       <Check aria-hidden="true" />
       <span>{children}</span>
-    </p>
+    </span>
   );
 }
 

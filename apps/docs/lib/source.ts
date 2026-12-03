@@ -4,7 +4,7 @@ import { defineDocs } from 'fumadocs-mdx/macro';
 
 import { normalizeLLMMarkdown } from './llm-markdown';
 
-export const SITE_URL = process.env.NEXT_PUBLIC_DOCS_URL ?? 'https://docs.waba.cloud';
+export const SITE_URL = process.env.NEXT_PUBLIC_DOCS_URL ?? 'https://waba.cloud/docs';
 export const MCP_URL = 'https://mcp.waba.cloud/mcp';
 export const CONSOLE_URL = 'https://waba.cloud/login';
 export const REPO_URL = 'https://github.com/periskope-org/waba';

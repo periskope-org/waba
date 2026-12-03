@@ -50,14 +50,14 @@ describe("HTTP API", () => {
     expect(unknown.status).toBe(404);
     const u = (await unknown.json()).error;
     expect(u.code).toBe("unknown_tool");
-    expect(u.hint).toContain("https://docs.waba.cloud/api");
+    expect(u.hint).toContain("https://waba.cloud/docs/api");
 
     const invalid = await call("message_send", { to: 5, surprise: true });
     expect(invalid.status).toBe(400);
     const e = (await invalid.json()).error;
     expect(e.code).toBe("invalid_request");
     expect(e.details.issues.length).toBeGreaterThan(0);
-    expect(e.hint).toBe("See https://docs.waba.cloud/api/messages#message_send.");
+    expect(e.hint).toBe("See https://waba.cloud/docs/api/messages#message_send.");
 
     const scoped = await call("webhook_list", {}, readOnlyKey);
     expect(scoped.status).toBe(403);
@@ -96,6 +96,6 @@ describe("API reference", () => {
     expect(body).toContain("curl http://localhost:8080/v1/message_send");
     const page = await fetch(`${base}/docs/api`, { headers: { accept: "text/html" }, redirect: "manual" });
     expect(page.status).toBe(302);
-    expect(page.headers.get("location")).toBe("https://docs.waba.cloud/api");
+    expect(page.headers.get("location")).toBe("https://waba.cloud/docs/api");
   });
 });

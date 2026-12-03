@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { DOCS_URL } from "@/lib/config";
@@ -18,9 +17,9 @@ export function SiteHeader() {
         <Logo />
         <nav className="hidden items-center gap-1 md:flex">
           {NAV.map((n) => (
-            <Link key={n.label} href={n.href} className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
+            <a key={n.label} href={n.href} className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
               {n.label}
-            </Link>
+            </a>
           ))}
         </nav>
         <div className="flex items-center gap-1">

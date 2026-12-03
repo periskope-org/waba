@@ -1,6 +1,6 @@
 /**
  * The tool catalog as data: JSON Schema for GET /v1/tools, and the API reference (/docs/api.md here,
- * and docs.waba.cloud/api via scripts/gen-api-docs.ts). All are generated from the same definitions MCP serves, so the docs can't drift from the code.
+ * and waba.cloud/docs/api via scripts/gen-api-docs.ts). All are generated from the same definitions MCP serves, so the docs can't drift from the code.
  */
 import { z } from "zod";
 import type { ToolDef } from "./kit.js";
@@ -58,7 +58,7 @@ export const GROUPS: [string, RegExp][] = [
 ];
 export const groupOf = (name: string) => GROUPS.find(([, re]) => re.test(name))?.[0] ?? "Other";
 
-/** Page of each group on docs.waba.cloud (/api/<slug>); scripts/gen-api-docs.ts writes them. */
+/** Page of each group on waba.cloud/docs (/api/<slug>); scripts/gen-api-docs.ts writes them. */
 export const GROUP_SLUGS: Record<string, string> = {
   "Workspace, console and API keys": "workspace",
   "Setup and onboarding": "setup",
@@ -71,7 +71,7 @@ export const GROUP_SLUGS: Record<string, string> = {
   "Events and webhooks": "events-and-webhooks",
   Other: "other",
 };
-/** A tool's section on docs.waba.cloud, e.g. /api/messages#message_send. */
+/** A tool's section on waba.cloud/docs, e.g. /api/messages#message_send. */
 export const apiDocsPath = (name: string) => `/api/${GROUP_SLUGS[groupOf(name)]}#${name}`;
 
 /** Anchor for a tool's section in the markdown reference. */

@@ -67,4 +67,4 @@ jobs:
           curl -fsS https://mcp.waba.cloud/healthz
           curl -fsS -o /dev/null -w "%{http_code}\n" https://waba.cloud/
           curl -fsS -o /dev/null -w "%{http_code}\n" https://waba.cloud/setup.md
-          curl -fsS -o /dev/null -w "%{http_code}\n" https://docs.waba.cloud/
+          curl -fsS -o /dev/null -w "%{http_code}\n" https://waba.cloud/docs
