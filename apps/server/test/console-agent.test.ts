@@ -78,6 +78,11 @@ describe("console assistant: availability and auth", () => {
     const s = resolveModel(cfg({ AGENT_MODEL: "anthropic:claude-sonnet-5-5", ANTHROPIC_API_KEY: "k" }));
     expect([s?.provider, s?.modelId]).toEqual(["anthropic", "claude-sonnet-5-5"]);
     expect(resolveModel(cfg({ AGENT_MODEL: "deepseek:deepseek-flash", DEEPSEEK_API_KEY: "k" }))?.provider).toBe("deepseek");
+    // Vertex needs no key, only the Google Cloud project (it signs in as the service's identity).
+    expect(resolveModel(cfg({ AGENT_MODEL: "vertex:gemini-3.8-flash" }))).toBeNull();
+    const v = resolveModel(cfg({ AGENT_MODEL: "vertex:gemini-3.8-flash", GOOGLE_VERTEX_PROJECT: "p" }));
+    expect(v?.provider).toBe("vertex");
+    expect(v?.providerOptions).toHaveProperty("vertex");
     expect(() => cfg({ AGENT_MODEL: "openai:gpt" })).toThrow(/AGENT_MODEL/);
   });
 

@@ -15,6 +15,8 @@ locals {
     EMAIL_REPLY_TO         = var.support_email
     OPERATOR_EMAIL         = var.support_email
     SIGNUP_MODE            = var.signup_mode
+    AGENT_MODEL            = var.agent_model
+    GOOGLE_VERTEX_PROJECT  = var.project_id
     # Client -> Google load balancer -> Cloud Run: the client IP is second from the right in X-Forwarded-For.
     TRUST_PROXY = "2"
   }

@@ -62,6 +62,13 @@ variable "meta_es_coex_config_id" {
   default = ""
 }
 
+# The console assistant's model (provider:model-id). vertex runs on this project's Vertex AI with the
+# runtime service account, so it needs no key.
+variable "agent_model" {
+  type    = string
+  default = "vertex:gemini-3.8-flash"
+}
+
 variable "meta_app_secret_ready" {
   type        = bool
   default     = true

@@ -53,13 +53,19 @@ resource "google_artifact_registry_repository" "waba" {
 
 # ───────────────────────────── Runtime identity ─────────────────────────────
 
+# The console assistant runs Gemini on Vertex AI as the runtime service account (no API key).
+resource "google_project_service" "aiplatform" {
+  service            = "aiplatform.googleapis.com"
+  disable_on_destroy = false
+}
+
 resource "google_service_account" "runtime" {
   account_id   = "waba-runtime"
   display_name = "waba runtime (Cloud Run)"
 }
 
 resource "google_project_iam_member" "runtime" {
-  for_each = toset(["roles/cloudsql.client", "roles/cloudsql.instanceUser", "roles/logging.logWriter", "roles/monitoring.metricWriter", "roles/cloudtrace.agent"])
+  for_each = toset(["roles/cloudsql.client", "roles/cloudsql.instanceUser", "roles/logging.logWriter", "roles/monitoring.metricWriter", "roles/cloudtrace.agent", "roles/aiplatform.user"])
   project  = var.project_id
   role     = each.value
   member   = "serviceAccount:${google_service_account.runtime.email}"

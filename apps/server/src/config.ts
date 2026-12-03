@@ -57,13 +57,17 @@ const Env = z.object({
   /** Signup and login codes one IP address can request per hour. */
   LIMIT_SIGNUPS_PER_IP_PER_HOUR: z.coerce.number().int().positive().default(10),
   /**
-   * The console assistant's model, as provider:model-id. Providers: google, anthropic, deepseek. The
-   * assistant is off (503 agent_unavailable) until the chosen provider's key below is set.
+   * The console assistant's model, as provider:model-id. Providers: google, vertex, anthropic, deepseek.
+   * The assistant is off (503 agent_unavailable) until the chosen provider's key below is set, or for
+   * vertex, GOOGLE_VERTEX_PROJECT (it authenticates as the service's Google identity, no key).
    */
   AGENT_MODEL: z
     .string()
-    .regex(/^(google|anthropic|deepseek):[\w.\-]+$/, "Use provider:model-id, e.g. google:gemini-3.8-flash")
+    .regex(/^(google|vertex|anthropic|deepseek):[\w.\-]+$/, "Use provider:model-id, e.g. google:gemini-3.8-flash")
     .default("google:gemini-3.8-flash"),
+  /** Google Cloud project and location for vertex:… models. "global" has the newest Gemini models. */
+  GOOGLE_VERTEX_PROJECT: z.string().optional(),
+  GOOGLE_VERTEX_LOCATION: z.string().default("global"),
   GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   DEEPSEEK_API_KEY: z.string().optional(),
