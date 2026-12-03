@@ -5,6 +5,8 @@ const Env = z.object({
   PORT: z.coerce.number().default(8080),
   /** Public base URL of this service, e.g. https://mcp.waba.cloud. The MCP endpoint is `${PUBLIC_URL}/mcp`. */
   PUBLIC_URL: z.string().url().default("http://localhost:8080"),
+  /** The website and console origin, when it isn't PUBLIC_URL without "mcp." (e.g. http://localhost:3000 in development). */
+  SITE_URL: z.string().url().optional(),
   /** Postgres URL. Leave empty in dev/test to use an embedded PGlite database. */
   DATABASE_URL: z.string().optional(),
   PGLITE_DIR: z.string().optional(),
@@ -95,6 +97,7 @@ export const mcpUrl = (cfg: Config) => new URL("/mcp", cfg.PUBLIC_URL).toString(
 
 /** The website and console origin: PUBLIC_URL without a leading "mcp." (https://mcp.waba.cloud → https://waba.cloud). */
 export function siteOrigin(cfg: Config) {
+  if (cfg.SITE_URL) return new URL(cfg.SITE_URL).origin;
   const u = new URL(cfg.PUBLIC_URL);
   u.hostname = u.hostname.replace(/^mcp\./, "");
   return u.origin;

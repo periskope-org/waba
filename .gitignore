@@ -16,3 +16,4 @@ dist/
 .turbo
 .next
 next-env.d.ts
+.claude/worktrees/
