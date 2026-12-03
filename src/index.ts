@@ -5,6 +5,7 @@ import { startBroadcaster } from "./core/broadcasts.js";
 import { scanQuality } from "./core/quality.js";
 import { reprocessStale } from "./core/ingest.js";
 import { startRetention } from "./core/retention.js";
+import { startStatusProbe } from "./core/status.js";
 
 const { ctx, close } = await bootstrap();
 const role = ctx.cfg.ROLE;
@@ -23,6 +24,8 @@ if (role === "events" || (role === "all" && ctx.cfg.RUN_WORKER_IN_PROCESS)) {
   stops.push(async () => clearInterval(t));
   // Partitions ahead, old months dropped, message content past retention removed (core/retention.ts).
   stops.push(startRetention(ctx));
+  // Probes the public endpoints every minute for waba.cloud/status (core/status.ts).
+  stops.push(startStatusProbe(ctx));
 }
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {

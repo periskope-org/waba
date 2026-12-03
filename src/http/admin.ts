@@ -11,6 +11,8 @@ import { AppError } from "../lib/errors.js";
 import { safeEqual } from "../lib/crypto.js";
 import { audit } from "../core/access.js";
 import * as safety from "../core/safety.js";
+import * as status from "../core/status.js";
+import { STATUS_COMPONENTS, INCIDENT_IMPACT, INCIDENT_STATUS } from "../db/schema.js";
 
 const { workspaces, workspaceMembers, users, phoneNumbers, whatsappAccounts, auditLog } = schema;
 
@@ -28,6 +30,15 @@ const Policy = z
   .partial()
   .strict();
 const Flags = z.object(Object.fromEntries(safety.FLAG_KEYS.map((k) => [k, z.boolean().optional()]))).strict();
+const IncidentNew = z.object({
+  title: z.string().min(3).max(200),
+  impact: z.enum(INCIDENT_IMPACT),
+  components: z.array(z.enum(STATUS_COMPONENTS)).min(1),
+  status: z.enum(INCIDENT_STATUS).optional(),
+  body: z.string().min(3).max(4000),
+  started_at: z.string().datetime().optional(),
+});
+const IncidentUpdate = z.object({ status: z.enum(INCIDENT_STATUS), body: z.string().min(3).max(4000), title: z.string().min(3).max(200).optional(), components: z.array(z.enum(STATUS_COMPONENTS)).min(1).optional() });
 const Invites = z.object({ count: z.number().int().min(1).max(100).default(1), note: z.string().max(200).optional(), days: z.number().int().positive().max(365).optional() });
 
 export function adminRouter(ctx: Ctx) {
@@ -58,6 +69,17 @@ export function adminRouter(ctx: Ctx) {
   const id = (req: Request) => String(req.params.id);
 
   r.get("/health", h(() => safety.portfolio(ctx)));
+
+  // Incidents on waba.cloud/status. Updates are public as written.
+  r.get("/incidents", h(() => status.listIncidents(ctx)));
+  r.post(
+    "/incidents",
+    h(async (req) => {
+      const b = IncidentNew.parse(req.body);
+      return status.createIncident(ctx, { ...b, startedAt: b.started_at ? new Date(b.started_at) : undefined, by });
+    }),
+  );
+  r.post("/incidents/:id/updates", h(async (req) => status.updateIncident(ctx, id(req), IncidentUpdate.parse(req.body))));
 
   r.get("/flags", h(() => safety.getFlags(ctx, true)));
   r.post("/flags", h(async (req) => safety.setFlags(ctx, Flags.parse(req.body) as Partial<safety.Flags>, by)));

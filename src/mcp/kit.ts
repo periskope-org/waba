@@ -57,23 +57,32 @@ export function addTool<S extends Shape>(server: McpServer, ctx: Ctx, getActor: 
       },
     } as any,
     (async (args: Infer<S>, extra: any) => {
-      const started = Date.now();
-      let actor: Actor | undefined;
-      let result: CallToolResult;
+      let actor: Actor;
       try {
         actor = getActor(extra);
-        if (def.scope) requireScope(actor, def.scope);
-        result = toolResult(await def.run(args, actor));
       } catch (e) {
-        result = errorResult(e, ctx);
+        return errorResult(e, ctx);
       }
-      if (actor) {
-        const err = result.isError ? (result.structuredContent as { error?: { code?: string } } | undefined)?.error : undefined;
-        void logRequest(ctx, actor, { operation: name, ok: !result.isError, errorCode: err?.code, durationMs: Date.now() - started, request: args, response: result.structuredContent });
-      }
-      return result;
+      const r = await runTool(ctx, name, def, args, actor);
+      return r.ok ? toolResult(r.data) : errorResult(r.error, ctx);
     }) as any,
   );
+}
+
+/** Runs a tool as an actor: checks its scope, runs it and writes the request log. Used by MCP and the HTTP API. */
+export async function runTool<S extends Shape>(ctx: Ctx, name: string, def: ToolDef<S>, args: Infer<S>, actor: Actor): Promise<{ ok: true; data: object } | { ok: false; error: unknown }> {
+  const started = Date.now();
+  let out: { ok: true; data: object } | { ok: false; error: unknown };
+  try {
+    if (def.scope) requireScope(actor, def.scope);
+    out = { ok: true, data: await def.run(args, actor) };
+  } catch (e) {
+    out = { ok: false, error: e };
+  }
+  const errCode = out.ok ? undefined : out.error instanceof AppError ? out.error.code : "internal_error";
+  const response = out.ok ? (Array.isArray(out.data) ? { items: out.data } : out.data) : { error: out.error instanceof AppError ? out.error.toJSON() : { code: "internal_error" } };
+  void logRequest(ctx, actor, { operation: name, ok: out.ok, errorCode: errCode, durationMs: Date.now() - started, request: args, response });
+  return out;
 }
 
 export const READ = { readOnly: true, destructive: false, idempotent: true, openWorld: false } as const;

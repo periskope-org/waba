@@ -11,6 +11,8 @@ import { LOGOS } from "./logos.js";
 import { GLOBE_DATA } from "./globe-data.js";
 import { gzipSync } from "node:zlib";
 import { esc, REPO, MARK, headCommon, THEME_CSS, THEME_TOGGLE, THEME_JS, THEME_IS_LIGHT_JS } from "./theme.js";
+import type { ToolDef } from "../mcp/kit.js";
+import { apiReferenceMarkdown, GROUPS } from "../mcp/catalog.js";
 
 type Client = {
   id: string;
@@ -153,9 +155,10 @@ export function homeMarkdown(cfg: Config) {
   const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
   return `# waba.cloud
 
-WhatsApp Cloud API for developers and their AI agents. Free to use, open source. Your agent does the work; you see everything in the console at ${siteUrl(cfg, "/login")}. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
+WhatsApp Cloud API for developers and their AI agents, over MCP or HTTP. Free to use, open source. You pay Meta directly, per message. Your agent does the work; you see everything in the console at ${siteUrl(cfg, "/login")}. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages and receives webhooks.
 
 MCP server: \`${mcp}\`
+HTTP API: \`POST ${new URL(cfg.PUBLIC_URL).origin}/v1/<tool>\` with an API key. Reference: ${siteUrl(cfg, "/docs/api")}
 
 ## Connect
 
@@ -174,12 +177,64 @@ ${COOKBOOKS.map((c) => `- [${c.title}](${siteUrl(cfg, `/cookbook/${c.name}.md`)}
 
 ## Links
 
+- API reference: ${siteUrl(cfg, "/docs/api")}
+- Status: ${siteUrl(cfg, "/status")}
 - Code: ${REPO} (AGPL-3.0)
 - Support: support@waba.cloud
 - Privacy: ${new URL("/privacy", cfg.PUBLIC_URL).href}
 - Terms: ${new URL("/terms", cfg.PUBLIC_URL).href}
 
-Run by Periskope. WhatsApp and Meta are trademarks of Meta Platforms, Inc. Not affiliated with Meta.
+Run by Hashlabs Holdings Inc. WhatsApp and Meta are trademarks of Meta Platforms, Inc. Not affiliated with Meta.
+`;
+}
+
+export function docsMarkdown(cfg: Config) {
+  const mcp = mcpUrl(cfg);
+  const api = new URL(cfg.PUBLIC_URL).origin;
+  return `# Docs
+
+waba.cloud is the WhatsApp Cloud API as a set of tools. Your AI agent uses them over MCP; your code calls the same tools over HTTP. Same arguments, same results, same limits.
+
+## Start here
+
+- **[Set up with your AI](${siteUrl(cfg, "/setup")})**: paste one prompt into Claude, ChatGPT or Grok and it walks you through connecting a number.
+- **[API reference](${siteUrl(cfg, "/docs/api")})**: every tool with its parameters, required scope and an example request.
+- **[Cookbooks](${siteUrl(cfg, "/cookbook")})**: step-by-step playbooks for support inboxes, order updates, broadcasts and more.
+- **[Status](${siteUrl(cfg, "/status")})**: live uptime and incidents.
+
+## Two ways in
+
+| | MCP | HTTP |
+|---|---|---|
+| For | AI agents and apps (Claude, ChatGPT, Grok, Claude Code, Codex, Cursor) | Your own code |
+| Endpoint | \`${mcp}\` | \`POST ${api}/v1/<tool>\` |
+| Sign-in | OAuth, in the browser | API key (\`Authorization: Bearer wk_live_...\`) |
+
+## Quickstart over HTTP
+
+1. Sign up and get an API key. Start with \`POST ${api}/v1/signup\` and your email, then send the 6-digit code from the email to \`POST ${api}/v1/signup/verify\`. The response has \`api_key\`. Or sign in at ${siteUrl(cfg, "/login")} and create a key under API keys.
+2. Check the workspace and the next setup step:
+
+\`\`\`
+curl ${api}/v1/workspace_get -X POST -H "Authorization: Bearer $WABA_API_KEY"
+\`\`\`
+
+3. Connect a number with \`onboarding_start\`, which returns a link for you to finish on Facebook.
+4. Send a message:
+
+\`\`\`
+curl ${api}/v1/message_send \\
+  -H "Authorization: Bearer $WABA_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"to": "+14155550123", "message": {"type": "template", "template_name": "hello_world", "language": "en_US"}, "idempotency_key": "first-message"}'
+\`\`\`
+
+5. Receive replies with \`events_poll\`, or register a webhook with \`webhook_create\`.
+
+## Help
+
+- Support: [support@waba.cloud](mailto:support@waba.cloud)
+- Code and self-hosting: ${REPO}
 `;
 }
 
@@ -188,7 +243,7 @@ export function privacyMarkdown() {
 
 Last updated 1 December 2026.
 
-waba.cloud is run by Periskope. This page says what we collect when you or your AI agent use the service, and what we do with it.
+waba.cloud is run by Hashlabs Holdings Inc. This page says what we collect when you or your AI agent use the service, and what we do with it.
 
 ## What we collect
 
@@ -229,7 +284,7 @@ export function termsMarkdown() {
 
 Last updated 1 December 2026.
 
-These terms cover the hosted service at waba.cloud, run by Periskope. The code is open source under the GNU AGPL-3.0; these terms apply to our hosted service, not to copies you run yourself.
+These terms cover the hosted service at waba.cloud, run by Hashlabs Holdings Inc. The code is open source under the GNU AGPL-3.0; these terms apply to our hosted service, not to copies you run yourself.
 
 ## Using the service
 
@@ -307,7 +362,7 @@ export function renderMarkdown(md: string) {
     }
     if (line.startsWith("|") && /^\|[\s:|-]+\|$/.test(lines[i + 1] ?? "")) {
       closeList();
-      const cells = (l: string) => l.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => inline(c.trim()));
+      const cells = (l: string) => l.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => inline(c.trim().replace(/\\\|/g, "|")));
       const head = cells(line);
       i += 2;
       const rows: string[][] = [];
@@ -346,10 +401,10 @@ export function renderMarkdown(md: string) {
 const SALES = "mailto:support@waba.cloud?subject=waba.cloud%20Enterprise";
 
 const FAQ: [string, string][] = [
-  ["Is waba.cloud really free?", "Yes. waba.cloud doesn't charge for anything. Meta bills WhatsApp's own conversation fees, such as marketing and utility template messages, directly to your WhatsApp Business Account. Replies within 24 hours of a customer message are free from Meta too."],
+  ["Is waba.cloud really free?", "Yes. waba.cloud doesn't charge for anything. You pay Meta directly, per message: Meta bills template messages (marketing, utility and authentication) to your WhatsApp Business Account at its own rates. Replies within 24 hours of a customer's message are free."],
   ["Do I need a Meta developer account?", "No. Your AI opens a Meta sign-up link for you. You log in with Facebook, pick or create a business and verify your number. waba.cloud handles the app, tokens and webhooks."],
   ["Can I keep using the WhatsApp Business app on my number?", "Yes. With Coexistence, your existing WhatsApp Business app number also works through the API. Chats stay on your phone and the API sees new messages too. Or use a fresh number on the Cloud API alone."],
-  ["Which AI apps work with it?", "Any app that supports MCP connectors: Claude, ChatGPT, Grok, Claude Code, Codex, Cursor and VS Code. Without MCP, your code can call the same API over HTTP and receive signed webhooks."],
+  ["Which AI apps work with it?", "Any app that supports MCP connectors: Claude, ChatGPT, Grok, Claude Code, Codex, Cursor and VS Code. Without MCP, your code calls the same tools over HTTP (see the <a href=\"/docs/api\">API reference</a>) and receives signed webhooks."],
   ["How do I log in? Where is the dashboard?", "Log in at <a href=\"/login\">waba.cloud/login</a> with Google or a code sent to your email. The console shows each number's status, your logs, webhooks, API keys and team. Your AI agent does the work: sending messages, managing templates and connecting numbers."],
   ["Will my number get banned?", "Built-in guardrails help prevent it: opt-in records, template checks before you submit, rate limits and quality monitoring that slows sending when your number's quality drops. You still need to follow WhatsApp's Business Messaging Policy."],
   ["Can I host it myself?", `Yes. waba.cloud is open source under the AGPL-3.0. The <a href="${REPO}">GitHub repo</a> has everything you need to run it on your own infrastructure.`],
@@ -398,7 +453,7 @@ const SITE_TOKENS_CSS = `:root{${siteVars(0)}}
 @media (prefers-color-scheme:light){:root:not([data-theme="dark"]){${siteVars(1)}}}
 :root[data-theme="light"]{${siteVars(1)}}`;
 
-const BASE_CSS = `${THEME_CSS}
+export const BASE_CSS = `${THEME_CSS}
 ${SITE_TOKENS_CSS}
 html{scroll-behavior:smooth}
 .wrap{max-width:1160px;margin:0 auto;padding:0 28px}
@@ -415,38 +470,46 @@ footer .legal{grid-column:1/-1;border-top:1px solid var(--line);padding-top:24px
 @media (max-width:860px){nav .mid{display:none}nav .right{margin-left:auto}footer .wrap{grid-template-columns:1fr 1fr}}
 @media (max-width:560px){.wrap{padding:0 16px}nav .right{gap:4px}}`;
 
-const nav = () => `<nav id="nav"><div class="wrap">
+export const nav = () => `<nav id="nav"><div class="wrap">
 <a class="brand" href="/">${MARK}waba.cloud</a>
-<div class="mid"><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a><a href="/setup">Docs</a></div>
+<div class="mid"><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="/docs/api">API</a><a href="/status">Status</a></div>
 <div class="right">${THEME_TOGGLE}<a class="btn" href="/login">Log in</a></div>
 </div></nav>`;
 
-const footer = () => `<footer><div class="wrap">
+export const footer = () => `<footer><div class="wrap">
 <div><a class="brand" href="/">${MARK}waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p></div>
 <div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
-<div class="col"><h4>Developers</h4><a href="/setup">Setup guide</a><a href="/cookbook">Cookbooks</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
-<div class="col"><h4>Company</h4><a href="mailto:support@waba.cloud">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
-<div class="legal"><span>© 2026 Periskope. AGPL-3.0.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
+<div class="col"><h4>Developers</h4><a href="/docs">Docs</a><a href="/docs/api">API reference</a><a href="/setup">Setup guide</a><a href="/cookbook">Cookbooks</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
+<div class="col"><h4>Company</h4><a href="/status">Status</a><a href="mailto:support@waba.cloud">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
+<div class="legal"><span>© 2026 Hashlabs Holdings Inc. Open source under the AGPL-3.0.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
 </div></footer>`;
 
-const NAV_JS = `${THEME_JS}
+export const NAV_JS = `${THEME_JS}
 const n=document.getElementById('nav');const onS=()=>n.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',onS,{passive:true});onS();`;
 
-/** Illustrative messages per second by country (world-atlas names). Unlisted countries get a small baseline. */
-const TRAFFIC: Record<string, [string, number]> = {
-  India: ["🇮🇳", 5240], Brazil: ["🇧🇷", 2980], Indonesia: ["🇮🇩", 2160], Mexico: ["🇲🇽", 1540], Colombia: ["🇨🇴", 820], Argentina: ["🇦🇷", 660],
-  Philippines: ["🇵🇭", 640], Malaysia: ["🇲🇾", 520], "United States of America": ["🇺🇸", 880], Peru: ["🇵🇪", 430], Chile: ["🇨🇱", 320],
-  Pakistan: ["🇵🇰", 380], Spain: ["🇪🇸", 360], "United Arab Emirates": ["🇦🇪", 340], "Saudi Arabia": ["🇸🇦", 310], Turkey: ["🇹🇷", 280],
-  Singapore: ["🇸🇬", 240], "United Kingdom": ["🇬🇧", 260], Germany: ["🇩🇪", 230], Italy: ["🇮🇹", 220], Nigeria: ["🇳🇬", 190], "South Africa": ["🇿🇦", 160],
-  Ecuador: ["🇪🇨", 170], Guatemala: ["🇬🇹", 120], Venezuela: ["🇻🇪", 150], Bangladesh: ["🇧🇩", 140], Thailand: ["🇹🇭", 110], Vietnam: ["🇻🇳", 90],
-  Egypt: ["🇪🇬", 130], Kenya: ["🇰🇪", 95], Ghana: ["🇬🇭", 55], Morocco: ["🇲🇦", 60], France: ["🇫🇷", 150], Canada: ["🇨🇦", 120], Australia: ["🇦🇺", 70],
+/**
+ * WhatsApp users by country, in millions: rough public estimates (2024-25), used only to spread WhatsApp's
+ * worldwide volume across the globe. The total is Meta's own figure of about 100 billion messages a day;
+ * countries not listed share the rest of WhatsApp's ~3 billion users evenly. Shown as estimates (≈).
+ */
+const WA_USERS: Record<string, [string, number]> = {
+  India: ["🇮🇳", 535], Brazil: ["🇧🇷", 148], Indonesia: ["🇮🇩", 112], "United States of America": ["🇺🇸", 98], Mexico: ["🇲🇽", 77],
+  Turkey: ["🇹🇷", 58], Pakistan: ["🇵🇰", 52], Nigeria: ["🇳🇬", 51], Germany: ["🇩🇪", 51], Italy: ["🇮🇹", 36], Colombia: ["🇨🇴", 35],
+  Egypt: ["🇪🇬", 35], Spain: ["🇪🇸", 33], Argentina: ["🇦🇷", 32], "United Kingdom": ["🇬🇧", 30], "Saudi Arabia": ["🇸🇦", 28],
+  "South Africa": ["🇿🇦", 28], Malaysia: ["🇲🇾", 25], France: ["🇫🇷", 25], Morocco: ["🇲🇦", 24], Peru: ["🇵🇪", 23], Venezuela: ["🇻🇪", 20],
+  Bangladesh: ["🇧🇩", 20], Kenya: ["🇰🇪", 18], Chile: ["🇨🇱", 15], Philippines: ["🇵🇭", 15], Canada: ["🇨🇦", 13], Ecuador: ["🇪🇨", 12],
+  "United Arab Emirates": ["🇦🇪", 9], Guatemala: ["🇬🇹", 9], Ghana: ["🇬🇭", 9], Australia: ["🇦🇺", 9], Thailand: ["🇹🇭", 8],
+  Netherlands: ["🇳🇱", 12], Singapore: ["🇸🇬", 4.5], Vietnam: ["🇻🇳", 5],
 };
+/** Meta: ~100 billion WhatsApp messages a day, across ~3 billion users. */
+const WA_MSGS_PER_SEC = 100e9 / 86400;
+const WA_TOTAL_USERS_M = 3000;
 
 const GLOBE_JS = `
 (()=>{
 const cv=document.getElementById('globe'),ctx=cv.getContext('2d'),tip=document.getElementById('tip');
 const R=Math.PI/180,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let names=[],N=0,P,CI,rate=[],flag=[],hubs=[],total=0,ready=false;
+let names=[],N=0,P,CI,rate=[],share=[],flag=[],hubs=[],total=0,ready=false;
 let W,H,S,cx,cy,rot=-95,tilt=12,drag=null,arcs=[],last=performance.now(),hover=-1,mouse=null,scr;
 ${THEME_IS_LIGHT_JS}
 // Palettes: [dark, light]. dot(heat,z) returns the land-dot colour.
@@ -463,7 +526,8 @@ const v3=(lo,la)=>[Math.cos(la*R)*Math.sin(lo*R),Math.sin(la*R),Math.cos(la*R)*M
 fetch('/globe.json').then(r=>r.json()).then(g=>{names=g.names;const d=g.dots;N=d.length/3;P=new Float32Array(N*3);CI=new Int16Array(N);scr=new Float32Array(N*3);
  const sum=names.map(()=>[0,0,0,0]);
  for(let i=0;i<N;i++){const p=v3(d[3*i]/10,d[3*i+1]/10);P.set(p,3*i);const c=d[3*i+2];CI[i]=c;const s=sum[c];s[0]+=p[0];s[1]+=p[1];s[2]+=p[2];s[3]++}
- names.forEach((n,i)=>{const t=TRAFFIC[n];rate[i]=t?t[1]:Math.max(2,Math.round(8+((i*37)%23)));flag[i]=t?t[0]:'';const s=sum[i];if(t&&s[3]){const l=Math.hypot(s[0],s[1],s[2]);hubs.push({c:i,p:[s[0]/l,s[1]/l,s[2]/l],pulse:Math.random()})}});
+ const listed=names.filter(n=>WA_USERS[n]),lsum=listed.reduce((a,n)=>a+WA_USERS[n][1],0),base=Math.max(.2,(WA_TOTAL-lsum)/Math.max(1,names.length-listed.length));
+ names.forEach((n,i)=>{const t=WA_USERS[n];const u=t?t[1]:base;share[i]=u/WA_TOTAL;rate[i]=share[i]*WA_RATE;flag[i]=t?t[0]:'';const s=sum[i];if(t&&s[3]){const l=Math.hypot(s[0],s[1],s[2]);hubs.push({c:i,p:[s[0]/l,s[1]/l,s[2]/l],pulse:Math.random()})}});
  total=rate.reduce((a,b)=>a+b,0);ready=true;});
 function size(){const dpr=Math.min(devicePixelRatio||1,2);const r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);S=Math.min(W*.46,H*.46);cx=W/2;cy=H/2}
 new ResizeObserver(size).observe(cv);size();
@@ -484,7 +548,7 @@ function frame(now){const dt=Math.min(50,now-last);last=now;requestAnimationFram
  const ds=Math.max(1.3,S/165);let best=-1,bd=144;
  for(let i=0;i<N;i++){const q=proj([P[3*i],P[3*i+1],P[3*i+2]]);scr[3*i]=q[0];scr[3*i+1]=q[1];scr[3*i+2]=q[2];if(q[2]<=0)continue;
   if(mouse&&!drag){const dx=q[0]-mouse[0],dy=q[1]-mouse[1],dd=dx*dx+dy*dy;if(dd<bd){bd=dd;best=i}}
-  const c=CI[i];const hot=c===hover;const heat=Math.min(1,Math.log10(rate[c]+1)/3.7);
+  const c=CI[i];const hot=c===hover;const heat=Math.min(1,Math.log10(rate[c]/40+1)/3.7);
   ctx.fillStyle=hot?'rgba('+C.hot+','+(.55+.45*q[2]).toFixed(3)+')':C.dot(heat,q[2]);
   const s=hot?ds*1.25:ds;ctx.fillRect(q[0]-s/2,q[1]-s/2,s,s)}
  hover=best>=0?CI[best]:-1;
@@ -497,14 +561,14 @@ function frame(now){const dt=Math.min(50,now-last);last=now;requestAnimationFram
   if(a.t>=1&&!a.hit){a.hit=1;a.to.pulse=0}}
  arcs=arcs.filter(a=>a.t<1.3);
  // hubs
- for(const h of hubs){const q=proj(h.p);if(q[2]<=0)continue;h.pulse=Math.min(1,h.pulse+dt*.0008);const r=1.6+Math.sqrt(rate[h.c])/20;
+ for(const h of hubs){const q=proj(h.p);if(q[2]<=0)continue;h.pulse=Math.min(1,h.pulse+dt*.0008);const r=1.6+Math.sqrt(rate[h.c]/40)/20;
   if(h.pulse<1){ctx.strokeStyle='rgba('+C.hub+','+(.6*(1-h.pulse)).toFixed(3)+')';ctx.lineWidth=1;ctx.beginPath();ctx.arc(q[0],q[1],r+h.pulse*14,0,7);ctx.stroke()}
   ctx.fillStyle='rgba('+C.hub+','+(.3+.7*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r,0,7);ctx.fill();ctx.fillStyle='rgba('+C.core+','+(.4+.6*q[2]).toFixed(3)+')';ctx.beginPath();ctx.arc(q[0],q[1],r*.4,0,7);ctx.fill()}
  // tooltip
- if(hover>=0&&mouse){const v=rate[hover]*(.94+Math.random()*.12);if(!tip._t||now-tip._t>500){tip._t=now;tip.innerHTML='<div class="t1">'+(flag[hover]?flag[hover]+' ':'')+names[hover]+'</div><div class="t2">'+fmt(v)+'<span> msg/s</span></div><div class="t3">'+(rate[hover]/total*100).toFixed(rate[hover]/total>.01?1:2)+'% of global traffic</div>'}
+ if(hover>=0&&mouse){const v=rate[hover]*(.99+Math.random()*.02);if(!tip._t||now-tip._t>500){tip._t=now;tip.innerHTML='<div class="t1">'+(flag[hover]?flag[hover]+' ':'')+names[hover]+'</div><div class="t2">≈'+fmt(v)+'<span> msg/s</span></div><div class="t3">'+(share[hover]*100).toFixed(share[hover]>.01?1:2)+'% of WhatsApp users</div>'}
   tip.style.transform='translate('+Math.min(mouse[0]+16,W-190)+'px,'+Math.max(0,mouse[1]-70)+'px)';tip.hidden=false;cv.style.cursor='pointer'}else{tip.hidden=true;cv.style.cursor='grab'}}
 requestAnimationFrame(frame);
-const tot=document.getElementById('tot');function tick(){if(ready)tot.textContent=fmt(total*(.97+Math.random()*.06))}tick();setInterval(tick,reduce?5000:1000);
+const tot=document.getElementById('tot');function tick(){if(ready)tot.textContent='≈'+fmt(total*(.995+Math.random()*.01))}tick();setInterval(tick,reduce?5000:1000);
 })();`;
 
 const ICON = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -527,18 +591,19 @@ function bento(cfg: Config) {
     ["message.delivered", "+57 300 ••• 2210", "payment_received", "#7aa7ff"],
   ];
   const apps: [string, string][] = [["Claude", LOGOS.claude], ["ChatGPT", LOGOS.openai], ["Grok", LOGOS.grok], ["Codex", LOGOS.codex]];
-  const card = (cls: string, visual: string, icon: string, title: string, text: string, href: string) => `<div class="card ${cls}"><div class="vis">${visual}</div><div class="txt"><div class="ic">${ICON(icon)}</div><h3>${esc(title)}</h3><p>${esc(text)}</p><a class="more" href="${href}">Learn more <span>→</span></a></div></div>`;
+  const card = (cls: string, visual: string, icon: string, title: string, text: string, href: string, more = "Learn more") => `<div class="card ${cls}"><div class="vis">${visual}</div><div class="txt"><div class="ic">${ICON(icon)}</div><h3>${esc(title)}</h3><p>${esc(text)}</p><a class="more" href="${href}">${esc(more)} <span>→</span></a></div></div>`;
   return `<div class="bento">
-${card("c1", `<div class="marquee"><div class="track">${[...templates, ...templates].map(([n, c, b]) => `<figure><figcaption><b>${n}</b><i>${c}</i></figcaption><p>${esc(b!)}</p></figure>`).join("")}</div></div>`, `<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5"/>`, "Templates", "Draft, validate and submit templates. Meta's review comes back as an event.", "/setup#4-send-a-first-message")}
-${card("c2", `<div class="feed">${events.map(([t, w, m, col]) => `<div class="ev"><span class="dotc" style="background:${col}22;color:${col}">●</span><div><b>${t}</b><small>${esc(w!)} · ${esc(m!)}</small></div><em>now</em></div>`).join("")}</div>`, `<path d="M5 12h4l2-5 3 10 2-5h3"/>`, "Every event, delivered", "Messages, receipts and template updates are stored, signed and pushed to your webhook, with retries and replay.", "/setup#5-receive-replies")}
+${card("c1", `<div class="marquee"><div class="track">${[...templates, ...templates].map(([n, c, b]) => `<figure><figcaption><b>${n}</b><i>${c}</i></figcaption><p>${esc(b!)}</p></figure>`).join("")}</div></div>`, `<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5"/>`, "Templates", "Your agent drafts, checks and submits templates. Meta's decision comes back as an event.", "/docs/api#templates")}
+${card("c2", `<div class="feed">${events.map(([t, w, m, col]) => `<div class="ev"><span class="dotc" style="background:${col}22;color:${col}">●</span><div><b>${t}</b><small>${esc(w!)} · ${esc(m!)}</small></div><em>now</em></div>`).join("")}</div>`, `<path d="M5 12h4l2-5 3 10 2-5h3"/>`, "Every event, delivered", "Messages, receipts and template updates are signed and pushed to your webhook. Failed deliveries retry, and any event can be replayed.", "/docs/api#receiving-events")}
 ${card("c3", `<div class="beams"><svg class="lines" viewBox="0 0 400 190" preserveAspectRatio="none">${[24, 71, 118, 165].map((y, i) => `<path d="M90 ${y} C 170 ${y}, 170 95, 200 95" class="ln"/><path d="M90 ${y} C 170 ${y}, 170 95, 200 95" class="pulse" style="animation-delay:${i * 0.6}s"/>`).join("")}<path d="M200 95 C 250 95, 260 95, 310 95" class="ln"/><path d="M200 95 C 250 95, 260 95, 310 95" class="pulse" style="animation-delay:.3s"/></svg>
-<div class="apps">${apps.map(([n, l]) => `<span title="${n}">${l}</span>`).join("")}</div><div class="hub">${MARK}</div><div class="phone">${ICON(`<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>`)}</div></div>`, `<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/>`, "Made for agents", "One remote MCP server with OAuth. Claude, ChatGPT, Grok, Claude Code and Codex connect in a step.", "/setup#1-connect-the-mcp-server")}
-${card("c4", `<div class="coex"><div class="row"><span>${ICON(`<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>`)}</span><b>WhatsApp Business app</b><i class="sw on"></i></div><div class="row"><span>${ICON(`<path d="M8 6 3 12l5 6M16 6l5 6-5 6"/>`)}</span><b>API via waba.cloud</b><i class="sw on"></i></div><small>Same number · chats stay on your phone</small></div>`, `<path d="M4 7h16M4 12h10M4 17h7"/>`, "Keep your number", "Coexistence adds the API to the number you already use in the WhatsApp Business app.", "/setup#3-connect-a-whatsapp-number")}
-${card("c5", `<div class="gauge"><svg viewBox="0 0 120 70"><path d="M10 62a50 50 0 0 1 100 0" class="g0"/><path d="M10 62a50 50 0 0 1 100 0" class="g1"/></svg><div class="gv"><b>High</b><small>quality rating</small></div><div class="chips"><span>✓ opt-in</span><span>✓ 24h window</span><span>✓ spam signals</span></div></div>`, `<path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/>`, "Guardrails built in", "Opt-ins, the 24-hour window and spam signals are checked before anything sends.", "/setup#rules-that-keep-numbers-healthy")}
-${card("c6", `<div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> git clone github.com/periskope-org/waba
+<div class="apps">${apps.map(([n, l]) => `<span title="${n}">${l}</span>`).join("")}</div><div class="hub">${MARK}</div><div class="phone">${ICON(`<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>`)}</div></div>`, `<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/>`, "Works with your AI", "One MCP server with OAuth sign-in. Claude, ChatGPT, Grok, Claude Code and Codex connect in one step, and your code can call the same tools over HTTP.", "/docs")}
+${card("c4", `<div class="coex"><div class="row"><span>${ICON(`<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>`)}</span><b>WhatsApp Business app</b><i class="sw on"></i></div><div class="row"><span>${ICON(`<path d="M8 6 3 12l5 6M16 6l5 6-5 6"/>`)}</span><b>API via waba.cloud</b><i class="sw on"></i></div><small>Same number · chats stay on your phone</small></div>`, `<path d="M4 7h16M4 12h10M4 17h7"/>`, "Keep your number", "Coexistence adds the API to the number you already use in the WhatsApp Business app. Your chats stay on your phone.", "/setup#3-connect-a-whatsapp-number")}
+${card("c5", `<div class="gauge"><svg viewBox="0 0 120 70"><path d="M10 62a50 50 0 0 1 100 0" class="g0"/><path d="M10 62a50 50 0 0 1 100 0" class="g1"/></svg><div class="gv"><b>High</b><small>quality rating</small></div><div class="chips"><span>✓ opt-in</span><span>✓ 24h window</span><span>✓ spam signals</span></div></div>`, `<path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6z"/>`, "Guardrails built in", "Opt-ins, the 24-hour window and spam signals are checked before every send, so your number stays in good standing.", "/setup#rules-that-keep-numbers-healthy")}
+${card("c6", `<div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> gh repo clone periskope-org/waba
 <span class="p">$</span> docker compose up
 <span class="ok">✓</span> waba ready on :8080
-<span class="ok">✓</span> AGPL-3.0 · no lock-in</pre></div>`, `<path d="M9 18c-4 1-4-2-6-2m12 4v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>`, "Open source", "Use the hosted service for free, or run the same code on your own cloud.", REPO)}
+<span class="ok">✓</span> AGPL-3.0 · no lock-in</pre></div>`, `<path d="M9 18c-4 1-4-2-6-2m12 4v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>`, "Open source", "Use the hosted service for free, or run the same code on your own cloud. No lock-in.", REPO)}
+${card("c7", `<div class="upt"><div class="uhead"><i class="sdot" id="usd"></i><b id="ust">Checking status…</b></div><div class="ubars" id="ubars">${"<i></i>".repeat(30)}</div><div class="ufoot"><span>30 days ago</span><span id="upct"></span><span>Today</span></div></div>`, `<path d="M3 12h4l3-8 4 16 3-8h4"/>`, "Industry-grade uptime", "Runs on Google Cloud and is checked every minute from outside. Uptime and incidents are public.", "/status", "Live status")}
 </div>`;
 }
 
@@ -551,14 +616,14 @@ function homePage(cfg: Config) {
     ["Grok", LOGOS.grok, `https://grok.com/?q=${q}`],
   ];
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
-  return `<!doctype html><html lang="en"><head>${headCommon("waba.cloud · WhatsApp Cloud API for developers", "Send and receive WhatsApp messages from your code or your AI agent. Free to use.")}
+  return `<!doctype html><html lang="en"><head>${headCommon("waba.cloud · WhatsApp Cloud API for developers", "Your AI agent sets up WhatsApp, sends messages and handles replies. Your code can call the same API. Free to use.")}
 <link rel="alternate" type="text/markdown" href="/index.md">
 <link rel="preload" href="/globe.json" as="fetch" crossorigin>
 <style>${BASE_CSS}
-.hero{position:relative;display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:16px;min-height:min(760px,calc(100vh - 64px));padding:20px 0 40px}
+.hero{position:relative;display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:16px;min-height:min(680px,calc(100vh - 64px));padding:20px 0 0}
 .hero::before{content:"";position:absolute;inset:-64px -50vw 0;background:radial-gradient(50% 55% at 76% 48%,var(--hero-glow),transparent 70%);pointer-events:none;z-index:-1}
 h1{font-weight:600;font-size:clamp(40px,4.8vw,66px);line-height:1.02;letter-spacing:-.045em;margin:0 0 22px;background:linear-gradient(180deg,var(--hl-grad));-webkit-background-clip:text;background-clip:text;color:transparent}
-.lede{font-size:18px;color:var(--ink2);max-width:430px;margin:0 0 34px;line-height:1.55}.lede b{color:var(--ink);font-weight:500}
+.lede{font-size:18px;color:var(--ink2);max-width:470px;margin:0 0 34px;line-height:1.55}.lede b{color:var(--ink);font-weight:500}
 .cta{display:flex;flex-wrap:wrap;gap:12px}
 .viz{position:relative;aspect-ratio:1/1;max-height:640px;width:100%}
 #globe{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:pan-y}
@@ -567,7 +632,7 @@ h1{font-weight:600;font-size:clamp(40px,4.8vw,66px);line-height:1.02;letter-spac
 .live{position:absolute;left:50%;bottom:2%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;white-space:nowrap;padding:8px 14px;border-radius:99px;background:var(--glass2);border:1px solid var(--glass-line2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:13px;color:var(--ink2)}
 .live i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px #25d36630;animation:blink 1.6s infinite}@keyframes blink{50%{opacity:.35}}
 .live b{font:500 13px "Geist Mono",monospace;color:var(--ink);font-variant-numeric:tabular-nums}.live em{font-style:normal;color:var(--faint);font-size:11px}
-section{padding-top:140px}
+section{padding-top:120px}#features{padding-top:32px}
 h2{font-weight:600;font-size:clamp(34px,4.2vw,52px);line-height:1.05;letter-spacing:-.04em;text-align:center;margin:0 0 14px;background:linear-gradient(180deg,var(--hl-grad));-webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{text-align:center;color:var(--ink2);max-width:540px;margin:0 auto 44px;font-size:16px}
 .setup{max-width:540px}.setup .label{font-size:12px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
@@ -583,13 +648,13 @@ h2{font-weight:600;font-size:clamp(34px,4.2vw,52px);line-height:1.05;letter-spac
 .bento{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:22rem;gap:16px}
 .card{position:relative;overflow:hidden;border-radius:18px;background:var(--card-bg);border:1px solid var(--line2);box-shadow:var(--card-inset);display:flex;flex-direction:column;justify-content:flex-end;transition:border-color .25s}
 .card:hover{border-color:var(--card-hover)}
-.c1,.c4{grid-column:span 1}.c2,.c3{grid-column:span 2}.c5{grid-column:span 1}.c6{grid-column:span 2}
+.c1,.c4,.c5,.c6,.c7{grid-column:span 1}.c2,.c3{grid-column:span 2}
 .vis{position:absolute;inset:0 0 120px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 60%,transparent);mask-image:linear-gradient(#000 60%,transparent);transition:transform .35s ease}
 .card:hover .vis{transform:scale(1.03)}
 .txt{position:relative;z-index:1;padding:22px 24px;transform:translateY(34px);transition:transform .3s ease}
 .card:hover .txt{transform:none}
 .ic svg{width:28px;height:28px;color:var(--ic);margin-bottom:10px;transition:transform .3s;transform-origin:left}.card:hover .ic svg{transform:scale(.8)}
-.txt h3{margin:0 0 4px;font-size:18px;font-weight:600;letter-spacing:-.02em}.txt p{margin:0;color:var(--ink2);font-size:14px;max-width:440px}
+.txt h3{margin:0 0 4px;font-size:18px;font-weight:600;letter-spacing:-.02em}.txt p{margin:0;color:var(--ink2);font-size:14px;max-width:440px}.c2 .txt p,.c3 .txt p{max-width:560px}
 .more{display:inline-flex;gap:6px;margin-top:10px;font-size:13px;font-weight:500;color:var(--green2);opacity:0;transition:opacity .3s}.card:hover .more{opacity:1}.more span{transition:transform .2s}.more:hover span{transform:translateX(3px)}
 .marquee{position:absolute;top:22px;left:0;right:0;overflow:hidden}
 .track{display:flex;gap:12px;width:max-content;animation:mq 30s linear infinite}.card:hover .track{animation-play-state:paused}@keyframes mq{to{transform:translateX(-50%)}}
@@ -622,6 +687,12 @@ ${[0, 1, 2, 3, 4, 5].map((i) => `.ev:nth-child(${i + 1}){animation-delay:${i * 1
 .in .g1{stroke-dashoffset:26}
 .gv{margin-top:-34px}.gv b{display:block;font-size:20px;font-weight:600}.gv small{color:var(--muted);font-size:12px}
 .chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:12px}.chips span{font-size:11px;padding:4px 9px;border-radius:99px;border:1px solid var(--chip-line);color:var(--green2);background:var(--chip-bg)}
+.upt{position:absolute;inset:26px 24px auto}
+.uhead{display:flex;align-items:center;gap:8px;font-size:13px}.uhead b{font-weight:500}
+.sdot{width:8px;height:8px;border-radius:50%;background:var(--faint)}.sdot.ok{background:var(--green);box-shadow:0 0 0 3px #25d36630}.sdot.minor{background:#f5a524}.sdot.major{background:#ef4444}
+.ubars{display:flex;gap:3px;height:44px;margin:16px 0 8px}.ubars i{flex:1;border-radius:3px;background:var(--g0);transition:background .4s}
+.ubars i.ok{background:var(--green)}.ubars i.minor{background:#f5a524}.ubars i.major{background:#ef4444}.ubars i.maintenance{background:#60a5fa}
+.ufoot{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}.ufoot span:nth-child(2){color:var(--ink2);font-weight:500}
 .term{position:absolute;top:24px;left:24px;right:24px;border:1px solid var(--term-line);border-radius:12px;background:#050505;overflow:hidden;color-scheme:dark}
 .term .bar{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid #ffffff0d}.term .bar i{width:9px;height:9px;border-radius:50%;background:#2a2a2a}
 .term pre{margin:0;padding:14px 16px;font-size:12.5px;line-height:1.8;color:#cfcfcf}.term .p{color:#25d366}.term .ok{color:#7ef0a8}
@@ -643,7 +714,7 @@ ${[0, 1, 2, 3, 4, 5].map((i) => `.ev:nth-child(${i + 1}){animation-delay:${i * 1
 .faq details[open] summary::after{transform:translateY(-30%) rotate(-135deg)}
 .faq summary:hover{color:var(--solid-hover)}.faq details p{margin:-6px 0 22px;color:var(--ink2);font-size:15px;line-height:1.7;max-width:680px}
 .faq a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--ul-green);text-underline-offset:3px}
-@media (max-width:960px){.hero{grid-template-columns:1fr;min-height:0;padding-top:56px}.viz{max-width:560px;margin:0 auto}.bento{grid-template-columns:1fr 1fr}.c2,.c3,.c6{grid-column:span 2}}
+@media (max-width:960px){.hero{grid-template-columns:1fr;min-height:0;padding-top:56px}.viz{max-width:560px;margin:0 auto}.bento{grid-template-columns:1fr 1fr;grid-auto-flow:dense}.c2,.c3,.c7{grid-column:span 2}}
 @media (max-width:680px){.bento{grid-template-columns:1fr;grid-auto-rows:auto}.card{min-height:22rem}.c3{min-height:26rem}.card{grid-column:span 1!important}.plans{grid-template-columns:1fr}.opens .btn{flex:1 1 auto;justify-content:center}.txt{transform:none}.more{opacity:1}}
 @media (max-width:420px){h1{font-size:clamp(28px,9.4vw,40px)}.hero>div{min-width:0}}
 @media (prefers-reduced-motion:reduce){.track,.ev,.pulse{animation:none!important}.ev{opacity:1}}
@@ -653,7 +724,7 @@ ${nav()}
 <div class="hero" id="start">
 <div>
 <h1><span style="white-space:nowrap">WhatsApp Cloud API</span><br>for developers</h1>
-<p class="lede">Send and receive WhatsApp messages from your code or your AI agent. <b>Free to use.</b></p>
+<p class="lede">Your AI agent sets up WhatsApp, sends messages and handles replies. Your code can call the same API. <b>Free to use.</b></p>
 <div class="setup">
 <div class="label">Set up in one prompt</div>
 <div class="opens">${open.map(([n, l, href], i) => `<a class="btn${i ? "" : " light"}" href="${href}" target="_blank" rel="noopener">${l}Open in ${n}</a>`).join("")}</div>
@@ -661,20 +732,20 @@ ${nav()}
 <p class="alt">Using Claude Code, Codex or Cursor? Copy the prompt and paste it there.</p>
 </div>
 </div>
-<div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp messages by country. Hover a country to see its volume."></canvas><div class="tip" id="tip" hidden></div>
-<div class="live"><i></i><b id="tot">25,000</b> messages / sec <em>· hover a country · illustrative</em></div></div>
+<div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp messages worldwide. Hover a country to see its estimated share."></canvas><div class="tip" id="tip" hidden></div>
+<div class="live"><i></i><b id="tot">≈1,157,407</b> WhatsApp messages / sec, worldwide</div></div>
 </div>
 
 
 <section id="features">
-<h2>Your agent does the work. You see everything.</h2>
-<p class="sub">Your agent signs up, connects a number and runs it. The console shows you what it did.</p>
+<h2>Built for agents</h2>
+<p class="sub">Your agent signs up, connects a number and runs it. You see everything it does in the console.</p>
 ${bento(cfg)}
 </section>
 
 <section id="pricing">
 <h2>Free to use</h2>
-<p class="sub">waba.cloud costs nothing. Meta bills template messages directly to your WhatsApp Business Account.</p>
+<p class="sub">waba.cloud costs nothing. You pay Meta directly, per message.</p>
 <div class="plans">
 <div class="plan hl"><h3>Free</h3><div class="price">$0</div><p>Everything waba.cloud does, for anyone.</p>
 <ul><li>Every feature and API</li><li>Cloud API and Coexistence numbers</li><li>Signed webhooks with retries</li><li>Community support on GitHub</li></ul>
@@ -696,8 +767,12 @@ ${footer()}
 ${NAV_JS}
 const PROMPT=${json(prompt)};
 document.getElementById('copyprompt').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(PROMPT);b.textContent='Copied';b.classList.add('copied')}catch{b.textContent='Select and copy'}setTimeout(()=>{b.textContent='Copy';b.classList.remove('copied')},1500)};
+fetch('/status.json').then(r=>r.json()).then(d=>{const o=d.components[0],days=o.days.slice(-30),bars=document.querySelectorAll('#ubars i');
+ days.forEach((x,i)=>{const b=bars[i];if(!b)return;if(x.level!=='none')b.className=x.level;b.title=x.date+(x.uptime==null?': no data':': '+(x.uptime*100).toFixed(2)+'% uptime')});
+ const st=d.state==='operational'?'ok':d.state==='down'?'major':d.state==='unknown'?'':'minor';document.getElementById('usd').className='sdot '+st;document.getElementById('ust').textContent=d.headline;
+ const up=days.filter(x=>x.uptime!=null);if(up.length){const c=up.reduce((a,x)=>a+x.checks,0),u=up.reduce((a,x)=>a+x.uptime*x.checks,0)/c;document.getElementById('upct').textContent=(u*100).toFixed(2)+'% uptime'}}).catch(()=>{document.getElementById('ust').textContent='See live status'});
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.4});document.querySelectorAll('.c5').forEach(el=>io.observe(el));
-const TRAFFIC=${json(TRAFFIC)};
+const WA_USERS=${json(WA_USERS)},WA_TOTAL=${WA_TOTAL_USERS_M},WA_RATE=${Math.round(WA_MSGS_PER_SEC)};
 ${GLOBE_JS}
 </script></body></html>`;
 }
@@ -726,6 +801,65 @@ ${footer()}
 </body></html>`;
 }
 
+type SideLink = { href: string; label: string; sub?: { href: string; label: string }[] };
+const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+function docsSidebar(tools: Map<string, ToolDef<any>>): SideLink[] {
+  const names = [...tools.keys()];
+  return [
+    { href: "/docs", label: "Overview" },
+    { href: "/setup", label: "Set up with your AI" },
+    { href: "/cookbook", label: "Cookbooks" },
+    {
+      href: "/docs/api",
+      label: "API reference",
+      sub: [
+        { href: "/docs/api#authentication", label: "Authentication" },
+        { href: "/docs/api#requests-and-responses", label: "Requests and responses" },
+        { href: "/docs/api#receiving-events", label: "Receiving events" },
+        ...GROUPS.filter(([, re]) => names.some((n) => re.test(n))).map(([g]) => ({ href: `/docs/api#${slug(g)}`, label: g })),
+      ],
+    },
+    { href: "/status", label: "Status" },
+  ];
+}
+
+/** Docs layout: sidebar on the left, the article on the right. */
+function docsPage(title: string, md: string, mdPath: string, path: string, side: SideLink[]) {
+  const link = (l: { href: string; label: string }, cls = "") => `<a class="${cls}${l.href === path ? " on" : ""}" href="${l.href}">${esc(l.label)}</a>`;
+  return `<!doctype html><html lang="en"><head>${headCommon(title)}
+<link rel="alternate" type="text/markdown" href="${mdPath}">
+<style>${BASE_CSS}
+.docs{display:grid;grid-template-columns:220px minmax(0,1fr);gap:56px;padding-top:48px}
+.side{position:sticky;top:88px;align-self:start;max-height:calc(100vh - 110px);overflow:auto;font-size:14px;padding-bottom:24px}
+.side a{display:block;padding:5px 10px;border-radius:8px;color:var(--ink2)}.side a:hover{color:var(--ink);background:var(--bg1)}.side a.on{color:var(--ink);background:var(--bg2);font-weight:500}
+.side .sub{margin:2px 0 6px 10px;padding-left:8px;border-left:1px solid var(--line)}.side .sub a{font-size:13px;padding:4px 8px;color:var(--muted)}.side .sub a:hover{color:var(--ink)}
+article{min-width:0;max-width:780px}
+article h1{font-weight:600;font-size:44px;letter-spacing:-.045em;line-height:1.05;margin:0 0 14px;background:linear-gradient(180deg,var(--hl-grad));-webkit-background-clip:text;background-clip:text;color:transparent}
+article h1+p{color:var(--ink2);font-size:16px;margin-bottom:36px;padding-bottom:28px;border-bottom:1px solid var(--line)}
+article h2{font-size:24px;letter-spacing:-.025em;font-weight:600;margin:56px 0 14px;scroll-margin-top:84px}
+article h3{font:600 17px/1.3 "Geist Mono",monospace;letter-spacing:-.01em;margin:40px 0 10px;padding-top:28px;border-top:1px solid var(--line);scroll-margin-top:84px}
+article p,article li{color:var(--ink2);margin:0 0 12px;line-height:1.7}article ul,article ol{padding-left:20px}article li::marker{color:var(--green)}
+article strong{color:var(--ink);font-weight:500}
+article a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--ul-green);text-underline-offset:3px}
+article code{font-size:.86em;background:var(--bg2);border:1px solid var(--line2);border-radius:6px;padding:1px 6px;color:var(--ink);word-break:break-word}
+article .code{position:relative;margin:0 0 16px}article pre{margin:0;background:var(--bg1);border:1px solid var(--line2);border-radius:12px;padding:14px 16px;overflow-x:auto;font-size:13px;line-height:1.6}
+article .code .copy{position:absolute;top:8px;right:8px;border:1px solid var(--line2);background:var(--bg);border-radius:6px;font-size:12px;padding:2px 8px;color:var(--muted);opacity:0;transition:opacity .2s}article .code:hover .copy{opacity:1}
+article blockquote{margin:0 0 16px;padding:12px 16px;border-left:3px solid var(--green);background:var(--bg1);border-radius:0 10px 10px 0;color:var(--ink2);line-height:1.6}
+.tablewrap{overflow-x:auto;margin:0 0 16px}article table{border-collapse:collapse;font-size:14px;width:100%}article th,article td{text-align:left;vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--line2);color:var(--ink2)}article th{color:var(--ink);font-weight:500}
+article td:first-child{white-space:nowrap}
+.mdlink{display:inline-flex;margin-bottom:24px;font-size:13px;color:var(--muted)}.mdlink:hover{color:var(--ink)}
+@media (max-width:900px){.docs{grid-template-columns:1fr;gap:0}.side{display:none}}
+</style></head><body>
+${nav()}
+<main class="wrap"><div class="docs"><aside class="side">${side.map((l) => `${link(l)}${l.sub ? `<div class="sub">${l.sub.map((x) => link(x)).join("")}</div>` : ""}`).join("")}</aside>
+<article><a class="mdlink" href="${mdPath}">View as Markdown →</a>${renderMarkdown(md)}</article></div></main>
+${footer()}
+<script>${NAV_JS}
+document.querySelectorAll('.code .copy').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.previousElementSibling.textContent);b.textContent='Copied'}catch{b.textContent='Select and copy'}setTimeout(()=>b.textContent='[copy]',1500)});</script>
+</body></html>`;
+}
+
 const GLOBE_GZ = gzipSync(GLOBE_DATA);
 
 function wantsMarkdown(req: Request) {
@@ -733,8 +867,13 @@ function wantsMarkdown(req: Request) {
   return req.accepts(["text/html", "text/markdown", "text/plain"]) !== "text/html" && !!req.get("accept");
 }
 
-export function mountSite(app: Express, cfg: Config) {
+export function mountSite(app: Express, cfg: Config, tools: Map<string, ToolDef<any>>) {
+  const side = docsSidebar(tools);
+  const apiMd = apiReferenceMarkdown(tools, new URL(cfg.PUBLIC_URL).origin, mcpUrl(cfg));
+  const docs = new Set(["/docs", "/docs/api", "/setup", "/cookbook", ...COOKBOOKS.map((c) => `/cookbook/${c.name}`)]);
   const pages: Record<string, { title: string; md: () => string }> = {
+    "/docs": { title: "Docs · waba.cloud", md: () => docsMarkdown(cfg) },
+    "/docs/api": { title: "API reference · waba.cloud", md: () => apiMd },
     "/": { title: "waba.cloud", md: () => homeMarkdown(cfg) },
     "/privacy": { title: "Privacy · waba.cloud", md: privacyMarkdown },
     "/terms": { title: "Terms · waba.cloud", md: termsMarkdown },
@@ -751,7 +890,7 @@ export function mountSite(app: Express, cfg: Config) {
       res.vary("Accept");
       if (wantsMarkdown(req)) return sendMd(res, p.md());
       res.set("link", `<${mdPath}>; rel="alternate"; type="text/markdown"`).set("cache-control", "public, max-age=300");
-      res.type("html").send(path === "/" ? homePage(cfg) : docPage(p.title, p.md(), mdPath));
+      res.type("html").send(path === "/" ? homePage(cfg) : docs.has(path) ? docsPage(p.title, p.md(), mdPath, path, side) : docPage(p.title, p.md(), mdPath));
     });
     app.get(mdPath, (_req, res) => sendMd(res, p.md()));
   }

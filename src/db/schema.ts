@@ -828,6 +828,66 @@ export const auditLog = pgTable(
   (t) => [primaryKey({ name: "audit_log_pkey", columns: [t.id, t.createdAt] }), index("audit_log_workspace_time_idx").on(t.workspaceId, t.createdAt)],
 );
 
+// ───────────────────────────── Service status (waba.cloud/status) ─────────────────────────────
+
+/** Parts of the service the status page reports on. The overall status is the worst of these. */
+export const STATUS_COMPONENTS = ["api", "webhooks", "console"] as const;
+export const COMPONENT_STATE = ["operational", "degraded", "down"] as const;
+
+/** Latest probe result per component (core/status.ts probes every minute). */
+export const statusComponents = pgTable(
+  "status_components",
+  {
+    component: text("component", { enum: STATUS_COMPONENTS }).primaryKey(),
+    state: text("state", { enum: COMPONENT_STATE }).notNull(),
+    latencyMs: integer("latency_ms"),
+    /** Short reason when not operational. Public. */
+    detail: text("detail"),
+    checkedAt: ts("checked_at").notNull().defaultNow(),
+  },
+  (t) => [oneOf("status_components_component_check", "component", STATUS_COMPONENTS), oneOf("status_components_state_check", "state", COMPONENT_STATE)],
+);
+
+/** Probe counts per component per UTC day: the 90-day uptime bars. */
+export const statusDays = pgTable(
+  "status_days",
+  {
+    component: text("component", { enum: STATUS_COMPONENTS }).notNull(),
+    /** UTC date, YYYY-MM-DD. */
+    day: text("day").notNull(),
+    checks: integer("checks").notNull().default(0),
+    /** Probes that found the component down. */
+    failures: integer("failures").notNull().default(0),
+    /** Probes that found it slow or partly working. */
+    degraded: integer("degraded").notNull().default(0),
+  },
+  (t) => [primaryKey({ name: "status_days_pkey", columns: [t.component, t.day] }), oneOf("status_days_component_check", "component", STATUS_COMPONENTS)],
+);
+
+export const INCIDENT_IMPACT = ["minor", "major", "maintenance"] as const;
+export const INCIDENT_STATUS = ["investigating", "identified", "monitoring", "resolved"] as const;
+export type IncidentUpdate = { at: string; status: (typeof INCIDENT_STATUS)[number]; body: string };
+
+/** Incidents and maintenance, written by an operator through the admin API and shown on the status page. */
+export const incidents = pgTable(
+  "incidents",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    impact: text("impact", { enum: INCIDENT_IMPACT }).notNull(),
+    status: text("status", { enum: INCIDENT_STATUS }).notNull(),
+    components: text("components").array().notNull(),
+    /** Public updates, oldest first. */
+    updates: jsonb("updates").$type<IncidentUpdate[]>().notNull().default([]),
+    startedAt: ts("started_at").notNull().defaultNow(),
+    resolvedAt: ts("resolved_at"),
+    createdBy: text("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("incidents_started_idx").on(t.startedAt), oneOf("incidents_impact_check", "impact", INCIDENT_IMPACT), oneOf("incidents_status_check", "status", INCIDENT_STATUS)],
+);
+
 /** Log tables, their partition column and how long whole months are kept. Used by the migration and core/retention.ts. */
 export const PARTITIONED = {
   meta_webhooks: { column: "received_at", keepDays: 30 },

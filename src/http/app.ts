@@ -14,10 +14,12 @@ import * as access from "../core/access.js";
 import { membershipsFor, userFor } from "../core/team.js";
 import * as waba from "../core/waba.js";
 import { recordMetaWebhook, processLogged, verifyMetaSignature } from "../core/ingest.js";
-import { buildMcpServer } from "../mcp/server.js";
-import { addTool, WRITE } from "../mcp/kit.js";
+import { addTool, runTool, WRITE } from "../mcp/kit.js";
+import { buildMcpServer, toolCatalog } from "../mcp/server.js";
+import { toolJson } from "../mcp/catalog.js";
 import { adminRouter } from "./admin.js";
 import { mountSite } from "./site.js";
+import { mountStatus } from "./status-page.js";
 import { BRAND_DIR } from "./theme.js";
 import { mountConsole } from "./console/index.js";
 import { loginPage, codePage, consentPage, errorPage, onboardPage } from "./pages.js";
@@ -37,7 +39,8 @@ export function buildApp(ctx: Ctx) {
   // Logos and icons (public/brand). Long cache: file names change when the artwork does.
   app.use("/brand", express.static(BRAND_DIR, { maxAge: "7d", index: false }), (_req: Request, res: Response) => void res.status(404).end());
   app.get(["/favicon.ico", "/apple-touch-icon.png"], (req, res) => res.sendFile(req.path.slice(1), { root: BRAND_DIR, maxAge: "7d" }));
-  mountSite(app, ctx.cfg);
+  mountSite(app, ctx.cfg, toolCatalog(ctx));
+  mountStatus(app, ctx);
   mountConsole(app, ctx);
 
   // ───────────── Operator API (kill switches, limits, signupInvites) ─────────────
@@ -226,6 +229,43 @@ export function buildApp(ctx: Ctx) {
     } catch (e) {
       sendError(res, e);
     }
+  });
+
+  // ───────────── HTTP API: every MCP tool as POST /v1/<tool> ─────────────
+  // Same tools, scopes, limits and errors as /mcp. Body is the tool's arguments as JSON; the response is its result.
+  const tools = toolCatalog(ctx);
+  app.get("/v1/tools", (_req, res) => {
+    res.set("cache-control", "public, max-age=300").json({ tools: [...tools].map(([name, d]) => toolJson(name, d)) });
+  });
+  // API keys (or OAuth access tokens); errors in the same shape as every other API error.
+  const apiAuth = async (req: Request, res: Response, next: NextFunction) => {
+    const m = /^Bearer\s+(\S+)$/i.exec(req.header("authorization") ?? "");
+    if (!m) {
+      res.set("www-authenticate", 'Bearer realm="waba.cloud"');
+      return sendError(res, new AppError("unauthenticated", "Missing API key.", "Send Authorization: Bearer wk_live_... (create a key in the console or with apikey_create).", 401));
+    }
+    try {
+      req.auth = await provider.verifyAccessToken(m[1]!);
+      next();
+    } catch {
+      res.set("www-authenticate", 'Bearer realm="waba.cloud", error="invalid_token"');
+      sendError(res, new AppError("unauthenticated", "Invalid or revoked API key.", "Check the key, or create a new one in the console.", 401));
+    }
+  };
+  app.post("/v1/:tool", apiAuth, express.json({ limit: "4mb" }), async (req, res) => {
+    const name = req.params.tool as string;
+    const def = tools.get(name);
+    if (!def) return sendError(res, new AppError("unknown_tool", `There is no tool called ${name}.`, "GET /v1/tools lists them, or see https://waba.cloud/docs/api.", 404));
+    const parsed = z.object(def.input).strict().safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
+      return sendError(res, new AppError("invalid_request", `Invalid arguments for ${name}: ${issues.map((i) => `${i.path || "body"}: ${i.message}`).join("; ")}`, `See https://waba.cloud/docs/api#${name}.`, 400, { issues }));
+    }
+    const actor = (req.auth?.extra as { actor: Actor }).actor;
+    const r = await runTool(ctx, name, def, parsed.data as never, actor);
+    if (r.ok) return void res.json(Array.isArray(r.data) ? { items: r.data } : r.data);
+    if (!(r.error instanceof AppError)) ctx.log.error({ err: r.error, tool: name }, "tool crashed");
+    sendError(res, r.error);
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

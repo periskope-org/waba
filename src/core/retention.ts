@@ -14,6 +14,7 @@ import { and, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Ctx } from "../context.js";
 import { schema } from "../db/client.js";
 import { PARTITIONED } from "../db/schema.js";
+import { pruneStatus } from "./status.js";
 
 const { workspaces, messages, apiRequests, eventDedupeKeys, loginCodes, sessions, oauthRequests, oauthCodes, onboardingSessions } = schema;
 const DAY = 86400_000;
@@ -113,6 +114,7 @@ export async function runRetention(ctx: Ctx): Promise<RetentionResult> {
   await ctx.db.delete(oauthRequests).where(lt(oauthRequests.expiresAt, ago(1)));
   await ctx.db.delete(oauthCodes).where(lt(oauthCodes.expiresAt, ago(1)));
   await ctx.db.delete(sessions).where(or(lt(sessions.expiresAt, ago(30)), and(isNotNull(sessions.revokedAt), lt(sessions.revokedAt, ago(30)))));
+  await pruneStatus(ctx);
   await ctx.db.delete(onboardingSessions).where(and(lt(onboardingSessions.expiresAt, ago(90)), isNull(onboardingSessions.completedAt)));
 
   const r = { partitions_dropped, message_contents_removed, messages_deleted, request_bodies_cleared: cleared.length, dedupe_keys_deleted: keys.length };

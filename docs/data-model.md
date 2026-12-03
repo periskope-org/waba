@@ -37,6 +37,7 @@ users ──< workspace_members >── workspaces
 | Outbound webhooks | `webhook_endpoints`, `webhook_deliveries`, `webhook_attempts` | |
 | Event stream | `events` (+ `event_dedupe_keys`) | What agents poll and webhooks deliver. |
 | Logs | `meta_webhooks`, `api_requests`, `audit_log` | Raw Meta payloads, API calls with bodies, and who did what. |
+| Service status | `status_components`, `status_days`, `incidents` | What waba.cloud/status shows: the latest probe per component, probe counts per day, and incidents an operator posts. Not tenant data. |
 
 ## Naming
 
@@ -71,6 +72,7 @@ users ──< workspace_members >── workspaces
 | `api_requests` request/response bodies | 7 days | Set to null |
 | `audit_log` | 2 years | Monthly partition dropped |
 | `event_dedupe_keys` | 7 days | Deleted |
+| `status_days` | 120 days (the page shows 90) | Deleted |
 | Login codes, OAuth requests and codes | 1 day after expiry | Deleted |
 | Sessions | 30 days after expiry or sign-out | Deleted |
 | Customers, identities, consents, suppressions | While the workspace exists | Erasure (`contact_erase`) clears content and profile but keeps the ids, so the do-not-contact entry keeps working |

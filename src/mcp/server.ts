@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Ctx, Actor } from "../context.js";
 import { AppError } from "../lib/errors.js";
-import { addTool, READ, WRITE, WRITE_IDEMPOTENT, DESTRUCTIVE } from "./kit.js";
+import { addTool, READ, WRITE, WRITE_IDEMPOTENT, DESTRUCTIVE, type ToolDef } from "./kit.js";
 import * as safety from "../core/safety.js";
 import * as access from "../core/access.js";
 import * as waba from "../core/waba.js";
@@ -46,7 +46,75 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     if (!a) throw new AppError("unauthenticated", "No credential on this request.", "Connect with OAuth or pass an API key as a Bearer token.", 401);
     return a;
   };
-  const t = <S extends Record<string, z.ZodType>>(name: string, def: Parameters<typeof addTool<S>>[4]) => addTool(server, ctx, actorOf, name, def);
+  registerTools(ctx, (name, def) => addTool(server, ctx, actorOf, name, def));
+
+  // ───────────── Resources & prompts ─────────────
+  server.registerResource("guide", "waba://guide", { title: "How to use this server", mimeType: "text/markdown", description: "Workflow guide, policies and limits." }, async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: "text/markdown", text: GUIDE }],
+  }));
+  server.registerResource("event-types", "waba://event-types", { title: "Event types", mimeType: "application/json" }, async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(events.EVENT_TYPES, null, 2) }],
+  }));
+  for (const c of COOKBOOKS) {
+    server.registerResource(`cookbook-${c.name}`, `waba://cookbook/${c.name}`, { title: c.title, mimeType: "text/markdown", description: c.summary }, async (uri) => ({
+      contents: [{ uri: uri.href, mimeType: "text/markdown", text: c.body }],
+    }));
+    server.registerPrompt(
+      `cookbook_${c.name.replace(/-/g, "_")}`,
+      { title: c.title, description: c.summary, argsSchema: { details: z.string().optional().describe("Anything specific about what you want") } },
+      ({ details }) => ({
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: `${c.task} using waba.cloud${details ? `: ${details}` : "."} Follow this playbook, do the work with the waba tools, and ask me only for decisions and approvals.\n\n${c.body}`,
+            },
+          },
+        ],
+      }),
+    );
+  }
+  server.registerPrompt(
+    "connect_whatsapp",
+    { title: "Connect a WhatsApp number", description: "Walk the user through connecting a number (Cloud API or Coexistence)." },
+    () => ({
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text:
+              "Help me connect a WhatsApp Business number. First call workspace_get. Ask me whether I want to keep using the WhatsApp Business app on my phone (coexistence) or move the number fully to the API (cloud_api) — explain the trade-off in two lines. " +
+              "Then call onboarding_start, give me the link, and poll onboarding_status until it completes. Finally summarise the number's status and suggest next steps (template, webhook).",
+          },
+        },
+      ],
+    }),
+  );
+  server.registerPrompt(
+    "create_template",
+    { title: "Draft and submit a template", description: "Draft a compliant template, validate it, and submit it.", argsSchema: { purpose: z.string() } },
+    ({ purpose }) => ({
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: `Draft a WhatsApp message template for: ${purpose}. Choose the correct category (be honest: promotional = MARKETING). Run template_validate, fix every error, show me the final version, and only call template_create after I approve.`,
+          },
+        },
+      ],
+    }),
+  );
+  return server;
+}
+
+/** Receives each tool definition: the MCP server registers it, the HTTP API and the docs collect it. */
+export type ToolSink = <S extends Record<string, z.ZodType>>(name: string, def: ToolDef<S>) => void;
+
+/** Every tool, in display order. Shared by MCP (/mcp), the HTTP API (/v1/<tool>) and the API reference. */
+export function registerTools(ctx: Ctx, t: ToolSink) {
 
   // ───────────── Account ─────────────
   t("workspace_get", {
@@ -803,65 +871,11 @@ export function buildMcpServer(ctx: Ctx): McpServer {
     hints: WRITE,
     run: (a, actor) => hooks.replay(ctx, actor.workspaceId, { endpointId: a.endpoint_id, eventIds: a.event_ids, since: a.since, until: a.until, onlyFailed: a.only_failed }),
   });
+}
 
-  // ───────────── Resources & prompts ─────────────
-  server.registerResource("guide", "waba://guide", { title: "How to use this server", mimeType: "text/markdown", description: "Workflow guide, policies and limits." }, async (uri) => ({
-    contents: [{ uri: uri.href, mimeType: "text/markdown", text: GUIDE }],
-  }));
-  server.registerResource("event-types", "waba://event-types", { title: "Event types", mimeType: "application/json" }, async (uri) => ({
-    contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(events.EVENT_TYPES, null, 2) }],
-  }));
-  for (const c of COOKBOOKS) {
-    server.registerResource(`cookbook-${c.name}`, `waba://cookbook/${c.name}`, { title: c.title, mimeType: "text/markdown", description: c.summary }, async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: "text/markdown", text: c.body }],
-    }));
-    server.registerPrompt(
-      `cookbook_${c.name.replace(/-/g, "_")}`,
-      { title: c.title, description: c.summary, argsSchema: { details: z.string().optional().describe("Anything specific about what you want") } },
-      ({ details }) => ({
-        messages: [
-          {
-            role: "user",
-            content: {
-              type: "text",
-              text: `${c.task} using waba.cloud${details ? `: ${details}` : "."} Follow this playbook, do the work with the waba tools, and ask me only for decisions and approvals.\n\n${c.body}`,
-            },
-          },
-        ],
-      }),
-    );
-  }
-  server.registerPrompt(
-    "connect_whatsapp",
-    { title: "Connect a WhatsApp number", description: "Walk the user through connecting a number (Cloud API or Coexistence)." },
-    () => ({
-      messages: [
-        {
-          role: "user",
-          content: {
-            type: "text",
-            text:
-              "Help me connect a WhatsApp Business number. First call workspace_get. Ask me whether I want to keep using the WhatsApp Business app on my phone (coexistence) or move the number fully to the API (cloud_api) — explain the trade-off in two lines. " +
-              "Then call onboarding_start, give me the link, and poll onboarding_status until it completes. Finally summarise the number's status and suggest next steps (template, webhook).",
-          },
-        },
-      ],
-    }),
-  );
-  server.registerPrompt(
-    "create_template",
-    { title: "Draft and submit a template", description: "Draft a compliant template, validate it, and submit it.", argsSchema: { purpose: z.string() } },
-    ({ purpose }) => ({
-      messages: [
-        {
-          role: "user",
-          content: {
-            type: "text",
-            text: `Draft a WhatsApp message template for: ${purpose}. Choose the correct category (be honest: promotional = MARKETING). Run template_validate, fix every error, show me the final version, and only call template_create after I approve.`,
-          },
-        },
-      ],
-    }),
-  );
-  return server;
+/** Tool definitions by name, in display order. Definitions don't touch ctx until run. */
+export function toolCatalog(ctx: Ctx) {
+  const out = new Map<string, ToolDef<any>>();
+  registerTools(ctx, (name, def) => void out.set(name, def));
+  return out;
 }
