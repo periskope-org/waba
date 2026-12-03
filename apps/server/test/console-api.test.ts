@@ -173,11 +173,22 @@ describe("console API changes", () => {
     const paused = await (await send("PATCH", `/webhooks/${made.endpoint.id}`, { status: "paused" })).json();
     expect(paused.endpoint.health).toBe("paused");
 
+    // The row menu's direct actions. A test reaches the endpoint even though it only subscribes to message.received;
+    // while paused it is held (a result, not an error). Rotating shows a new secret once.
+    const t = await (await send("POST", `/webhooks/${made.endpoint.id}/test`)).json();
+    expect(t).toMatchObject({ ok: false, error: "endpoint paused" });
+    const rot = await send("POST", `/webhooks/${made.endpoint.id}/rotate-secret`);
+    expect(rot.status).toBe(200);
+    const rotated = await rot.json();
+    expect(rotated.secret).toMatch(/^whsec_/);
+    expect(rotated.secret).not.toBe(made.secret);
+    expect(rotated.previous_secret_valid_until).toBeTruthy();
+
     const d = await send("DELETE", `/webhooks/${made.endpoint.id}`);
     expect(d.status).toBe(200);
     expect((await (await get("/webhooks")).json()).endpoints).toEqual([]);
     const actions = (await (await get("/activity")).json()).entries.map((e: { action: string }) => e.action);
-    expect(actions).toEqual(expect.arrayContaining(["webhook.created", "webhook.paused", "webhook.deleted"]));
+    expect(actions).toEqual(expect.arrayContaining(["webhook.created", "webhook.paused", "webhook.secret_rotated", "webhook.deleted"]));
   });
 
   it("keeps settings admin-only: a member is refused", async () => {

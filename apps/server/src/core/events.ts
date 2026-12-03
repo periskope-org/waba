@@ -127,12 +127,15 @@ export async function emitEvent(
           e.onlyEndpointId ? eq(webhookEndpoints.id, e.onlyEndpointId) : sql`true`,
         ),
       );
-    const targets = endpoints.filter(
-      (ep) =>
-        (e.onlyEndpointId || e.type !== "webhook.test") &&
-        typeMatches(ep.eventTypes, e.type) &&
-        (!ep.metaPhoneNumberIds.length || (e.metaPhoneNumberId && ep.metaPhoneNumberIds.includes(e.metaPhoneNumberId))),
-    );
+    // An event aimed at one endpoint (webhook_test) goes there whatever its event-type and number filters say.
+    const targets = e.onlyEndpointId
+      ? endpoints
+      : endpoints.filter(
+          (ep) =>
+            e.type !== "webhook.test" &&
+            typeMatches(ep.eventTypes, e.type) &&
+            (!ep.metaPhoneNumberIds.length || (e.metaPhoneNumberId && ep.metaPhoneNumberIds.includes(e.metaPhoneNumberId))),
+        );
     if (targets.length) {
       await tx.insert(webhookDeliveries).values(
         targets.map((ep) => ({ id: newId("dlv"), workspaceId: e.workspaceId, endpointId: ep.id, eventSeq: ev.seq, nextAttemptAt: ctx.now(), createdAt: ctx.now() })),

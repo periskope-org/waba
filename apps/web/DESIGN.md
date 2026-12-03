@@ -30,16 +30,23 @@ The console layout (`app/app/(console)/layout.tsx`) is four columns: **[rail][se
   owns all panel logic and exports `AgentProvider`, `AgentPanel`, `AgentToggle` and `useAgent()`. `PageHeader`
   puts `AgentToggle` at the top right of every page (the top bar has it on phones).
 
-## Ask the agent
-The console shows things; the agent does things. A page keeps only what a person must do themselves:
-- creating and revoking API keys (the secret is shown once),
-- copy buttons, filters, and links to detail pages.
+## Buttons or the agent
+The console is for seeing; the agent is for doing anything that takes thought. Pick by what the action needs:
 
-Everything else (invite, change a role, add a webhook, pause a broadcast, add to the blocklist, edit a template…)
-is an `AskButton` or, in a row menu, an `AskMenuItem` (`components/console/ask.tsx`). Both call
-`useAgent().ask(prompt)`, which opens the panel with that prompt. Write the prompt as a clear instruction with
-the specifics the agent needs (an email, a name, an id): `Resend the invite to x@y.com`. Empty states point to
-the agent the same way. Don't add a dialog or form for something the agent can do.
+- **Direct** (a button, row-menu item or `ConfirmDialog`): one click on something already on screen, with
+  nothing to fill in. Resend or cancel an invite, change a role, remove a member; pause, resume, continue or
+  cancel a broadcast; test, pause, rotate or delete a webhook; send a delivery again; revoke a key, disconnect an
+  app, sign out a session; take a number off the blocklist (the one exception to "nothing to fill in": the audit
+  log needs a reason, so the confirm asks for one). Confirm anything that can't be undone or that starts sending.
+- **Always direct**: secrets (API keys, signing secrets are shown once in `SecretDialog`) and emergency stops
+  (pause), so nobody waits on a model to stop something.
+- **The agent** (`AskButton`, or `AskMenuItem` in a row menu, from `components/console/ask.tsx`): anything that
+  needs inputs or judgement. Invite someone, create or edit a template, start a broadcast, add a webhook, add to
+  the blocklist, "why is this failing?", analysis questions. Both call `useAgent().ask(prompt)`, which opens the
+  panel with that prompt. Write it as a clear instruction with the specifics the agent needs (an email, a name,
+  an id). Empty states point to the agent the same way. Don't build a form for these.
+- **Parity**: every direct action is also an MCP tool (team_*, broadcast_*, webhook_*, suppression_remove…), so
+  an outside agent can do everything the console can. Add the tool first, then the button.
 
 ## Pages
 - Every console page starts with `PageHeader`: one title, one line of context, **at most one primary action**

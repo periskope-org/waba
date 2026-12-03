@@ -1,4 +1,3 @@
-import { AskButton } from "@/components/console/ask";
 import { BackLink } from "@/components/console/back-link";
 import { Detail, Details } from "@/components/console/details";
 import { EmptyState } from "@/components/console/empty-state";
@@ -6,6 +5,7 @@ import { JsonBlock } from "@/components/console/json-block";
 import { PageHeader } from "@/components/console/page-header";
 import { Section } from "@/components/console/section";
 import { deliveryStatus, StatusDot } from "@/components/console/status";
+import { ReplayButton } from "@/components/console/webhooks/replay-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { dateTime, ms } from "@/lib/format";
@@ -15,7 +15,12 @@ export const metadata = { title: "Webhook delivery" };
 
 export default async function DeliveryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { delivery: d, event: e, attempts, can_replay } = await api<DeliveryDetail>(`/deliveries/${encodeURIComponent(id)}`, { next: `/app/logs/webhooks/${id}` });
+  const {
+    delivery: d,
+    event: e,
+    attempts,
+    can_replay,
+  } = await api<DeliveryDetail>(`/deliveries/${encodeURIComponent(id)}`, { next: `/app/logs/webhooks/${id}` });
   const [tone, label] = deliveryStatus(d.status);
 
   return (
@@ -24,13 +29,7 @@ export default async function DeliveryPage({ params }: { params: Promise<{ id: s
         back={<BackLink href="/app/logs/webhooks">Webhook deliveries</BackLink>}
         title={<span className="font-mono text-xl">{e.type}</span>}
         description={<span className="break-all">to {d.endpoint_url}</span>}
-        action={
-          can_replay ? (
-            <AskButton prompt={`Send the ${e.type} event (${e.id}) to ${d.endpoint_url} again, and tell me whether it was delivered.`} variant="outline">
-              Send again
-            </AskButton>
-          ) : undefined
-        }
+        action={can_replay ? <ReplayButton id={d.id} /> : undefined}
       />
       <div className="space-y-10">
         <Details>
