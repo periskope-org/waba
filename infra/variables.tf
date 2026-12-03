@@ -64,7 +64,7 @@ variable "meta_es_coex_config_id" {
 
 variable "meta_app_secret_ready" {
   type        = bool
-  default     = false
+  default     = true
   description = "Set true after adding a version to the meta-app-secret secret."
 }
 
