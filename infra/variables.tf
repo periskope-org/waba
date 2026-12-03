@@ -35,7 +35,7 @@ variable "support_email" {
 
 variable "signup_mode" {
   type    = string
-  default = "invite"
+  default = "open"
 }
 
 variable "github_repo" {

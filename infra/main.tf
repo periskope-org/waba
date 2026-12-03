@@ -177,8 +177,35 @@ resource "google_secret_manager_secret" "meta_app_secret" {
   }
 }
 
+# "Continue with Google": Periskope's Perisclaw web OAuth client (project periskope), shared with Perisclaw.
+# The values are copied from perisclaw-main's sk_perisclaw_GOOGLE_CLIENT_ID / _SECRET:
+#   gcloud secrets versions access latest --secret sk_perisclaw_GOOGLE_CLIENT_SECRET --project perisclaw-main \
+#     | gcloud secrets versions add google-oauth-client-secret --data-file=- --project waba-cloud-prod
+# Its redirect URIs must include https://waba.cloud/login/google/callback.
+resource "google_secret_manager_secret" "google_oauth" {
+  for_each  = toset(["google-oauth-client-id", "google-oauth-client-secret"])
+  secret_id = each.key
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+}
+
+import {
+  for_each = toset(["google-oauth-client-id", "google-oauth-client-secret"])
+  to       = google_secret_manager_secret.google_oauth[each.key]
+  id       = "projects/${var.project_id}/secrets/${each.key}"
+}
+
 resource "google_secret_manager_secret_iam_member" "runtime" {
-  for_each  = merge({ for k, s in google_secret_manager_secret.generated : k => s.id }, { "meta-app-secret" = google_secret_manager_secret.meta_app_secret.id })
+  for_each = merge(
+    { for k, s in google_secret_manager_secret.generated : k => s.id },
+    { for k, s in google_secret_manager_secret.google_oauth : k => s.id },
+    { "meta-app-secret" = google_secret_manager_secret.meta_app_secret.id },
+  )
   secret_id = each.value
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.runtime.email}"
