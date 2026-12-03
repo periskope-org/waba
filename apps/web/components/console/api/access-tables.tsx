@@ -1,14 +1,16 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { toast } from "sonner";
+import { AskMenuItem } from "@/components/console/ask";
 import { ConfirmDialog } from "@/components/console/confirm-dialog";
+import { RowMenu } from "@/components/console/row-menu";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ago } from "@/lib/format";
 import { mutate } from "@/lib/mutate";
 import type { ApiKey, ConnectedApp } from "@/lib/types";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { toast } from "sonner";
 
 export function KeysTable({ keys, canManage }: { keys: ApiKey[]; canManage: boolean }) {
   const router = useRouter();
@@ -67,52 +69,38 @@ export function KeysTable({ keys, canManage }: { keys: ApiKey[]; canManage: bool
 }
 
 export function AppsTable({ apps, canManage }: { apps: ConnectedApp[]; canManage: boolean }) {
-  const router = useRouter();
-  const [revoking, setRevoking] = useState<ConnectedApp | null>(null);
   return (
-    <>
-      <div className="rounded-xl border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-4">App</TableHead>
-              <TableHead className="max-sm:hidden">Access</TableHead>
-              <TableHead>Approved</TableHead>
-              {canManage && <TableHead className="pr-4" />}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {apps.map((a) => (
-              <TableRow key={a.client_id}>
-                <TableCell className="pl-4 font-medium">{a.name}</TableCell>
-                <TableCell className="max-w-64 truncate text-muted-foreground max-sm:hidden" title={a.scopes.join(", ")}>
-                  {a.scopes.join(", ") || "—"}
-                </TableCell>
-                <TableCell className="text-muted-foreground">{ago(a.last_authorized_at)}</TableCell>
-                {canManage && (
-                  <TableCell className="pr-4 text-right">
-                    <Button variant="ghost" size="sm" onClick={() => setRevoking(a)}>
+    <div className="rounded-xl border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="pl-4">App</TableHead>
+            <TableHead className="max-sm:hidden">Access</TableHead>
+            <TableHead>Approved</TableHead>
+            {canManage && <TableHead className="w-12 pr-4" />}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {apps.map((a) => (
+            <TableRow key={a.client_id}>
+              <TableCell className="pl-4 font-medium">{a.name}</TableCell>
+              <TableCell className="max-w-64 truncate text-muted-foreground max-sm:hidden" title={a.scopes.join(", ")}>
+                {a.scopes.join(", ") || "—"}
+              </TableCell>
+              <TableCell className="text-muted-foreground">{ago(a.last_authorized_at)}</TableCell>
+              {canManage && (
+                <TableCell className="pr-4 text-right">
+                  <RowMenu label={`Actions for ${a.name}`}>
+                    <AskMenuItem prompt={`Disconnect the app ${a.name} (client ${a.client_id}) from this workspace.`} destructive>
                       Disconnect
-                    </Button>
-                  </TableCell>
-                )}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-      <ConfirmDialog
-        open={!!revoking}
-        onOpenChange={(o) => !o && setRevoking(null)}
-        title={`Disconnect ${revoking?.name}?`}
-        description="It's signed out right away. To use it again, someone has to reconnect it and approve access."
-        confirmLabel="Disconnect"
-        onConfirm={async () => {
-          await mutate("POST", "/apps/revoke", { client_id: revoking!.client_id });
-          toast.success(`Disconnected ${revoking!.name}.`);
-          router.refresh();
-        }}
-      />
-    </>
+                    </AskMenuItem>
+                  </RowMenu>
+                </TableCell>
+              )}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }

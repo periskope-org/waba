@@ -1,6 +1,6 @@
 import { AlertTriangle, Phone } from "lucide-react";
 import Link from "next/link";
-import { AskAgent } from "@/components/console/ask-agent";
+import { AskButton } from "@/components/console/ask";
 import { EmptyState } from "@/components/console/empty-state";
 import { SetupCard } from "@/components/console/home/setup-card";
 import { NumbersTable } from "@/components/console/numbers-table";
@@ -10,14 +10,14 @@ import { Stat, Stats } from "@/components/console/stat";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { api } from "@/lib/api";
 import { num } from "@/lib/format";
-import type { Home, Me } from "@/lib/types";
+import type { Home } from "@/lib/types";
 
 export const metadata = { title: "Home" };
 
 const SCOPE = { sending: "Sending", marketing: "Marketing messages", templates: "Template creation" } as const;
 
 export default async function HomePage() {
-  const [h, me] = await Promise.all([api<Home>("/home", { next: "/app" }), api<Me>("/me")]);
+  const h = await api<Home>("/home", { next: "/app" });
   const alerts = [
     ...h.restrictions.map((r) => ({ key: `r-${r.scope}`, bad: true, title: `${SCOPE[r.scope]} restricted`, text: r.reason ?? "", href: undefined as string | undefined })),
     ...h.warnings.map((w) => ({ key: w.key, bad: w.severity === "critical", title: w.title, text: w.what_to_do, href: w.phone_number_id ? `/app/numbers/${w.phone_number_id}` : undefined })),
@@ -41,7 +41,7 @@ export default async function HomePage() {
                 <AlertTriangle />
                 <AlertTitle>{a.title}</AlertTitle>
                 <AlertDescription>
-                  {a.text}
+                  {a.text}{" "}
                   {a.href && (
                     <Link href={a.href} className="underline underline-offset-4">
                       Details
@@ -71,7 +71,28 @@ export default async function HomePage() {
           />
         </Stats>
 
-        <Section title="Numbers">
+        {h.suggestions.length > 0 && (
+          <Section title="Ask the agent">
+            <div className="flex flex-wrap gap-2">
+              {h.suggestions.map((s) => (
+                <AskButton key={s.text} prompt={s.text} variant="outline" size="sm" className="h-auto max-w-full py-1.5 text-left whitespace-normal">
+                  {s.text}
+                </AskButton>
+              ))}
+            </div>
+          </Section>
+        )}
+
+        <Section
+          title="Numbers"
+          action={
+            h.numbers.length > 0 && (
+              <Link href="/app/numbers" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                All numbers
+              </Link>
+            )
+          }
+        >
           {h.numbers.length ? (
             <NumbersTable numbers={h.numbers} />
           ) : (
@@ -79,7 +100,7 @@ export default async function HomePage() {
               icon={Phone}
               title="No WhatsApp numbers yet"
               description="Ask your agent to connect one. You'll log in with Facebook and pick a new number, or keep your WhatsApp Business app number."
-              action={<AskAgent prompt="Connect a WhatsApp number to my waba.cloud account." siteOrigin={me.site_origin} />}
+              action={<AskButton prompt="Connect a WhatsApp number to this workspace.">Ask agent to connect a number</AskButton>}
             />
           )}
         </Section>

@@ -1,4 +1,4 @@
-import { ActionButton } from "@/components/console/action-button";
+import { AskButton } from "@/components/console/ask";
 import { BackLink } from "@/components/console/back-link";
 import { Detail, Details } from "@/components/console/details";
 import { EmptyState } from "@/components/console/empty-state";
@@ -26,9 +26,9 @@ export default async function DeliveryPage({ params }: { params: Promise<{ id: s
         description={<span className="break-all">to {d.endpoint_url}</span>}
         action={
           can_replay ? (
-            <ActionButton path={`/deliveries/${d.id}/replay`} success="Sent again. The new delivery shows up in Webhook deliveries.">
+            <AskButton prompt={`Send the ${e.type} event (${e.id}) to ${d.endpoint_url} again, and tell me whether it was delivered.`} variant="outline">
               Send again
-            </ActionButton>
+            </AskButton>
           ) : undefined
         }
       />

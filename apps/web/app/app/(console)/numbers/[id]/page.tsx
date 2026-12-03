@@ -37,7 +37,7 @@ export default async function NumberPage({ params }: { params: Promise<{ id: str
   return (
     <>
       <PageHeader
-        back={<BackLink href="/app">Home</BackLink>}
+        back={<BackLink href="/app/numbers">Numbers</BackLink>}
         title={n.verified_name ?? n.display_phone_number ?? n.phone_number_id}
         description={[n.verified_name && n.display_phone_number, n.mode === "coexistence" ? "Coexistence (WhatsApp Business app + API)" : "Cloud API"].filter(Boolean).join(" · ")}
       />

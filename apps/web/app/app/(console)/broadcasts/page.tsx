@@ -1,5 +1,5 @@
 import { Megaphone } from "lucide-react";
-import { AskAgent } from "@/components/console/ask-agent";
+import { AskButton } from "@/components/console/ask";
 import { EmptyState } from "@/components/console/empty-state";
 import { LinkRow } from "@/components/console/link-row";
 import { PageHeader } from "@/components/console/page-header";
@@ -8,17 +8,20 @@ import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { ago, num } from "@/lib/format";
-import type { BroadcastRow, Me } from "@/lib/types";
+import type { BroadcastRow } from "@/lib/types";
 
 export const metadata = { title: "Broadcasts" };
 
 export default async function BroadcastsPage() {
   const { broadcasts } = await api<{ broadcasts: BroadcastRow[] }>("/broadcasts", { next: "/app/broadcasts" });
-  const me = broadcasts.length ? null : await api<Me>("/me");
 
   return (
     <>
-      <PageHeader title="Broadcasts" description="One template to many people. A test batch goes first, the rest is paced, and sending pauses if failures or opt-outs spike." />
+      <PageHeader
+        title="Broadcasts"
+        description="One template to many people. A test batch goes first, the rest is paced, and sending pauses if failures or opt-outs spike."
+        action={<AskButton prompt="Create a new broadcast: help me pick a template and a list of people, then show me who gets it before starting.">New broadcast</AskButton>}
+      />
       {broadcasts.length ? (
         <div className="rounded-xl border">
           <Table>
@@ -60,7 +63,7 @@ export default async function BroadcastsPage() {
           icon={Megaphone}
           title="No broadcasts yet"
           description="Ask your agent to send a template to a list. It drafts the broadcast, shows you who gets it, and starts it when you say so."
-          action={me && <AskAgent prompt="Send a WhatsApp template to a list of my customers as a broadcast." siteOrigin={me.site_origin} />}
+          action={<AskButton prompt="Send a WhatsApp template to a list of my customers as a broadcast." variant="outline">Ask agent to start one</AskButton>}
         />
       )}
     </>

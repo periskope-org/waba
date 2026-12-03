@@ -67,7 +67,7 @@ export default async function BroadcastPage({ params, searchParams }: { params: 
             </span>
           </span>
         }
-        action={<BroadcastActions id={b.id} status={b.status} actions={actions} />}
+        action={<BroadcastActions id={b.id} name={b.name} status={b.status} actions={actions} />}
       />
       <div className="space-y-10">
         {(notice || b.preflight?.warnings.length) && (

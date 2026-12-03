@@ -1,10 +1,10 @@
-import { EndOthers, SessionsTable } from "@/components/console/account/sessions";
-import { NameForm } from "@/components/console/name-form";
+import { SessionsTable } from "@/components/console/account/sessions";
+import { AskButton } from "@/components/console/ask";
+import { Detail, Details } from "@/components/console/details";
 import { PageHeader } from "@/components/console/page-header";
 import { Section } from "@/components/console/section";
-import { Card, CardContent } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
 import { api } from "@/lib/api";
+import { dateTime } from "@/lib/format";
 import type { Account } from "@/lib/types";
 
 export const metadata = { title: "Account" };
@@ -18,28 +18,27 @@ export default async function AccountPage() {
     <>
       <PageHeader title="Account" description={a.user.email} />
       <div className="space-y-10">
-        <Card>
-          <CardContent className="space-y-6">
-            <NameForm label="Your name" path="/account/name" value={a.user.name ?? ""} placeholder="How your team sees you" />
-            <Separator />
-            <dl className="grid gap-4 text-sm sm:grid-cols-3">
-              <div className="space-y-1">
-                <dt className="text-muted-foreground">Email</dt>
-                <dd className="truncate">{a.user.email}</dd>
-              </div>
-              <div className="space-y-1">
-                <dt className="text-muted-foreground">Workspace</dt>
-                <dd className="truncate">{a.workspace.name}</dd>
-              </div>
-              <div className="space-y-1">
-                <dt className="text-muted-foreground">Role</dt>
-                <dd>{ROLE[a.user.role]}</dd>
-              </div>
-            </dl>
-          </CardContent>
-        </Card>
+        <Section title="Profile">
+          <Details>
+            <Detail label="Name">{a.user.name ?? <span className="text-muted-foreground">Not set</span>}</Detail>
+            <Detail label="Email">{a.user.email}</Detail>
+            <Detail label="Workspace">{a.workspace.name}</Detail>
+            <Detail label="Role">{ROLE[a.user.role]}</Detail>
+            {a.workspace.owner_email && <Detail label="Owner">{a.workspace.owner_email}</Detail>}
+            <Detail label="Created">{dateTime(a.workspace.created_at)}</Detail>
+          </Details>
+        </Section>
 
-        <Section title="Sessions" action={others > 0 ? <EndOthers count={others} /> : undefined}>
+        <Section
+          title="Sessions"
+          action={
+            others > 0 ? (
+              <AskButton prompt="Sign me out of every other session, but keep this browser signed in." variant="outline" size="sm">
+                Sign out other sessions
+              </AskButton>
+            ) : undefined
+          }
+        >
           <SessionsTable sessions={a.sessions} />
         </Section>
       </div>
