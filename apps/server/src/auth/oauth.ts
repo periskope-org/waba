@@ -9,7 +9,7 @@ import type { Ctx } from "../context.js";
 import { mcpUrl } from "../config.js";
 import { schema } from "../db/client.js";
 import { newId, newSecret, sha256 } from "../lib/ids.js";
-import { ALL_SCOPES, verifyApiKey } from "../core/access.js";
+import { ALL_SCOPES, scopesForRole, verifyApiKey } from "../core/access.js";
 import { assertDeliverableUrl } from "../core/webhooks.js";
 
 const { oauthClients, oauthRequests, oauthCodes, oauthTokens } = schema;
@@ -193,17 +193,21 @@ export class OAuthProvider implements OAuthServerProvider {
     const acct = await this.ctx.db.query.workspaces.findFirst({ where: eq(schema.workspaces.id, row.workspaceId) });
     if (!acct || acct.status !== "active") throw new InvalidTokenError("Workspace is not active");
     // A grant made by a person stops working when they leave the workspace.
+    let scopes = row.scopes;
     if (row.userId) {
       const m = await this.ctx.db.query.workspaceMembers.findFirst({ where: and(eq(schema.workspaceMembers.workspaceId, row.workspaceId), eq(schema.workspaceMembers.userId, row.userId)) });
       if (!m) throw new InvalidTokenError("The person who connected this app is no longer in the workspace");
+      // The grant can't exceed the person's current role, so a role change applies at once.
+      const allowed: string[] = scopesForRole(m.role);
+      scopes = row.scopes.filter((sc) => allowed.includes(sc));
     }
     return {
       token,
       clientId: row.clientId,
-      scopes: row.scopes,
+      scopes,
       expiresAt: Math.floor(row.expiresAt.getTime() / 1000),
       resource: row.resource ? new URL(row.resource) : undefined,
-      extra: { actor: { workspaceId: row.workspaceId, via: "oauth", credentialId: row.clientId, scopes: row.scopes, ...(row.userId ? { userId: row.userId } : {}) } },
+      extra: { actor: { workspaceId: row.workspaceId, via: "oauth", credentialId: row.clientId, scopes, ...(row.userId ? { userId: row.userId } : {}) } },
     };
   }
 

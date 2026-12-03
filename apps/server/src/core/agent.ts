@@ -16,7 +16,7 @@ import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { AppError } from "../lib/errors.js";
-import { ALL_SCOPES } from "./access.js";
+import { scopesForRole } from "./access.js";
 import type { WebUser } from "./sessions.js";
 import { runTool, type ToolDef } from "../mcp/kit.js";
 import { inputSchema } from "../mcp/catalog.js";
@@ -86,8 +86,7 @@ export function agentTools(ctx: Ctx) {
 
 /** The person as a tool actor: their role's scopes, exactly what they could do in the console. */
 export function actorFor(user: WebUser): Actor {
-  const admin = user.role === "owner" || user.role === "admin";
-  return { workspaceId: user.workspaceId, via: "console_agent", credentialId: user.email, userId: user.userId, scopes: admin ? [...ALL_SCOPES] : ["whatsapp.read"] };
+  return { workspaceId: user.workspaceId, via: "console_agent", credentialId: user.email, userId: user.userId, scopes: scopesForRole(user.role) };
 }
 
 // ─────────────────────────── threads ───────────────────────────

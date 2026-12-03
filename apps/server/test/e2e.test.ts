@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { makeCtx } from "./helpers.js";
 import { buildApp } from "../src/http/app.js";
+import { sql } from "drizzle-orm";
 
 let t: Awaited<ReturnType<typeof makeCtx>>;
 let server: Server;
@@ -122,6 +123,21 @@ describe("OAuth + MCP", () => {
     expect(r.isError).toBe(true);
     expect((r.structuredContent as any).error).toMatchObject({ code: "no_numbers", hint: expect.stringMatching(/onboarding_start/) });
     await client.close();
+  });
+
+  it("limits a grant to the person's current role", async () => {
+    const setRole = (role: "owner" | "member") => t.ctx.db.execute(sql`update workspace_members set role = ${role} where user_id = (select id from users where email = 'founder@shop.test')`);
+    await setRole("member");
+    try {
+      const client = await mcp(tokens.access_token);
+      expect((await client.callTool({ name: "workspace_get", arguments: {} })).isError).toBeFalsy();
+      const w = await client.callTool({ name: "webhook_create", arguments: { url: "https://example.test/hook" } });
+      expect(w.isError).toBe(true);
+      expect(JSON.stringify(w.structuredContent)).toMatch(/scope/i);
+      await client.close();
+    } finally {
+      await setRole("owner");
+    }
   });
 
   it("creates an onboarding link that renders the Embedded Signup page", async () => {

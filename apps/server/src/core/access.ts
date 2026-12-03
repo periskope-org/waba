@@ -13,6 +13,11 @@ const MAX_ATTEMPTS = 5;
 export const ALL_SCOPES = ["whatsapp.read", "whatsapp.manage", "messages.send", "templates.manage", "webhooks.manage"] as const;
 export type Scope = (typeof ALL_SCOPES)[number];
 
+/** What a person's role allows: owners and admins get every scope, members can only read. Used for console, assistant and OAuth grants alike. */
+export function scopesForRole(role: string): Scope[] {
+  return role === "owner" || role === "admin" ? [...ALL_SCOPES] : ["whatsapp.read"];
+}
+
 const normEmail = (e: string) => e.trim().toLowerCase();
 
 /**
