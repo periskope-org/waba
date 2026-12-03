@@ -4,6 +4,12 @@ import { type NextRequest, NextResponse } from "next/server";
 const MD: Record<string, string> = { "/": "/index.md", "/privacy": "/privacy.md", "/terms": "/terms.md", "/status": "/status.md" };
 
 export function proxy(req: NextRequest) {
+  // Console pages: pass the path on so a signed-out visit returns here after sign-in.
+  if (req.nextUrl.pathname.startsWith("/app")) {
+    const h = new Headers(req.headers);
+    h.set("x-pathname", req.nextUrl.pathname + req.nextUrl.search);
+    return NextResponse.next({ request: { headers: h } });
+  }
   const md = MD[req.nextUrl.pathname];
   const accept = req.headers.get("accept") ?? "";
   if (md && accept.includes("text/markdown") && !accept.includes("text/html")) {
@@ -17,4 +23,4 @@ export function proxy(req: NextRequest) {
   return res;
 }
 
-export const config = { matcher: ["/", "/privacy", "/terms", "/status"] };
+export const config = { matcher: ["/", "/privacy", "/terms", "/status", "/app", "/app/:path*"] };

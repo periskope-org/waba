@@ -14,7 +14,7 @@ export function Hero() {
 
   return (
     <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 pt-12 pb-20 sm:px-6 md:pt-20 lg:grid-cols-[1.1fr_1fr]">
-      <div className="space-y-8">
+      <div className="min-w-0 space-y-8">
         <div className="space-y-5">
           <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl lg:text-6xl">
             WhatsApp Cloud API
@@ -38,7 +38,7 @@ export function Hero() {
             ))}
           </div>
           <div className="flex max-w-xl items-center gap-2 rounded-lg border bg-muted/40 py-1 pr-1 pl-3">
-            <code className="flex-1 truncate font-mono text-xs text-muted-foreground">{prompt}</code>
+            <code className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{prompt}</code>
             <CopyButton value={prompt} />
           </div>
           <p className="text-xs text-muted-foreground">Using Claude Code, Codex or Cursor? Copy the prompt and paste it there.</p>

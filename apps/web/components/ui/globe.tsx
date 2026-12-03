@@ -81,7 +81,10 @@ export function Globe({
     window.addEventListener("resize", onResize)
     onResize()
 
-    const globe = createGlobe(canvasRef.current!, {
+    // No WebGL (old devices, some privacy modes): skip the globe rather than break the page.
+    let globe: ReturnType<typeof createGlobe>
+    try {
+      globe = createGlobe(canvasRef.current!, {
       ...config,
       width: widthRef.current * 2,
       height: widthRef.current * 2,
@@ -92,8 +95,12 @@ export function Globe({
         state.height = widthRef.current * 2
       },
     })
+    } catch {
+      window.removeEventListener("resize", onResize)
+      return
+    }
 
-    setTimeout(() => (canvasRef.current!.style.opacity = "1"), 0)
+    setTimeout(() => canvasRef.current && (canvasRef.current.style.opacity = "1"), 0)
     return () => {
       globe.destroy()
       window.removeEventListener("resize", onResize)
