@@ -13,21 +13,25 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres:pg@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
+      - run: corepack enable
       - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npm run typecheck
+        with: { node-version: 24, cache: yarn }
+      - run: yarn install --immutable
+      - run: yarn check-types
       - name: Migrations match the schema
-        # drizzle-kit writes a new migration if src/db/schema.ts changed without one.
+        # drizzle-kit writes a new migration if apps/server/src/db/schema.ts changed without one.
+        working-directory: apps/server
         run: |
-          npx drizzle-kit generate --name ci_check
+          yarn drizzle-kit generate --name ci_check
           if [ -n "$(git status --porcelain drizzle)" ]; then
             git status --porcelain drizzle
-            echo "::error::src/db/schema.ts changed without a migration. Run 'npm run db:generate -- --name <verb_object>' and commit drizzle/."
+            echo "::error::apps/server/src/db/schema.ts changed without a migration. Run 'yarn workspace server db:generate -- --name <verb_object>' and commit apps/server/drizzle/."
             exit 1
           fi
       - name: Migrations apply to an empty Postgres, twice
+        working-directory: apps/server
         run: |
-          DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
-          DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
-      - run: npm test
+          DATABASE_URL="$TEST_DATABASE_URL" yarn db:migrate
+          DATABASE_URL="$TEST_DATABASE_URL" yarn db:migrate
+      - run: yarn test
+      - run: yarn build

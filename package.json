@@ -1,41 +1,26 @@
 {
   "name": "waba",
-  "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-only",
-  "description": "Agent-native WhatsApp Business Platform service: a remote MCP server that lets AI agents sign up and run the full WABA lifecycle (Cloud API and Coexistence).",
-  "type": "module",
+  "packageManager": "yarn@4.9.4+sha512.7b1cb0b62abba6a537b3a2ce00811a843bea02bcf53138581a6ae5b1bf563f734872bd47de49ce32a9ca9dcaff995aa789577ffb16811da7c603dcf69e73750b",
   "engines": {
     "node": ">=22"
   },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "start": "node --enable-source-maps dist/index.js",
-    "worker": "node --enable-source-maps dist/worker.js",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx src/db/migrate.ts",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "build": "tsc -p tsconfig.build.json",
-    "start:dev": "node --import tsx src/index.ts"
-  },
-  "dependencies": {
-    "@electric-sql/pglite": "^0.6.1",
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "drizzle-orm": "^0.45.4",
-    "express": "^5.3.0",
-    "pg": "^8.23.1",
-    "pino": "^10.4.0",
-    "zod": "^4.6.7"
+    "build": "turbo build",
+    "dev": "turbo run dev",
+    "lint": "turbo lint",
+    "check-types": "turbo check-types",
+    "test": "turbo test",
+    "format": "prettier --write \"**/*.{ts,tsx,md}\""
   },
   "devDependencies": {
-    "@types/express": "^5.0.6",
-    "@types/node": "^26.6.11",
-    "@types/pg": "^8.23.1",
-    "drizzle-kit": "^0.31.11",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "prettier": "^3.5.0",
+    "prettier-plugin-organize-imports": "^4.1.0",
+    "turbo": "^2.4.1"
   }
 }

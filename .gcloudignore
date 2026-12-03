@@ -1,6 +1,11 @@
-node_modules/
-.git/
-.pglite/
-infra/
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/.pglite
+.git
+infra
 *.log
 .env
+.env.*
+!.env.example

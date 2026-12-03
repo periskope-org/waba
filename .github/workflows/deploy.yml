@@ -40,7 +40,7 @@ jobs:
           TAG="${GITHUB_SHA::7}-${GITHUB_RUN_ID}"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
-          docker build -t "$IMAGE:$TAG" .
+          docker build -f apps/server/Dockerfile -t "$IMAGE:$TAG" .
           docker push "$IMAGE:$TAG"
       - name: Migrate database
         # Runs pending migrations with the new image before any service rolls. Migrations must be

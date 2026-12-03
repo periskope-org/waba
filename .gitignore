@@ -11,3 +11,8 @@ infra/.terraform/
 infra/*.tfstate*
 infra/*.tfplan
 dist/
+.yarn/*
+!.yarn/releases
+.turbo
+.next
+next-env.d.ts

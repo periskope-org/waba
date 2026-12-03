@@ -1,0 +1,7 @@
+{
+  "singleQuote": false,
+  "printWidth": 160,
+  "plugins": [
+    "prettier-plugin-organize-imports"
+  ]
+}
