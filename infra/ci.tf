@@ -50,3 +50,10 @@ resource "google_service_account_iam_member" "deployer_act_as_runtime" {
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${google_service_account.deployer.email}"
 }
+
+# The web service runs as waba-front, so rolling it needs actAs there too.
+resource "google_service_account_iam_member" "deployer_act_as_front" {
+  service_account_id = google_service_account.front.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.deployer.email}"
+}
