@@ -94,7 +94,7 @@ describe("console API reads", () => {
   it("GET /home", async () => {
     await seedNumber(t.ctx, actor.workspaceId);
     const j = await (await get("/home")).json();
-    expect(Object.keys(j).sort()).toEqual(["can_connect", "notices", "numbers", "restrictions", "setup", "suggestions", "totals_24h", "warnings", "webhooks", "workspace"]);
+    expect(Object.keys(j).sort()).toEqual(["can_connect", "connect", "notices", "numbers", "restrictions", "setup", "suggestions", "totals_24h", "warnings", "webhooks", "workspace"]);
     expect(j.numbers).toHaveLength(1);
     expect(j.numbers[0]).toMatchObject({ phone_number_id: "222", display_phone_number: "+1 555-010-0000", mode: "cloud_api", sent_24h: 0 });
     expect(j.totals_24h).toEqual({ sent: 0, received: 0, failed: 0 });
@@ -123,6 +123,11 @@ describe("console API reads", () => {
     const s = await r.json();
     expect(s).toMatchObject({ mode: "coexistence", url: expect.stringContaining("/onboard/") });
     expect(await (await get(`/onboarding/${s.onboarding_id}`)).json()).toMatchObject({ status: "pending" });
+    expect(j.connect).toMatchObject({ app_id: "app123", config_id: "cfg1", coex_config_id: "cfg2" });
+    // The console's own Embedded Signup finishes or cancels by the token it got back; others' tokens are refused.
+    expect((await send("POST", "/onboarding/complete", { token: "onb_nope", code: "c", event: "FINISH", waba_id: "1", phone_number_id: "2" })).status).toBe(404);
+    expect((await send("POST", "/onboarding/cancel", { token: s.token, current_step: "PHONE_NUMBER_SETUP" })).status).toBe(200);
+    expect(await (await get(`/onboarding/${s.onboarding_id}`)).json()).toMatchObject({ status: "cancelled" });
 
     await team.inviteMember(t.ctx, actor.workspaceId, { email: "owner@acme.test", role: "owner" }, { email: "member@acme.test", role: "member" });
     const member = await cookieFor("member@acme.test", actor.workspaceId);

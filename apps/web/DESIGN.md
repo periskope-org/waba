@@ -67,7 +67,7 @@ The console is for seeing; the agent is for doing anything that takes thought. P
 
 ## Home and notices
 - **Home** is notices, then the numbers table. No numbers: the table has one row, "No numbers connected", with
-  **Connect a number** (opens Meta's signup in a new tab; Home updates by itself when it's done) and a quiet link for
+  **Connect a number** (opens Meta's Embedded Signup window straight from the console; Home refreshes when the number is connected) and a quiet link for
   a number on the WhatsApp Business app. With numbers: **Add a number** sits above the table. The assistant is the
   right column (it opens by itself once per visit on wide screens). Nothing else.
 - **Notices** (`notices` table, `components/console/home/notices.tsx`) are anything that needs a person's eyes:

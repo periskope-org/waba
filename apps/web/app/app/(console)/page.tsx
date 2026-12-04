@@ -1,4 +1,4 @@
-import { AddNumber, ConnectFirstNumber } from "@/components/console/home/connect-number";
+import { AddNumber, ConnectFirstNumber, ConnectProvider } from "@/components/console/home/connect-number";
 import { Notices } from "@/components/console/home/notices";
 import { OpenAssistant } from "@/components/console/home/open-assistant";
 import { NumbersTable } from "@/components/console/numbers-table";
@@ -11,14 +11,14 @@ export const metadata = { title: "Home" };
 
 /**
  * Notices that need a person (from waba.cloud's checks, Meta, or any AI agent), then the numbers. With no
- * numbers, the table says so and holds the one button: connect a number. The assistant is the right column.
+ * numbers, the table says so and holds the one button: connect a number, which opens Meta's signup directly. The assistant is the right column.
  */
 export default async function HomePage() {
   const h = await api<Home>("/home", { next: "/app" });
   const n = h.numbers.length;
 
   return (
-    <>
+    <ConnectProvider config={h.can_connect ? h.connect : null}>
       <OpenAssistant />
       <PageHeader title="Home" description={n ? `${h.workspace.name} · ${n} number${n === 1 ? "" : "s"}` : h.workspace.name} />
       <div className="max-w-5xl space-y-8">
@@ -30,6 +30,6 @@ export default async function HomePage() {
           />
         </Section>
       </div>
-    </>
+    </ConnectProvider>
   );
 }
