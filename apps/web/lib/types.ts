@@ -90,7 +90,14 @@ export type Home = {
 };
 
 /** What the console needs to open Meta's Embedded Signup itself. */
-export type ConnectConfig = { app_id: string; config_id: string; coex_config_id: string; graph_version: string };
+export type ConnectConfig = {
+  app_id: string;
+  config_id: string;
+  coex_config_id: string;
+  graph_version: string;
+  /** Numbers that stay on the WhatsApp Business app: off until Meta approves waba.cloud for it ("coming soon"). */
+  coexistence: boolean;
+};
 
 export type Notice = {
   id: string;

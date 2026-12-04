@@ -179,6 +179,14 @@ describe("onboarding", () => {
       .on("POST", /^\/666\/smb_app_data$/, (r) => ({ request_id: `req-${r.body.sync_type}` }));
   }
 
+  it("says coexistence is coming soon until Meta allows it", async () => {
+    const off = await makeCtx({ META_COEX_ENABLED: "false" });
+    const a = await makeWorkspace(off.ctx);
+    await expect(waba.startOnboarding(off.ctx, a, { mode: "coexistence" })).rejects.toMatchObject({ code: "coexistence_unavailable" });
+    expect((await waba.startOnboarding(off.ctx, a, { mode: "cloud_api" })).url).toContain("/onboard/");
+    await off.close();
+  });
+
   it("cloud_api: exchanges code, subscribes, registers with a stored PIN", async () => {
     fakeSignup(t);
     const s = await waba.startOnboarding(t.ctx, actor, { mode: "cloud_api" });

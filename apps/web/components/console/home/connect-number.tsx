@@ -1,15 +1,16 @@
 "use client";
 
-import { Check, Cloud, Plus, Smartphone } from "lucide-react";
-import { useRouter } from "next/navigation";
-import Script from "next/script";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { mutate } from "@/lib/mutate";
 import type { ConnectConfig } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { Check, Cloud, Plus, Smartphone } from "lucide-react";
+import { useRouter } from "next/navigation";
+import Script from "next/script";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 type Mode = "cloud_api" | "coexistence";
 type Started = { onboarding_id: string; url: string; token: string };
@@ -95,12 +96,19 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
       if (d?.type !== "WA_EMBEDDED_SIGNUP") return;
       const r = run.current;
       if (d.event === "CANCEL" || d.event === "ERROR") {
-        const s = await r.started;
-        const error = d.event === "ERROR" ? (d.data?.error_message ?? "Meta reported an error") : undefined;
-        if (s) await mutate("POST", "/onboarding/cancel", { token: s.token, current_step: d.data?.current_step, error }).catch(() => {});
+        // CANCEL carries error_message and error_id when Meta refused something before the person closed it.
         r.done = true;
         setPhase("idle");
-        toast.error(error ? `Meta: ${error}` : "Signup closed before it finished.");
+        const error = d.data?.error_message ?? (d.event === "ERROR" ? "Meta reported an error" : undefined);
+        toast.error(error ? `Meta stopped the signup: ${error}` : "Signup closed before it finished.");
+        const s = await r.started;
+        if (s)
+          await mutate("POST", "/onboarding/cancel", {
+            token: s.token,
+            current_step: d.data?.current_step,
+            error,
+            error_code: d.data?.error_id ? String(d.data.error_id) : undefined,
+          }).catch(() => {});
         return;
       }
       r.signup = { event: d.event ?? "FINISH", ...d.data };
@@ -137,7 +145,12 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
         if (code) {
           run.current.code = code;
           void finish();
-        } else if (!run.current.signup && !run.current.done) setPhase("idle");
+        } else if (!run.current.signup && !run.current.done) {
+          // Closed without Meta saying why: record it so the attempt doesn't sit as pending.
+          run.current.done = true;
+          setPhase("idle");
+          void run.current.started?.then((s) => s && mutate("POST", "/onboarding/cancel", { token: s.token, current_step: "window_closed" }).catch(() => {}));
+        }
       },
       {
         config_id: mode === "coexistence" ? config.coex_config_id : config.config_id,
@@ -152,7 +165,7 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
     <Ctx.Provider value={{ choose: () => setChoosing(true), phase }}>
       {config && <Script src="https://connect.facebook.net/en_US/sdk.js" strategy="afterInteractive" crossOrigin="anonymous" />}
       {children}
-      <ChooseKind open={choosing} onOpenChange={setChoosing} onPick={start} />
+      <ChooseKind open={choosing} onOpenChange={setChoosing} onPick={start} coexistence={config?.coexistence ?? false} />
     </Ctx.Provider>
   );
 }
@@ -191,7 +204,17 @@ const KINDS: { mode: Mode; icon: typeof Cloud; title: string; tag: string; point
 ];
 
 /** Two squares: a new number on the left, the WhatsApp Business app number on the right. Picking one opens Facebook. */
-function ChooseKind({ open, onOpenChange, onPick }: { open: boolean; onOpenChange: (v: boolean) => void; onPick: (m: Mode) => void }) {
+function ChooseKind({
+  open,
+  onOpenChange,
+  onPick,
+  coexistence,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  onPick: (m: Mode) => void;
+  coexistence: boolean;
+}) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
@@ -200,29 +223,43 @@ function ChooseKind({ open, onOpenChange, onPick }: { open: boolean; onOpenChang
           <DialogDescription>Meta has a different signup for each. Both take about 5 minutes with your Facebook login.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          {KINDS.map((k) => (
-            <button
-              key={k.mode}
-              type="button"
-              onClick={() => onPick(k.mode)}
-              className="group flex flex-col rounded-xl border bg-background p-5 text-left shadow-card transition-shadow hover:border-foreground/20 hover:shadow-floating focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <span className="flex size-10 items-center justify-center rounded-[10px] bg-brand-soft text-brand-ink">
-                <k.icon className="size-5" />
-              </span>
-              <span className="mt-4 font-semibold">{k.title}</span>
-              <span className="text-xs text-muted-foreground">{k.tag}</span>
-              <ul className="mt-3 flex-1 space-y-1.5 text-[13px]">
-                {k.points.map((p) => (
-                  <li key={p} className="flex gap-2">
-                    <Check className="mt-0.5 size-3.5 shrink-0 text-brand" />
-                    {p}
-                  </li>
-                ))}
-              </ul>
-              <span className="mt-4 border-t pt-3 text-xs text-muted-foreground">{k.youll}</span>
-            </button>
-          ))}
+          {KINDS.map((k) => {
+            const soon = k.mode === "coexistence" && !coexistence;
+            return (
+              <button
+                key={k.mode}
+                type="button"
+                disabled={soon}
+                onClick={() => onPick(k.mode)}
+                className="group relative flex flex-col rounded-xl border bg-background p-5 text-left shadow-card transition-shadow enabled:hover:border-foreground/20 enabled:hover:shadow-floating focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:shadow-none"
+              >
+                {soon && (
+                  <span className="absolute top-4 right-4 rounded-full bg-foreground px-2 py-0.5 text-[11px] font-semibold text-background">Coming soon</span>
+                )}
+                <span
+                  className={cn(
+                    "flex size-10 items-center justify-center rounded-[10px]",
+                    soon ? "bg-muted text-muted-foreground" : "bg-brand-soft text-brand-ink",
+                  )}
+                >
+                  <k.icon className="size-5" />
+                </span>
+                <span className="mt-4 font-semibold">{k.title}</span>
+                <span className="text-xs text-muted-foreground">{k.tag}</span>
+                <ul className="mt-3 flex-1 space-y-1.5 text-[13px]">
+                  {k.points.map((p) => (
+                    <li key={p} className="flex gap-2">
+                      <Check className="mt-0.5 size-3.5 shrink-0 text-brand" />
+                      {p}
+                    </li>
+                  ))}
+                </ul>
+                <span className="mt-4 border-t pt-3 text-xs text-muted-foreground">
+                  {soon ? "Waiting on Meta's approval for waba.cloud. Use a new number for now." : k.youll}
+                </span>
+              </button>
+            );
+          })}
         </div>
         <p className="text-xs text-muted-foreground">
           A personal WhatsApp number can&rsquo;t be connected as it is. Move it to the WhatsApp Business app first, or use a new number.

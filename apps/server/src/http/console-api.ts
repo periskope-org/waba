@@ -444,7 +444,13 @@ export function consoleApiRouter(ctx: Ctx) {
       /** For Meta's Embedded Signup, which the console opens itself (Facebook's JS SDK). */
       connect:
         ctx.cfg.META_APP_ID && ctx.cfg.META_ES_CONFIG_ID
-          ? { app_id: ctx.cfg.META_APP_ID, config_id: ctx.cfg.META_ES_CONFIG_ID, coex_config_id: ctx.cfg.META_ES_COEX_CONFIG_ID || ctx.cfg.META_ES_CONFIG_ID, graph_version: ctx.cfg.META_GRAPH_VERSION }
+          ? {
+              app_id: ctx.cfg.META_APP_ID,
+              config_id: ctx.cfg.META_ES_CONFIG_ID,
+              coex_config_id: ctx.cfg.META_ES_COEX_CONFIG_ID || ctx.cfg.META_ES_CONFIG_ID,
+              graph_version: ctx.cfg.META_GRAPH_VERSION,
+              coexistence: ctx.cfg.META_COEX_ENABLED,
+            }
           : null,
     });
   });
@@ -485,9 +491,11 @@ export function consoleApiRouter(ctx: Ctx) {
   });
   r.post("/onboarding/cancel", async (req, res) => {
     const u = userOf(res);
-    const b = z.object({ token: z.string().min(1), current_step: z.string().optional(), error: z.string().max(500).optional() }).parse(req.body);
+    const b = z
+      .object({ token: z.string().min(1), current_step: z.string().max(100).optional(), error: z.string().max(500).optional(), error_code: z.string().max(40).optional() })
+      .parse(req.body);
     await mine(u, b.token);
-    await cancelOnboardingByToken(ctx, b.token, { currentStep: b.current_step, error: b.error });
+    await cancelOnboardingByToken(ctx, b.token, { currentStep: b.current_step, error: b.error, errorCode: b.error_code });
     res.json({ ok: true });
   });
 

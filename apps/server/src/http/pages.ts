@@ -80,11 +80,11 @@ export function onboardPage(o: {
       : `<ol><li>Log in with the Facebook account that manages your business.</li><li>Pick or create your business and WhatsApp account.</li><li>Add your number and enter the code you receive.</li></ol>`;
   const script = `
 window.fbAsyncInit=function(){FB.init({appId:${JSON.stringify(o.appId)},autoLogAppEvents:true,xfbml:false,version:${JSON.stringify(o.graphVersion)}});document.getElementById('go').disabled=false;};
-let session=null,code=null,done=false;const st=document.getElementById('status');
+let session=null,code=null,done=false,ended=false;const st=document.getElementById('status');
 function show(t,cls){st.textContent=t;st.className=cls||'small';}
 window.addEventListener('message',(e)=>{if(!/(^|\\.)facebook\\.com$/.test(new URL(e.origin).hostname))return;let d;try{d=typeof e.data==='string'?JSON.parse(e.data):e.data}catch{return}
  if(!d||d.type!=='WA_EMBEDDED_SIGNUP')return;
- if(d.event==='CANCEL'||d.event==='ERROR'){post('cancel',{current_step:d.data&&d.data.current_step,error:d.event==='ERROR'?(d.data&&d.data.error_message)||'Meta reported an error':undefined});show(d.event==='CANCEL'?'Signup was closed before finishing. You can try again.':'Meta reported an error: '+((d.data&&d.data.error_message)||''),'err');return;}
+ if(d.event==='CANCEL'||d.event==='ERROR'){const x=d.data||{};const err=x.error_message||(d.event==='ERROR'?'Meta reported an error':undefined);ended=true;post('cancel',{current_step:x.current_step,error:err,error_code:x.error_id?String(x.error_id):undefined});show(err?'Meta stopped the signup: '+err:'Signup was closed before finishing. You can try again.','err');return;}
  session={event:d.event,...d.data};maybeComplete();});
 function post(path,body){return fetch(location.pathname+'/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})}
 async function maybeComplete(){if(done||!session||!code)return;done=true;show('Connecting your number… this takes a few seconds.');
@@ -92,7 +92,7 @@ async function maybeComplete(){if(done||!session||!code)return;done=true;show('C
  const j=await r.json().catch(()=>({}));if(r.ok){show('Connected! You can close this tab and return to your AI assistant.','ok');document.getElementById('go').style.display='none';}
  else{done=false;show((j.error&&j.error.message)||'Something went wrong. Please try again.','err');}}
 document.getElementById('go').onclick=()=>{show('Complete the steps in the Facebook window…');
- FB.login((resp)=>{if(resp.authResponse&&resp.authResponse.code){code=resp.authResponse.code;setTimeout(()=>{if(!session)show('Waiting for Meta to finish…')},3000);maybeComplete();}else if(!session){show('Signup was closed before finishing. You can try again.','err');}},
+ FB.login((resp)=>{if(resp.authResponse&&resp.authResponse.code){code=resp.authResponse.code;setTimeout(()=>{if(!session)show('Waiting for Meta to finish…')},3000);maybeComplete();}else if(!session){if(!ended){ended=true;post('cancel',{current_step:'window_closed'});}show('Signup was closed before finishing. You can try again.','err');}},
  {config_id:${JSON.stringify(o.configId)},response_type:'code',override_default_response_type:true,extras:${JSON.stringify(extras)}});};`;
   return layout(
     "Connect WhatsApp",

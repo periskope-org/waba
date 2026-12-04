@@ -168,7 +168,9 @@ export function buildApp(ctx: Ctx) {
     }
   });
   app.post("/onboard/:token/cancel", json, async (req, res) => {
-    await waba.cancelOnboardingByToken(ctx, req.params.token, { currentStep: req.body?.current_step, error: req.body?.error });
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" && v ? v.slice(0, 500) : undefined);
+    await waba.cancelOnboardingByToken(ctx, req.params.token, { currentStep: str(b.current_step), error: str(b.error), errorCode: str(b.error_code) });
     res.json({ ok: true });
   });
 

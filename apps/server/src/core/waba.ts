@@ -24,8 +24,13 @@ export async function startOnboarding(ctx: Ctx, actor: Actor | { workspaceId: st
   if (!ctx.cfg.META_APP_ID || !ctx.cfg.META_ES_CONFIG_ID) {
     throw new AppError("not_configured", "Connecting numbers is not available on this server yet.", "The operator has not finished the Meta app setup. Try again later.", 503);
   }
-  if (input.mode === "coexistence" && !ctx.cfg.META_ES_COEX_CONFIG_ID && !ctx.cfg.META_ES_CONFIG_ID) {
-    throw new AppError("not_configured", "Coexistence onboarding is not configured on this server.", "Contact support.", 503);
+  if (input.mode === "coexistence" && !ctx.cfg.META_COEX_ENABLED) {
+    throw new AppError(
+      "coexistence_unavailable",
+      "Connecting a number that stays on the WhatsApp Business app is coming soon: Meta is still reviewing waba.cloud for it.",
+      "Use a new number (mode=cloud_api) for now: one that isn't on WhatsApp or the WhatsApp Business app.",
+      409,
+    );
   }
   const token = newSecret("onb");
   const [s] = await ctx.db
@@ -101,17 +106,23 @@ export async function sessionByToken(ctx: Ctx, token: string) {
   return s;
 }
 
-export async function cancelOnboardingByToken(ctx: Ctx, token: string, info: { currentStep?: string; error?: string }) {
+/**
+ * The person left Meta's signup. With `error` (Meta refused something, e.g. 3441070 "number already on WhatsApp")
+ * it's failed and the error is kept with Meta's code; otherwise cancelled, with the step they were on.
+ */
+export async function cancelOnboardingByToken(ctx: Ctx, token: string, info: { currentStep?: string; error?: string; errorCode?: string }) {
   const s = await sessionByToken(ctx, token);
   if (!s || s.status !== "pending") return;
+  const error = info.error ? (info.errorCode ? `Meta error ${info.errorCode}: ${info.error}` : info.error) : undefined;
   await ctx.db
     .update(onboardingSessions)
     .set({
-      status: info.error ? "failed" : "cancelled",
-      error: info.error ?? `Cancelled by the user at step ${info.currentStep ?? "unknown"}`,
-      steps: [...s.steps, { at: ctx.now().toISOString(), step: info.error ? "meta_error" : "cancelled", ok: false, detail: info.error ?? info.currentStep }],
+      status: error ? "failed" : "cancelled",
+      error: error ?? `Closed before finishing${info.currentStep ? ` (at ${info.currentStep})` : ""}`,
+      steps: [...s.steps, { at: ctx.now().toISOString(), step: error ? "meta_error" : "cancelled", ok: false, detail: error ?? info.currentStep }],
     })
     .where(eq(onboardingSessions.id, s.id));
+  await audit(ctx, s.workspaceId, "system", error ? "onboarding.failed" : "onboarding.cancelled", s.id, { mode: s.mode, step: info.currentStep ?? null, error_code: info.errorCode ?? null });
 }
 
 /**

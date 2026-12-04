@@ -43,6 +43,7 @@ export async function makeCtx(over: Partial<Record<string, string>> = {}) {
     META_APP_SECRET: "appsecret",
     META_ES_CONFIG_ID: "cfg1",
     META_ES_COEX_CONFIG_ID: "cfg2",
+    META_COEX_ENABLED: "true",
     META_WEBHOOK_VERIFY_TOKEN: "verify-me",
     PUBLIC_URL: "http://localhost:8080",
     ...over,
