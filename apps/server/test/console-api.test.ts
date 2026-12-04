@@ -128,6 +128,10 @@ describe("console API reads", () => {
     expect((await send("POST", "/onboarding/complete", { token: "onb_nope", code: "c", event: "FINISH", waba_id: "1", phone_number_id: "2" })).status).toBe(404);
     expect((await send("POST", "/onboarding/cancel", { token: s.token, current_step: "PHONE_NUMBER_SETUP" })).status).toBe(200);
     expect(await (await get(`/onboarding/${s.onboarding_id}`)).json()).toMatchObject({ status: "cancelled" });
+    // Meta refusing a number inside its window is kept, with Meta's code.
+    const s2 = await (await send("POST", "/onboarding", { mode: "cloud_api" })).json();
+    await send("POST", "/onboarding/cancel", { token: s2.token, current_step: "PHONE_NUMBER_SETUP", error: "This number is already in use on WhatsApp", error_code: "3441070" });
+    expect(await (await get(`/onboarding/${s2.onboarding_id}`)).json()).toMatchObject({ status: "failed", error: "Meta error 3441070: This number is already in use on WhatsApp" });
 
     await team.inviteMember(t.ctx, actor.workspaceId, { email: "owner@acme.test", role: "owner" }, { email: "member@acme.test", role: "member" });
     const member = await cookieFor("member@acme.test", actor.workspaceId);

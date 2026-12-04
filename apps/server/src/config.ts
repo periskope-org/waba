@@ -19,6 +19,14 @@ const Env = z.object({
   /** Embedded Signup configuration IDs (Facebook Login for Business configs). */
   META_ES_CONFIG_ID: z.string().default(""),
   META_ES_COEX_CONFIG_ID: z.string().default(""),
+  /**
+   * Connecting numbers that stay on the WhatsApp Business app (coexistence). Meta allows it only once the app
+   * has advanced access to the WhatsApp permissions (App Review); until then the console says "coming soon".
+   */
+  META_COEX_ENABLED: z
+    .string()
+    .default("false")
+    .transform((v) => v === "true"),
   /** Token Meta sends back on the webhook verification GET. */
   META_WEBHOOK_VERIFY_TOKEN: z.string().default(""),
 

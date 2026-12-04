@@ -8,6 +8,7 @@ locals {
     META_APP_ID            = var.meta_app_id
     META_ES_CONFIG_ID      = var.meta_es_config_id
     META_ES_COEX_CONFIG_ID = var.meta_es_coex_config_id
+    META_COEX_ENABLED      = tostring(var.meta_coex_enabled)
     EMAIL_PROVIDER         = "gmail"
     GMAIL_SENDER           = var.support_email
     GOOGLE_SERVICE_ACCOUNT = google_service_account.runtime.email
