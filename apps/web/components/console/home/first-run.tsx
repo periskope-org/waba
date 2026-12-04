@@ -1,34 +1,18 @@
 "use client";
 
-import { ArrowRight, MessageCircle, Smartphone } from "lucide-react";
+import { ArrowRight, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect } from "react";
 import { AppLogo } from "@/components/brand/app-logos";
 import { useAgent } from "@/components/console/agent/agent-panel";
-import { IconTile } from "@/components/console/icon-tile";
+import { Button } from "@/components/ui/button";
 
-const PATHS = [
-  {
-    icon: Smartphone,
-    title: "Use a new number",
-    text: "A number that isn't on WhatsApp yet. You log in with Facebook, pick the number and confirm it with a code.",
-    meta: "About 5 minutes · needs a Facebook account",
-    prompt: "Connect a new WhatsApp number to my waba.cloud account. Walk me through it step by step.",
-  },
-  {
-    icon: MessageCircle,
-    title: "Keep your WhatsApp Business app",
-    text: "Your number stays on the app on your phone, chats and all. The API works alongside it.",
-    meta: "About 5 minutes · needs the app on your phone",
-    prompt: "Connect my existing WhatsApp Business app number and keep using the app. Walk me through it step by step.",
-  },
-];
-
+const PROMPT = "Connect my first WhatsApp number. Ask me whether it's a new number or one on the WhatsApp Business app, then create the signup link.";
 const OPENED = "waba:first-run-opened";
 
 /**
- * What a brand-new workspace sees: two ways to get a number live, both done with the assistant. The assistant
- * opens by itself the first time, so there's a next step on screen without hunting for it.
+ * What a brand-new workspace sees: one job, connecting the first number. The assistant does it here, or the
+ * person's own AI app does it over MCP. The assistant opens by itself the first time.
  */
 export function FirstRun() {
   const { ask, setOpen } = useAgent();
@@ -43,30 +27,26 @@ export function FirstRun() {
   }, [setOpen]);
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-2">
-        {PATHS.map((p, i) => (
-          <button
-            key={p.title}
-            type="button"
-            onClick={() => ask(p.prompt)}
-            style={{ animationDelay: `${i * 60}ms` }}
-            className="group flex animate-lift-up flex-col items-start rounded-xl border bg-background p-5 text-left shadow-card transition-shadow outline-none hover:shadow-floating focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <IconTile icon={p.icon} tone={i === 0 ? "brand" : "info"} className="size-10" />
-            <span className="mt-4 text-[15px] font-semibold">{p.title}</span>
-            <span className="mt-1 text-[13px] text-muted-foreground">{p.text}</span>
-            <span className="mt-4 flex w-full items-center justify-between border-t pt-3 text-[11px] text-subtle">
-              {p.meta}
-              <ArrowRight className="size-4 text-foreground transition-transform group-hover:translate-x-0.5" />
-            </span>
-          </button>
-        ))}
+    <div className="animate-lift-up overflow-hidden rounded-xl border bg-background shadow-card">
+      <div className="p-6 sm:p-8">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-brand-soft text-brand-ink">
+          <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
+            <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.3-.4.8-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3Z" />
+          </svg>
+        </span>
+        <h2 className="mt-5 text-xl font-semibold tracking-tight">Connect your first number</h2>
+        <p className="mt-1.5 max-w-prose text-[13px] text-muted-foreground">
+          A new number, or one already on the WhatsApp Business app (you keep the app). You log in with Facebook and confirm the
+          number. About 5 minutes.
+        </p>
+        <Button className="mt-6" size="lg" onClick={() => ask(PROMPT)}>
+          <Sparkles />
+          Set it up with the assistant
+        </Button>
       </div>
-
       <Link
         href="/app/mcp"
-        className="group flex items-center gap-3 rounded-xl bg-muted/60 px-4 py-3 text-[13px] transition-colors hover:bg-muted"
+        className="group flex items-center gap-3 border-t bg-muted/40 px-6 py-3.5 text-[13px] transition-colors hover:bg-muted sm:px-8"
       >
         <span className="flex -space-x-1.5">
           {(["claude", "openai", "codex"] as const).map((n) => (
@@ -76,8 +56,8 @@ export function FirstRun() {
           ))}
         </span>
         <span className="flex-1">
-          <span className="font-semibold">Rather do it from your own AI app?</span>{" "}
-          <span className="text-muted-foreground">Add waba.cloud to Claude, ChatGPT or Codex and ask it to set up your number.</span>
+          <span className="font-medium">Or use your own AI app.</span>{" "}
+          <span className="text-muted-foreground">Add waba.cloud to Claude, ChatGPT or Codex and ask it to connect your number.</span>
         </span>
         <ArrowRight className="size-4 text-subtle transition-transform group-hover:translate-x-0.5" />
       </Link>

@@ -72,8 +72,16 @@ export function changeSummary(name: string, def: ToolDef<any> | undefined, input
 
 const VERB = /^(List|Get|Show|Inspect|Read|Check)\s+/;
 
+/** Activity lines for the changes that run without approval (see DIRECT in agent.ts). */
+const DONE: Record<string, string> = {
+  setup_profile_set: "Noted your answers",
+  setup_step_confirm: "Updated the setup checklist",
+  onboarding_start: "Created your WhatsApp signup link",
+};
+
 /** What a read did, for the muted activity line: "List team members" → "Checked team members". */
 export function readLabel(name: string, def: ToolDef<any> | undefined): string {
+  if (DONE[name]) return DONE[name];
   const title = def?.title ?? name;
   if (VERB.test(title)) {
     const rest = title.replace(VERB, "");

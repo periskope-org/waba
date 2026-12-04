@@ -1,11 +1,12 @@
 import {
   BarChart3,
-  Building2,
   Cable,
   ChartLine,
   FileText,
   Home,
   KeyRound,
+  Megaphone,
+  MessagesSquare,
   Phone,
   Plug,
   ScrollText,
@@ -29,11 +30,46 @@ export type NavSection = { key: string; label: string; icon: LucideIcon; descrip
 export const NAV: NavSection[] = [
   { key: "home", label: "Home", icon: Home, href: "/app", exact: true, description: "Your numbers, today's traffic and anything that needs a look." },
   {
-    key: "templates",
-    label: "Templates",
-    icon: FileText,
-    href: "/app/templates",
-    description: "Every message template on your WhatsApp accounts, with its review status.",
+    key: "messaging",
+    label: "Messaging",
+    icon: MessagesSquare,
+    href: "/app/chats",
+    description: "Your conversations, broadcasts, templates and the people you won't message.",
+    groups: [
+      {
+        label: "Messaging",
+        icon: MessagesSquare,
+        items: [
+          { href: "/app/chats", label: "Chats", icon: MessagesSquare, description: "Every conversation, newest first, with its last message and 24-hour window." },
+          { href: "/app/broadcasts", label: "Broadcasts", icon: Megaphone, description: "One template to many people, sent safely by the server." },
+          { href: "/app/templates", label: "Templates", icon: FileText, description: "Every message template on your WhatsApp accounts, with its review status." },
+          {
+            href: "/app/blocklist",
+            label: "Blocklist",
+            icon: ShieldOff,
+            description: "People your numbers won't message: opt-outs, blocks and imports.",
+            also: ["/app/do-not-contact"],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: "insights",
+    label: "Insights",
+    icon: ChartLine,
+    href: "/app/analytics",
+    description: "How messages land and everything that happened.",
+    groups: [
+      {
+        label: "Insights",
+        icon: BarChart3,
+        items: [
+          { href: "/app/analytics", label: "Analytics", icon: BarChart3, description: "Delivery, reads, replies and opt-outs over time." },
+          { href: "/app/logs", label: "Logs", icon: ScrollText, description: "Messages, webhook deliveries, activity and API requests." },
+        ],
+      },
+    ],
   },
   {
     key: "connectors",
@@ -54,47 +90,19 @@ export const NAV: NavSection[] = [
     ],
   },
   {
-    key: "insights",
-    label: "Insights",
-    icon: ChartLine,
-    href: "/app/analytics",
-    description: "How messages land, everything that happened, and who you won't message.",
-    groups: [
-      {
-        label: "Messaging",
-        icon: BarChart3,
-        items: [
-          { href: "/app/analytics", label: "Analytics", icon: BarChart3, description: "Delivery, reads, replies and opt-outs over time." },
-          { href: "/app/logs", label: "Logs", icon: ScrollText, description: "Messages, webhook deliveries, activity and API requests." },
-        ],
-      },
-      {
-        label: "Compliance",
-        icon: ShieldOff,
-        items: [
-          { href: "/app/blocklist", label: "Blocklist", icon: ShieldOff, description: "People your numbers won't message: opt-outs, blocks and imports." },
-        ],
-      },
-    ],
-  },
-  {
     key: "settings",
     label: "Settings",
     icon: Settings,
     href: "/app/numbers",
-    description: "Your WhatsApp numbers, your account and your team.",
+    description: "Your WhatsApp numbers, your team and your account.",
     groups: [
       {
-        label: "WhatsApp",
-        icon: Phone,
-        items: [{ href: "/app/numbers", label: "Numbers", icon: Phone, description: "Each number's quality, limit and status." }],
-      },
-      {
-        label: "Organization",
-        icon: Building2,
+        label: "Settings",
+        icon: Settings,
         items: [
-          { href: "/app/account", label: "Account", icon: User, description: "Your name, email and signed-in devices." },
+          { href: "/app/numbers", label: "Numbers", icon: Phone, description: "Each number's quality, limit and status." },
           { href: "/app/team", label: "Team", icon: Users, description: "Who's in this workspace and what they can do." },
+          { href: "/app/account", label: "Account", icon: User, description: "Your name, email and signed-in devices." },
         ],
       },
     ],

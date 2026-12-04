@@ -101,18 +101,6 @@ const hostOf = (u: string) => {
   }
 };
 
-function preview(p: Record<string, unknown> | null, type: string): string {
-  if (!p) return "(content removed after the retention period)";
-  const t = (p.text as { body?: string } | undefined)?.body ?? (p.body as string | undefined);
-  if (typeof t === "string") return t;
-  const tpl = p.template as { name?: string } | undefined;
-  if (tpl?.name) return `Template: ${tpl.name}`;
-  const media = (p[type] as { caption?: string } | undefined)?.caption;
-  if (media) return `${type}: ${media}`;
-  const inter = p.interactive as { body?: { text?: string }; button_reply?: { title?: string }; list_reply?: { title?: string } } | undefined;
-  if (inter) return inter.body?.text ?? inter.button_reply?.title ?? inter.list_reply?.title ?? "Interactive";
-  return type[0]!.toUpperCase() + type.slice(1);
-}
 const errorTitle = (e: Record<string, unknown> | null) => {
   if (!e) return null;
   const x = e as { message?: string; errors?: { title?: string }[] };
@@ -150,7 +138,7 @@ const messageOut = (m: Msg) => ({
   address: m.address,
   type: m.type,
   status: m.status,
-  preview: preview(m.payload, m.type),
+  preview: data.preview(m.payload, m.type),
   error_title: m.status === "failed" ? errorTitle(m.error) : null,
   wamid: m.wamid,
   business_initiated: m.businessInitiated,
@@ -284,6 +272,11 @@ const str = z.string().trim();
 const optStr = z.string().trim().max(200).optional();
 const cursorNum = z.coerce.number().int().positive().optional();
 const Q = {
+  chats: z.object({
+    q: optStr,
+    number: optStr,
+    before: z.iso.datetime({ offset: true }).optional(),
+  }),
   messages: z.object({
     number: optStr,
     direction: z.enum(["in", "out", "echo"]).optional(),
@@ -446,6 +439,21 @@ export function consoleApiRouter(ctx: Ctx) {
         templates: report.templates,
       },
       recent_messages: recent.map(messageOut),
+    });
+  });
+
+  // ── Chats ──
+
+  r.get("/chats", async (req, res) => {
+    const u = userOf(res);
+    const f = Q.chats.parse(req.query);
+    const nums = await data.numbersOverview(ctx, u.workspaceId);
+    const phoneNumberId = f.number ? (nums.find((x) => x.metaPhoneNumberId === f.number)?.id ?? f.number) : undefined;
+    const rows = await data.chatsPage(ctx, u.workspaceId, { q: f.q, phoneNumberId, before: f.before, limit: PAGE });
+    res.json({
+      chats: rows.map((r) => data.chatOut(r, ctx.now())),
+      next_before: rows.length === PAGE ? new Date(rows.at(-1)!.activity).toISOString() : null,
+      numbers: nums.map((n) => ({ id: n.id, phone_number_id: n.metaPhoneNumberId, display_phone_number: n.displayPhoneNumber })),
     });
   });
 

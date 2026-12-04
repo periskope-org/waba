@@ -16,6 +16,7 @@ import * as bc from "../core/broadcasts.js";
 import * as quality from "../core/quality.js";
 import * as mm from "../core/marketing.js";
 import * as team from "../core/team.js";
+import * as consoleData from "../core/console.js";
 import { requestConsoleLink } from "../core/loginlinks.js";
 import { GUIDE } from "./guide.js";
 import { COOKBOOKS } from "./cookbooks.js";
@@ -596,6 +597,25 @@ export function registerTools(ctx: Ctx, t: ToolSink) {
     scope: "messages.send",
     hints: { ...WRITE_IDEMPOTENT, openWorld: true },
     run: (a, actor) => msg.markRead(ctx, actor, a.phone_number_id, a.wamid, a.show_typing),
+  });
+  t("chat_list", {
+    title: "List chats",
+    description:
+      "Conversations, most recent activity first: who, on which number, the last message, whether the 24-hour customer-service window is open (free-form replies allowed) and when they first contacted you. " +
+      "query matches a name, username or part of a phone number. Page with before = the previous page's last last_activity_at.",
+    input: {
+      query: z.string().max(100).optional(),
+      phone_number_id: z.string().optional().describe("Meta's phone number id, to list one number's chats"),
+      before: z.string().optional().describe("ISO timestamp for paging"),
+      limit: z.number().int().min(1).max(100).optional(),
+    },
+    scope: "whatsapp.read",
+    hints: READ,
+    run: async (a, actor) => {
+      const pn = a.phone_number_id ? (await waba.phoneFor(ctx, actor.workspaceId, a.phone_number_id)).phone : undefined;
+      const rows = await consoleData.chatsPage(ctx, actor.workspaceId, { q: a.query, phoneNumberId: pn?.id, before: a.before, limit: a.limit ?? 50 });
+      return { chats: rows.map((r) => consoleData.chatOut(r, ctx.now())) };
+    },
   });
   t("message_list", {
     title: "List messages",

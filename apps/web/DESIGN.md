@@ -32,12 +32,12 @@ The console borrows Periskope admin's and the Perisclaw desktop app's visual lan
 ## Shell and navigation
 The console layout (`app/app/(console)/layout.tsx`) is three columns: **[sidebar][page][agent panel]**.
 - **Sidebar** (`components/console/shell.tsx`, 240px, always open): the workspace switcher on top (name, your
-  role). Then Home, Broadcasts and Templates, then each multi-page section as a small uppercase heading with its
-  pages under it, every page with a 16px line icon and a label. The active page is `text-brand-ink` on
+  role). Then Home, then each section as a small uppercase heading with its pages under it, every page with a
+  16px line icon and a label. The active page is `text-brand-ink` on
   `bg-brand-soft`. At the bottom: your account menu (account, sign out) and the theme toggle.
 - **Sections** live in `components/console/nav.ts`, the one place to add a page:
-  Home · Broadcasts · Templates · Insights (Analytics, Logs, Blocklist) · Connectors (API, MCP, Webhooks) ·
-  Settings (Numbers, Account, Team). Detail pages light up their parent by path prefix (`/app/numbers/…` is
+  Home · Messaging (Chats, Broadcasts, Templates, Blocklist) · Insights (Analytics, Logs) · Connectors (API, MCP,
+  Webhooks) · Settings (Numbers, Team, Account). Detail pages light up their parent by path prefix (`/app/numbers/…` is
   Settings › Numbers); list anything else under `also`.
 - **Phones** (<768px): the sidebar becomes a menu sheet behind a top bar, plus a row of the section's pages.
 - **Agent panel** (`components/console/agent/agent-panel.tsx`): a 380px right column, a sheet on phones. That file
@@ -59,6 +59,9 @@ The console is for seeing; the agent is for doing anything that takes thought. P
   the blocklist, "why is this failing?", analysis questions. Both call `useAgent().ask(prompt)`, which opens the
   panel with that prompt. Write it as a clear instruction with the specifics the agent needs (an email, a name,
   an id). Empty states point to the agent the same way. Don't build a form for these.
+- **No approval needed** (`DIRECT` in `apps/server/src/core/agent.ts`): changes that only record what the person
+  said (setup answers, confirming a setup step) or prepare something they still complete themselves (the signup
+  link, shown as a button). Everything else the agent does waits for an approval card.
 - **Parity**: every direct action is also an MCP tool (team_*, broadcast_*, webhook_*, suppression_remove…), so
   an outside agent can do everything the console can. Add the tool first, then the button.
 

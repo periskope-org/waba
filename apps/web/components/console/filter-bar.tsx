@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchIcon } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
@@ -7,7 +8,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 export type FilterField =
   | { kind: "select"; name: string; label: string; all: string; options: readonly (readonly [value: string, label: string])[] }
-  | { kind: "input"; name: string; label: string; placeholder: string; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"] };
+  | {
+      kind: "input";
+      name: string;
+      label: string;
+      placeholder: string;
+      inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"];
+      /** A page's main search: wider, with a magnifier, full width on phones. */
+      search?: boolean;
+    };
 
 const ALL = "__all";
 
@@ -58,11 +67,13 @@ function TextFilter({ field, initial, onCommit }: { field: Extract<FilterField, 
   const [v, setV] = useState(initial);
   return (
     <form
+      className={field.search ? "relative max-sm:w-full" : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         onCommit(v);
       }}
     >
+      {field.search && <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" aria-hidden />}
       <Input
         aria-label={field.label}
         placeholder={field.placeholder}
@@ -70,7 +81,7 @@ function TextFilter({ field, initial, onCommit }: { field: Extract<FilterField, 
         value={v}
         onChange={(e) => setV(e.target.value)}
         onBlur={() => v !== initial && onCommit(v)}
-        className="w-44"
+        className={field.search ? "w-72 pl-8 max-sm:w-full" : "w-44"}
       />
     </form>
   );

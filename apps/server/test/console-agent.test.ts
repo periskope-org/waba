@@ -11,6 +11,7 @@ import { schema } from "../src/db/client.js";
 import { runTool } from "../src/mcp/kit.js";
 import { toolCatalog } from "../src/mcp/server.js";
 import { resolveModel } from "../src/core/agent-models.js";
+import { linkFor } from "../src/core/agent.js";
 import { loadConfig } from "../src/config.js";
 import type { Actor } from "../src/context.js";
 import type { LanguageModelV4CallOptions } from "@ai-sdk/provider";
@@ -140,6 +141,26 @@ describe("console assistant: tools", () => {
 
     const view = await (await fetch(`${base}/threads/${thread}`, { headers: { cookie: owner } })).json();
     expect(view.items.map((i: { kind: string }) => i.kind)).toEqual(["user", "tool", "assistant"]);
+  });
+
+  it("saves setup answers straight away, without an approval card", async () => {
+    await start([
+      { calls: [{ name: "setup_profile_set", input: { number_situation: "on_business_app" } }] },
+      () => ({ text: "Got it." }),
+    ]);
+    const thread = await newThread();
+    const evs = await say(thread, "It's on the WhatsApp Business app");
+    expect(evs.find((e) => e.type === "pending_action")).toBeUndefined();
+    expect(evs.find((e) => e.type === "tool")).toMatchObject({ name: "setup_profile_set", label: "Noted your answers", ok: true });
+    expect(textOf(evs)).toBe("Got it.");
+    const view = await (await fetch(`${base}/threads/${thread}`, { headers: { cookie: owner } })).json();
+    expect(view.items.map((i: { kind: string }) => i.kind)).toEqual(["user", "tool", "assistant"]);
+  });
+
+  it("shows the signup link from onboarding_start as a button", () => {
+    expect(linkFor("onboarding_start", { type: "json", value: { url: "https://waba.cloud/onboard/onb_x" } })).toEqual({ label: "Open WhatsApp signup", url: "https://waba.cloud/onboard/onb_x" });
+    expect(linkFor("team_list", { type: "json", value: { url: "https://x" } })).toBeUndefined();
+    expect(linkFor("onboarding_start", { type: "error-text", value: "nope" })).toBeUndefined();
   });
 
   it("pauses a change for approval, runs it on approve, and gives the model the result", async () => {

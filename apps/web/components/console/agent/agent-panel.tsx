@@ -10,7 +10,7 @@
  */
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpIcon, CheckIcon, HistoryIcon, Loader2Icon, PlusIcon, SparklesIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowRightIcon, ArrowUpIcon, CheckIcon, ExternalLinkIcon, HistoryIcon, Loader2Icon, PlusIcon, SparklesIcon, SquareIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -71,7 +71,7 @@ function apply(items: AgentItem[], e: AgentEvent): AgentItem[] {
       return [...items, { kind: "assistant", text: e.text }];
     }
     case "tool":
-      return [...items, { kind: "tool", id: e.id, name: e.name, label: e.label, ok: e.ok }];
+      return [...items, { kind: "tool", id: e.id, name: e.name, label: e.label, ok: e.ok, ...(e.link ? { link: e.link } : {}) }];
     case "pending_action":
       if (items.some((i) => i.kind === "action" && i.id === e.id)) return items.map((i) => (i.kind === "action" && i.id === e.id ? { ...i, status: "pending" } : i));
       return [...items, { kind: "action", id: e.id, name: e.name, input: e.input, summary: e.summary, status: "pending" }];
@@ -448,10 +448,31 @@ function Item({ item, onDecide, busy }: { item: AgentItem; onDecide: (id: string
       );
     case "tool":
       return (
-        <p className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", !item.ok && "text-destructive/80")}>
-          {item.ok ? <CheckIcon className="size-3" aria-hidden /> : <XIcon className="size-3" aria-hidden />}
-          {item.ok ? item.label : `${item.label} (didn't work)`}
-        </p>
+        <div className="space-y-2">
+          <p className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", !item.ok && "text-destructive/80")}>
+            {item.ok ? <CheckIcon className="size-3" aria-hidden /> : <XIcon className="size-3" aria-hidden />}
+            {item.ok ? item.label : `${item.label} (didn't work)`}
+          </p>
+          {item.link && (
+            <a
+              href={item.link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between gap-3 rounded-xl border bg-background px-3.5 py-3 shadow-card transition-shadow hover:shadow-floating"
+            >
+              <span className="flex items-center gap-2.5">
+                <span className="flex size-8 items-center justify-center rounded-lg bg-brand-soft text-brand-ink">
+                  <ExternalLinkIcon className="size-4" aria-hidden />
+                </span>
+                <span>
+                  <span className="block font-medium">{item.link.label}</span>
+                  <span className="block text-xs text-muted-foreground">Opens Meta&rsquo;s signup in a new tab. Link works for 24 hours.</span>
+                </span>
+              </span>
+              <ArrowRightIcon className="size-4 text-muted-foreground" aria-hidden />
+            </a>
+          )}
+        </div>
       );
     case "notice":
       return <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive">{item.text}</p>;

@@ -21,7 +21,7 @@ export default async function HomePage() {
     <>
       <PageHeader
         title={n ? "Home" : "Welcome to waba.cloud"}
-        description={n ? `${h.workspace.name} · ${n} number${n === 1 ? "" : "s"}` : "Let's get your first WhatsApp number live. Pick how you want to connect it."}
+        description={n ? `${h.workspace.name} · ${n} number${n === 1 ? "" : "s"}` : "Let's get your first WhatsApp number live."}
       />
       <div className={n || h.suggestions.some((s) => s.kind === "urgent") ? "grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]" : "max-w-3xl"}>
         <div className="min-w-0">

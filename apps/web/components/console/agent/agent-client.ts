@@ -9,14 +9,14 @@
 export type AgentItem =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string }
-  | { kind: "tool"; id: string; name: string; label: string; ok: boolean }
+  | { kind: "tool"; id: string; name: string; label: string; ok: boolean; link?: { label: string; url: string } }
   | { kind: "action"; id: string; name: string; input: unknown; summary: string; status: "pending" | "running" | "done" | "failed" | "declined"; error?: string }
   | { kind: "notice"; text: string };
 
 export type AgentEvent =
   | { type: "thread"; id: string; title: string }
   | { type: "text"; text: string }
-  | { type: "tool"; id: string; name: string; label: string; ok: boolean }
+  | { type: "tool"; id: string; name: string; label: string; ok: boolean; link?: { label: string; url: string } }
   | { type: "pending_action"; id: string; name: string; input: unknown; summary: string }
   | { type: "action_result"; id: string; status: "done" | "failed" | "declined"; error?: string }
   | { type: "error"; code: string; message: string }

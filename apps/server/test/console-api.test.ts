@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Actor } from "../src/context.js";
 import { chatFor, resolveCustomer } from "../src/core/customers.js";
@@ -105,6 +106,43 @@ describe("console API reads", () => {
     expect(n.safety.limits.messages_per_minute).toBeGreaterThan(0);
     expect(n.recent_messages).toEqual([]);
     expect((await get("/numbers/999")).status).toBe(404);
+  });
+
+  it("lists chats newest first with the last message, the 24h window and a search", async () => {
+    const { pnRowId } = await seedNumber(t.ctx, actor.workspaceId);
+    const now = t.ctx.now().getTime();
+    const mk = async (phone: string, name: string, lastInboundHoursAgo: number | null, body: string, minutesAgo: number) => {
+      const c = await resolveCustomer(t.ctx, actor.workspaceId, { phone });
+      await t.ctx.db.update(schema.customers).set({ profileName: name }).where(eq(schema.customers.id, c.id));
+      const chat = await chatFor(t.ctx, actor.workspaceId, pnRowId, c.id);
+      const at = new Date(now - minutesAgo * 60_000);
+      await t.ctx.db.insert(schema.messages).values([
+        { id: `msg_${phone}_old`, workspaceId: actor.workspaceId, phoneNumberId: pnRowId, chatId: chat.id, customerId: c.id, address: phone, direction: "in", type: "text", payload: { text: { body: "older" } }, status: "received", createdAt: new Date(at.getTime() - 60_000) },
+        { id: `msg_${phone}_new`, workspaceId: actor.workspaceId, phoneNumberId: pnRowId, chatId: chat.id, customerId: c.id, address: phone, direction: "out", type: "text", payload: { text: { body } }, status: "delivered", createdAt: at },
+      ]);
+      await t.ctx.db
+        .update(schema.chats)
+        .set({ lastMessageAt: at, lastInboundAt: lastInboundHoursAgo === null ? null : new Date(now - lastInboundHoursAgo * 3600_000) })
+        .where(eq(schema.chats.id, chat.id));
+    };
+    await mk("14155550100", "Asha Rao", 2, "Your order shipped", 30);
+    await mk("14155550101", "Ben Ito", 30, "Thanks!", 5);
+
+    const j = await (await get("/chats")).json();
+    expect(j.chats.map((c: { name: string }) => c.name)).toEqual(["Ben Ito", "Asha Rao"]);
+    expect(j.chats[1]).toMatchObject({
+      contact: "+14155550100",
+      wa_id: "14155550100",
+      window_open: true,
+      last_message: { direction: "out", preview: "Your order shipped" },
+      number: { phone_number_id: "222" },
+    });
+    expect(j.chats[0]).toMatchObject({ window_open: false, window_closes_at: null });
+
+    expect((await (await get("/chats?q=asha")).json()).chats.map((c: { name: string }) => c.name)).toEqual(["Asha Rao"]);
+    expect((await (await get("/chats?q=0101")).json()).chats.map((c: { name: string }) => c.name)).toEqual(["Ben Ito"]);
+    expect((await (await get(`/chats?before=${encodeURIComponent(j.chats[0].last_activity_at)}`)).json()).chats).toHaveLength(1);
+    expect((await (await get("/chats?q=nobody")).json()).chats).toEqual([]);
   });
 
   it("serves every list page", async () => {

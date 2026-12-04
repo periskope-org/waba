@@ -139,3 +139,97 @@ export async function credentialLabels(ctx: Ctx, workspaceId: string) {
   for (const c of clients) map.set(c.clientId, ((c.info as { client_name?: string }).client_name ?? "OAuth app").slice(0, 60));
   return map;
 }
+
+/**
+ * The Chats list: one row per conversation (a number and a customer or group), newest activity first, with
+ * the last message and whether the 24-hour customer-service window is open. `q` matches a name, a username
+ * or digits of a phone number. Cursor: `before` is the previous page's last activity time.
+ */
+export async function chatsPage(ctx: Ctx, workspaceId: string, q: { q?: string; phoneNumberId?: string; before?: string; limit?: number }) {
+  const { chats, customers, customerIdentities } = schema;
+  const activity = sql<Date>`coalesce(${chats.lastMessageAt}, ${chats.createdAt})`;
+  const conds = [eq(chats.workspaceId, workspaceId)];
+  if (q.phoneNumberId) conds.push(eq(chats.phoneNumberId, q.phoneNumberId));
+  if (q.before && !Number.isNaN(Date.parse(q.before))) conds.push(sql`${activity} < ${new Date(q.before)}`);
+  const term = q.q?.trim();
+  if (term) {
+    const like = `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    const digits = term.replace(/\D/g, "");
+    const byIdentity = ctx.db
+      .select({ id: customerIdentities.customerId })
+      .from(customerIdentities)
+      .where(and(eq(customerIdentities.workspaceId, workspaceId), sql`${customerIdentities.value} ilike ${digits.length >= 3 ? `%${digits}%` : like}`));
+    const byName = ctx.db
+      .select({ id: customers.id })
+      .from(customers)
+      .where(and(eq(customers.workspaceId, workspaceId), sql`(${customers.profileName} ilike ${like} or ${customers.username} ilike ${like})`));
+    conds.push(sql`(${inArray(chats.customerId, byIdentity)} or ${inArray(chats.customerId, byName)} or ${chats.metaGroupId} ilike ${like})`);
+  }
+  const rows = await ctx.db
+    .select({ chat: chats, name: customers.profileName, username: customers.username, activity })
+    .from(chats)
+    .leftJoin(customers, eq(customers.id, chats.customerId))
+    .where(and(...conds))
+    .orderBy(desc(activity), desc(chats.id))
+    .limit(Math.min(q.limit ?? 50, 200));
+  if (!rows.length) return [];
+
+  const ids = rows.map((r) => r.chat.id);
+  const custIds = rows.map((r) => r.chat.customerId).filter((x): x is string => !!x);
+  const [last, phones, nums] = await Promise.all([
+    ctx.db.selectDistinctOn([messages.chatId]).from(messages).where(inArray(messages.chatId, ids)).orderBy(messages.chatId, desc(messages.createdAt)),
+    custIds.length
+      ? ctx.db
+          .select({ customerId: customerIdentities.customerId, value: customerIdentities.value })
+          .from(customerIdentities)
+          .where(and(inArray(customerIdentities.customerId, custIds), eq(customerIdentities.kind, "phone")))
+      : Promise.resolve([] as { customerId: string; value: string }[]),
+    ctx.db.select().from(phoneNumbers).where(eq(phoneNumbers.workspaceId, workspaceId)),
+  ]);
+  return rows.map((r) => ({
+    ...r,
+    phone: phones.find((p) => p.customerId === r.chat.customerId)?.value ?? null,
+    number: nums.find((n) => n.id === r.chat.phoneNumberId) ?? null,
+    last: last.find((m) => m.chatId === r.chat.id) ?? null,
+  }));
+}
+
+/** One line of a message's content, for lists. */
+export function preview(p: Record<string, unknown> | null, type: string): string {
+  if (!p) return "(content removed after the retention period)";
+  const t = (p.text as { body?: string } | undefined)?.body ?? (p.body as string | undefined);
+  if (typeof t === "string") return t;
+  const tpl = p.template as { name?: string } | undefined;
+  if (tpl?.name) return `Template: ${tpl.name}`;
+  const media = (p[type] as { caption?: string } | undefined)?.caption;
+  if (media) return `${type}: ${media}`;
+  const inter = p.interactive as { body?: { text?: string }; button_reply?: { title?: string }; list_reply?: { title?: string } } | undefined;
+  if (inter) return inter.body?.text ?? inter.button_reply?.title ?? inter.list_reply?.title ?? "Interactive";
+  return type[0]!.toUpperCase() + type.slice(1);
+}
+
+type ChatRow = Awaited<ReturnType<typeof chatsPage>>[number];
+const isoOf = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
+
+/** A chat as the console and the chat_list tool return it. */
+export function chatOut(r: ChatRow, now: Date) {
+  const closes = r.chat.lastInboundAt ? r.chat.lastInboundAt.getTime() + DAY : null;
+  const open = closes !== null && closes > now.getTime();
+  return {
+    id: r.chat.id,
+    kind: r.chat.kind,
+    name: r.name ?? null,
+    username: r.username,
+    contact: r.phone ? `+${r.phone}` : (r.chat.metaGroupId ?? null),
+    wa_id: r.phone,
+    number: r.number ? { id: r.number.id, phone_number_id: r.number.metaPhoneNumberId, display_phone_number: r.number.displayPhoneNumber, verified_name: r.number.verifiedName } : null,
+    last_message: r.last
+      ? { id: r.last.id, direction: r.last.direction, type: r.last.type, status: r.last.status, preview: preview(r.last.payload, r.last.type), at: isoOf(r.last.createdAt) }
+      : null,
+    window_open: open,
+    window_closes_at: open ? new Date(closes!).toISOString() : null,
+    last_inbound_at: isoOf(r.chat.lastInboundAt),
+    last_activity_at: isoOf(r.activity),
+    first_contacted_at: isoOf(r.chat.createdAt),
+  };
+}

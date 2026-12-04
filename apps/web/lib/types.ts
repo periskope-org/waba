@@ -370,3 +370,25 @@ export type Analytics = {
   }[];
   templates: (Counts & { template: string; category: string | null; meta_quality: string | null })[];
 };
+
+export type Chat = {
+  id: string;
+  kind: "individual" | "group";
+  name: string | null;
+  username: string | null;
+  contact: string | null;
+  wa_id: string | null;
+  number: { id: string; phone_number_id: string; display_phone_number: string | null; verified_name: string | null } | null;
+  last_message: { id: string; direction: "in" | "out" | "echo"; type: string; status: string; preview: string; at: string | null } | null;
+  window_open: boolean;
+  window_closes_at: string | null;
+  last_inbound_at: string | null;
+  last_activity_at: string | null;
+  first_contacted_at: string | null;
+};
+
+export type ChatsPage = {
+  chats: Chat[];
+  next_before: string | null;
+  numbers: { id: string; phone_number_id: string; display_phone_number: string | null }[];
+};
