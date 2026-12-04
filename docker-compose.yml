@@ -16,6 +16,6 @@ services:
     build: .
     env_file: .env
     environment: { DATABASE_URL: "postgres://postgres:postgres@db:5432/waba" }
-    command: ["node", "--import", "tsx", "src/worker.ts"]
+    command: ["node", "dist/worker.js"]
     depends_on: [db]
 volumes: { pgdata: {} }

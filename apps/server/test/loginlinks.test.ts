@@ -1,0 +1,90 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import type { Server } from "node:http";
+import { eq } from "drizzle-orm";
+import { makeCtx, makeWorkspace } from "./helpers.js";
+import { buildApp } from "../src/http/app.js";
+import { schema } from "../src/db/client.js";
+import { requestConsoleLink } from "../src/core/loginlinks.js";
+import type { Actor } from "../src/context.js";
+import type { LogMailer } from "../src/lib/mailer.js";
+
+let t: Awaited<ReturnType<typeof makeCtx>>;
+let server: Server;
+let base: string;
+let actor: Actor;
+let userId: string;
+beforeEach(async () => {
+  t = await makeCtx();
+  actor = await makeWorkspace(t.ctx);
+  userId = (await t.ctx.db.select().from(schema.users).where(eq(schema.users.email, "owner@acme.test")))[0]!.id;
+  await new Promise<void>((r) => (server = buildApp(t.ctx).listen(0, () => r())));
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+});
+afterEach(async () => {
+  await new Promise<void>((r) => server.close(() => r()));
+  await t.close();
+});
+
+const tokenOf = (url: string) => url.split("/login/link/")[1]!;
+const useLink = (token: string) =>
+  fetch(`${base}/login/link`, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token }) });
+
+describe("console sign-in links", () => {
+  it("signs the OAuth-connected person straight in, once", async () => {
+    const r = (await requestConsoleLink(t.ctx, { ...actor, via: "oauth", userId }, {})) as { url: string; signs_in_as: string };
+    expect(r.signs_in_as).toBe("owner@acme.test");
+    expect(r.url).toMatch(/^http:\/\/localhost:8080\/login\/link\/wsl_/);
+    // The page that posts the token is the website's; this server only redirects there.
+    const page = await fetch(`${base}/login/link/${tokenOf(r.url)}`, { redirect: "manual" });
+    expect(page.status).toBe(302);
+    expect(page.headers.get("location")).toBe(r.url);
+    const ok = await useLink(tokenOf(r.url));
+    expect(ok.status).toBe(303);
+    expect(ok.headers.get("location")).toBe("/app");
+    expect(ok.headers.get("set-cookie")).toMatch(/wss_/);
+    const again = await useLink(tokenOf(r.url));
+    expect(again.status).toBe(303);
+    expect(again.headers.get("location")).toMatch(/^\/login\?error=/);
+  });
+
+  it("expires after 10 minutes", async () => {
+    const r = (await requestConsoleLink(t.ctx, { ...actor, userId }, {})) as { url: string };
+    t.advance(11 * 60_000);
+    expect((await useLink(tokenOf(r.url))).headers.get("location")).toMatch(/^\/login\?error=/);
+  });
+
+  it("emails members when the connection is an API key, and says the same for strangers", async () => {
+    await expect(requestConsoleLink(t.ctx, actor, {})).rejects.toMatchObject({ code: "email_required" });
+    const mailer = t.ctx.mailer as LogMailer;
+    const before = mailer.sent.length;
+    const a = await requestConsoleLink(t.ctx, actor, { email: "Owner@Acme.test" });
+    expect(mailer.sent.length).toBe(before + 1);
+    const link = mailer.sent.at(-1)!.text.match(/http\S+\/login\/link\/\S+/)![0];
+    expect((await useLink(tokenOf(link))).status).toBe(303);
+    const b = await requestConsoleLink(t.ctx, actor, { email: "stranger@else.test" });
+    expect(mailer.sent.length).toBe(before + 1);
+    expect(Object.keys(a)).toEqual(Object.keys(b));
+  });
+});
+
+describe("sign-in overlay endpoints", () => {
+  it("signs in with an email code over JSON", async () => {
+    const s = await (await fetch(`${base}/login/state.json`)).json();
+    expect(s.signed_in).toBe(false);
+    const r1 = await fetch(`${base}/login/email.json`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "owner@acme.test" }) });
+    const { challenge } = await r1.json();
+    const code = (t.ctx.mailer as LogMailer).sent.at(-1)!.subject.match(/(\d{6})/)![1];
+    const bad = await fetch(`${base}/login/code.json`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ challenge, code: "000000" }) });
+    expect(bad.status).toBeGreaterThanOrEqual(400);
+    expect((await bad.json()).error.message).toBeTruthy();
+    const r2 = await fetch(`${base}/login/code.json`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ challenge, code }) });
+    expect(r2.status).toBe(200);
+    const cookie = r2.headers.get("set-cookie")!.split(";")[0]!;
+    expect((await (await fetch(`${base}/login/state.json`, { headers: { cookie } })).json()).signed_in).toBe(true);
+  });
+
+  it("refuses cross-site requests", async () => {
+    const r = await fetch(`${base}/login/email.json`, { method: "POST", headers: { "content-type": "application/json", origin: "https://evil.example" }, body: JSON.stringify({ email: "owner@acme.test" }) });
+    expect(r.status).toBe(403);
+  });
+});

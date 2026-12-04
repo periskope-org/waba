@@ -5,3 +5,16 @@ node_modules
 dist
 coverage
 .pglite
+
+# terraform
+infra/.terraform/
+infra/*.tfstate*
+infra/*.tfplan
+dist/
+.yarn/*
+!.yarn/releases
+.turbo
+.next
+next-env.d.ts
+.claude/worktrees/
+apps/server/evals/results/

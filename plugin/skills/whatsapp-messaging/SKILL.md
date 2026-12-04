@@ -26,6 +26,12 @@ Marketing templates need a recorded opt-in, or you get `opt_in_required`.
 - Record opt-in with `contact_record_opt_in` only when the person actually agreed, and give the `source`. Never invent consent to get past the error. Tell the user instead.
 - Contacts who reply STOP are opted out automatically. Respect it.
 
+## Limits
+`account_get` shows the account's `limits`, today's `usage` and any `restrictions`. Check it before a bulk send.
+- `rate_limited`: wait the `retry_after_seconds`, then continue at a steady pace.
+- `daily_limit_reached`: stop and continue tomorrow. Replies to people who wrote in the last 24h aren't limited.
+- `marketing_restricted`, `sending_restricted` or `templates_restricted`: the account sent to people who didn't want it, or kept submitting rejected templates. Tell the user the reason and when it lifts. Don't retry before then or try to work around it.
+
 ## Reading and replying
 - New messages: use `events_poll` with your stored cursor and `types: ["message.received"]`, or `message_list` with a `wa_id` for one conversation.
 - When you start working on a reply, call `message_mark_read` with `show_typing: true` so the customer sees you're on it.

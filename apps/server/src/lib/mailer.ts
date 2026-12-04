@@ -1,0 +1,93 @@
+export interface Mailer {
+  send(to: string, subject: string, text: string): Promise<void>;
+}
+
+export class LogMailer implements Mailer {
+  public sent: { to: string; subject: string; text: string }[] = [];
+  constructor(private log: (msg: string) => void = console.log) {}
+  async send(to: string, subject: string, text: string) {
+    this.sent.push({ to, subject, text });
+    this.log(`[mail] to=${to} subject=${JSON.stringify(subject)}\n${text}`);
+  }
+}
+
+export class ResendMailer implements Mailer {
+  constructor(private apiKey: string, private from: string) {}
+  async send(to: string, subject: string, text: string) {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ from: this.from, to, subject, text }),
+    });
+    if (!res.ok) throw new Error(`Email send failed: ${res.status} ${await res.text()}`);
+  }
+}
+
+/**
+ * Sends through Gmail as a Google Workspace user, using domain-wide delegation. On Cloud Run there
+ * is no key file: the runtime service account signs the delegation JWT with the IAM Credentials API
+ * (it needs roles/iam.serviceAccountTokenCreator on itself), and a Workspace admin authorizes its
+ * client ID for https://www.googleapis.com/auth/gmail.send.
+ */
+export class GmailMailer implements Mailer {
+  private token?: { value: string; exp: number };
+  constructor(
+    private o: { sender: string; from: string; replyTo?: string; serviceAccount?: string; fetch?: typeof fetch },
+  ) {}
+
+  private get f() {
+    return this.o.fetch ?? fetch;
+  }
+
+  private async metadata(path: string) {
+    const r = await this.f(`http://metadata.google.internal/computeMetadata/v1/${path}`, { headers: { "Metadata-Flavor": "Google" } });
+    if (!r.ok) throw new Error(`metadata ${path}: ${r.status}`);
+    return r;
+  }
+
+  private async accessToken(): Promise<string> {
+    if (this.token && this.token.exp > Date.now() + 60_000) return this.token.value;
+    const sa = this.o.serviceAccount || (await (await this.metadata("instance/service-accounts/default/email")).text());
+    const own = (await (await this.metadata("instance/service-accounts/default/token")).json()) as { access_token: string };
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: sa, sub: this.o.sender, scope: "https://www.googleapis.com/auth/gmail.send", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 };
+    const signed = await this.f(`https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${encodeURIComponent(sa)}:signJwt`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${own.access_token}`, "content-type": "application/json" },
+      body: JSON.stringify({ payload: JSON.stringify(claims) }),
+    });
+    if (!signed.ok) throw new Error(`signJwt failed: ${signed.status} ${await signed.text()}`);
+    const { signedJwt } = (await signed.json()) as { signedJwt: string };
+    const tr = await this.f("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: signedJwt }),
+    });
+    if (!tr.ok) throw new Error(`delegated token failed (is domain-wide delegation set up?): ${tr.status} ${await tr.text()}`);
+    const t = (await tr.json()) as { access_token: string; expires_in: number };
+    this.token = { value: t.access_token, exp: Date.now() + t.expires_in * 1000 };
+    return t.access_token;
+  }
+
+  async send(to: string, subject: string, text: string) {
+    const clean = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
+    const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
+    const mime = [
+      `From: ${clean(this.o.from)}`,
+      `To: ${clean(to)}`,
+      ...(this.o.replyTo ? [`Reply-To: ${clean(this.o.replyTo)}`] : []),
+      `Subject: =?UTF-8?B?${b64(clean(subject))}?=`,
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      b64(text).replace(/.{76}/g, "$&\r\n"),
+    ].join("\r\n");
+    const res = await this.f("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+      method: "POST",
+      headers: { authorization: `Bearer ${await this.accessToken()}`, "content-type": "application/json" },
+      body: JSON.stringify({ raw: Buffer.from(mime, "utf8").toString("base64url") }),
+    });
+    if (!res.ok) throw new Error(`Gmail send failed: ${res.status} ${await res.text()}`);
+  }
+}

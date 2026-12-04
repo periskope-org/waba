@@ -1,0 +1,83 @@
+variable "project_id" {
+  type    = string
+  default = "waba-cloud-prod"
+}
+
+variable "region" {
+  type    = string
+  default = "asia-south1"
+}
+
+variable "site_domain" {
+  type    = string
+  default = "waba.cloud"
+}
+
+variable "api_domain" {
+  type    = string
+  default = "mcp.waba.cloud"
+}
+
+variable "image" {
+  type        = string
+  description = "Container image for the first deploy; CI deploys later images."
+}
+
+variable "db_tier" {
+  type    = string
+  default = "db-g1-small"
+}
+
+variable "support_email" {
+  type    = string
+  default = "support@waba.cloud"
+}
+
+variable "signup_mode" {
+  type    = string
+  default = "open"
+}
+
+variable "github_repo" {
+  type    = string
+  default = "periskope-org/waba"
+}
+
+# Meta app "waba.cloud" (Hashlabs India Private Limited). Neither ID is secret: both appear in the signup page.
+variable "meta_app_id" {
+  type    = string
+  default = "1654153253096700"
+}
+
+# Facebook Login for Business configuration "waba.cloud signup": WhatsApp Embedded Signup, Cloud API,
+# a token that never expires, whatsapp_business_management + whatsapp_business_messaging.
+# It serves coexistence too (the page passes featureType), so meta_es_coex_config_id can stay empty.
+variable "meta_es_config_id" {
+  type    = string
+  default = "4546261808977897"
+}
+
+variable "meta_es_coex_config_id" {
+  type    = string
+  default = ""
+}
+
+# The console assistant's model (provider:model-id). vertex runs on this project's Vertex AI with the
+# runtime service account, so it needs no key.
+variable "agent_model" {
+  type    = string
+  default = "vertex:gemini-3.8-flash"
+}
+
+variable "meta_app_secret_ready" {
+  type        = bool
+  default     = true
+  description = "Set true after adding a version to the meta-app-secret secret."
+}
+
+variable "web_image" {
+  description = "Image for the Next.js site and console (apps/web). CI deploys new ones."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
