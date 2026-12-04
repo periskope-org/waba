@@ -24,7 +24,7 @@ import * as sessions from "../core/sessions.js";
 import * as setup from "../core/setup.js";
 import * as team from "../core/team.js";
 import * as tpl from "../core/templates.js";
-import { getOnboarding, listWabas, startOnboarding } from "../core/waba.js";
+import { cancelOnboardingByToken, completeOnboarding, getOnboarding, listWabas, sessionByToken, startOnboarding } from "../core/waba.js";
 import * as notices from "../core/notices.js";
 import * as webhooks from "../core/webhooks.js";
 import { schema } from "../db/client.js";
@@ -441,6 +441,11 @@ export function consoleApiRouter(ctx: Ctx) {
       suggestions: suggest(nums, failing, restrictions.length > 0, st),
       notices: [...systemNotices(nums, failing, restrictions.length > 0), ...(await notices.listNotices(ctx, u.workspaceId))],
       can_connect: Boolean(ctx.cfg.META_APP_ID && ctx.cfg.META_ES_CONFIG_ID) && canManage(u.role),
+      /** For Meta's Embedded Signup, which the console opens itself (Facebook's JS SDK). */
+      connect:
+        ctx.cfg.META_APP_ID && ctx.cfg.META_ES_CONFIG_ID
+          ? { app_id: ctx.cfg.META_APP_ID, config_id: ctx.cfg.META_ES_CONFIG_ID, coex_config_id: ctx.cfg.META_ES_COEX_CONFIG_ID || ctx.cfg.META_ES_CONFIG_ID, graph_version: ctx.cfg.META_GRAPH_VERSION }
+          : null,
     });
   });
 
@@ -459,7 +464,31 @@ export function consoleApiRouter(ctx: Ctx) {
     adminOnly(u);
     const { mode } = z.object({ mode: z.enum(["cloud_api", "coexistence"]).default("cloud_api") }).parse(req.body ?? {});
     const s = await startOnboarding(ctx, { workspaceId: u.workspaceId, label: actorOf(u) }, { mode });
-    res.status(201).json({ onboarding_id: s.onboarding_id, mode: s.mode, url: s.url, expires_at: s.expires_at });
+    // The token is the hosted link's secret; the console keeps it to finish the signup it opens itself.
+    res.status(201).json({ onboarding_id: s.onboarding_id, mode: s.mode, url: s.url, token: new URL(s.url).pathname.split("/").pop(), expires_at: s.expires_at });
+  });
+
+  /** The console's own Embedded Signup finished: same as the hosted page's /onboard/:token/complete, for this workspace only. */
+  const mine = async (u: User, token: string) => {
+    const s = await sessionByToken(ctx, token);
+    if (!s || s.workspaceId !== u.workspaceId) throw new AppError("not_found", "Unknown signup. Start again.", undefined, 404);
+    return s;
+  };
+  r.post("/onboarding/complete", async (req, res) => {
+    const u = userOf(res);
+    adminOnly(u);
+    const b = z
+      .object({ token: z.string().min(1), code: z.string().min(1), event: z.string(), waba_id: z.string().min(1), phone_number_id: z.string().min(1), business_id: z.string().optional() })
+      .parse(req.body);
+    await mine(u, b.token);
+    res.json(await completeOnboarding(ctx, b.token, { code: b.code, event: b.event, wabaId: b.waba_id, phoneNumberId: b.phone_number_id, businessId: b.business_id }));
+  });
+  r.post("/onboarding/cancel", async (req, res) => {
+    const u = userOf(res);
+    const b = z.object({ token: z.string().min(1), current_step: z.string().optional(), error: z.string().max(500).optional() }).parse(req.body);
+    await mine(u, b.token);
+    await cancelOnboardingByToken(ctx, b.token, { currentStep: b.current_step, error: b.error });
+    res.json({ ok: true });
   });
 
   r.get("/onboarding/:id", async (req, res) => {

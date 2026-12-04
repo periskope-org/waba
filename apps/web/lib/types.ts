@@ -86,7 +86,11 @@ export type Home = {
   notices: Notice[];
   /** Meta signup is set up on this server and this person may connect numbers. */
   can_connect: boolean;
+  connect: ConnectConfig | null;
 };
+
+/** What the console needs to open Meta's Embedded Signup itself. */
+export type ConnectConfig = { app_id: string; config_id: string; coex_config_id: string; graph_version: string };
 
 export type Notice = {
   id: string;

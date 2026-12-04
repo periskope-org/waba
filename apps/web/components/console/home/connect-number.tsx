@@ -1,140 +1,266 @@
 "use client";
 
-import { ChevronDown, Plus } from "lucide-react";
+import { Check, Cloud, Plus, Smartphone } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import Script from "next/script";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { mutate } from "@/lib/mutate";
+import type { ConnectConfig } from "@/lib/types";
 
 type Mode = "cloud_api" | "coexistence";
-type Started = { onboarding_id: string; url: string };
-type Status = { status: "pending" | "in_progress" | "completed" | "failed" | "cancelled" | "expired"; error: string | null };
+type Started = { onboarding_id: string; url: string; token: string };
+type Signup = { event: string; waba_id?: string; phone_number_id?: string; business_id?: string };
+type Phase = "idle" | "facebook" | "connecting";
 
-const ENDED: Record<string, string> = {
-  failed: "Connecting the number failed. Try again.",
-  cancelled: "The signup was closed before it finished.",
-  expired: "The signup link expired. Start again.",
-};
+interface FB {
+  init(o: Record<string, unknown>): void;
+  login(cb: (r: { authResponse?: { code?: string } | null }) => void, o: Record<string, unknown>): void;
+}
+declare global {
+  interface Window {
+    FB?: FB;
+    fbAsyncInit?: () => void;
+  }
+}
+
+const Ctx = createContext<{ choose: () => void; phase: Phase } | null>(null);
 
 /**
- * Opens Meta's signup (our hosted page with Facebook's Embedded Signup) in a new tab, then watches it and
- * refreshes Home when the number is connected. The tab is opened before the request so popup blockers allow it.
+ * Meta's Embedded Signup, opened by the console itself: one click on Connect a number opens Facebook's
+ * window, and Home refreshes once the number is connected. Facebook's SDK must already be loaded, because
+ * FB.login has to run inside the click (or the popup is blocked); the signup record is created alongside it.
+ * Without the SDK (blocked by an extension), the button falls back to the hosted signup page.
  */
-function useConnect() {
+export function ConnectProvider({ config, children }: { config: ConnectConfig | null; children: React.ReactNode }) {
   const router = useRouter();
-  const [waiting, setWaiting] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
-  const tab = useRef<Window | null>(null);
+  const [ready, setReady] = useState(false);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [choosing, setChoosing] = useState(false);
+  const run = useRef<{ started?: Promise<Started | null>; code?: string; signup?: Signup; done?: boolean }>({});
 
   useEffect(() => {
-    if (!waiting) return;
-    let stop = false;
-    const tick = async () => {
-      if (stop) return;
-      try {
-        const r = await fetch(`/api/console/onboarding/${waiting}`, { credentials: "same-origin" });
-        const s = (await r.json()) as Status;
-        if (s.status === "completed") {
-          setWaiting(null);
-          toast.success("Your number is connected.");
-          router.refresh();
-          return;
-        }
-        if (ENDED[s.status]) {
-          setWaiting(null);
-          toast.error(s.error ?? ENDED[s.status]);
-          return;
-        }
-      } catch {}
-      setTimeout(tick, 3000);
+    if (!config) return;
+    window.fbAsyncInit = () => {
+      window.FB!.init({ appId: config.app_id, autoLogAppEvents: true, xfbml: false, version: config.graph_version });
+      setReady(true);
     };
-    const first = setTimeout(tick, 3000);
-    return () => {
-      stop = true;
-      clearTimeout(first);
-    };
-  }, [waiting, router]);
+    if (window.FB) window.fbAsyncInit();
+  }, [config]);
 
-  const start = async (mode: Mode) => {
-    tab.current = window.open("about:blank", "_blank");
-    setStarting(true);
+  const finish = useCallback(async () => {
+    const r = run.current;
+    if (r.done || !r.code || !r.signup?.waba_id || !r.signup.phone_number_id) return;
+    const s = await r.started;
+    if (!s) return;
+    r.done = true;
+    setPhase("connecting");
     try {
-      const s = await mutate<Started>("POST", "/onboarding", { mode });
-      if (tab.current && !tab.current.closed) tab.current.location.href = s.url;
-      else window.location.assign(s.url);
-      setWaiting(s.onboarding_id);
+      await mutate("POST", "/onboarding/complete", {
+        token: s.token,
+        code: r.code,
+        event: r.signup.event,
+        waba_id: r.signup.waba_id,
+        phone_number_id: r.signup.phone_number_id,
+        business_id: r.signup.business_id,
+      });
+      toast.success("Your number is connected.");
+      router.refresh();
     } catch (e) {
-      tab.current?.close();
       toast.error((e as Error).message);
     } finally {
-      setStarting(false);
+      setPhase("idle");
     }
+  }, [router]);
+
+  // Facebook's window reports each step by postMessage: the WABA and number when it finishes, or where it stopped.
+  useEffect(() => {
+    const onMessage = async (e: MessageEvent) => {
+      let host = "";
+      try {
+        host = new URL(e.origin).hostname;
+      } catch {
+        return;
+      }
+      if (!/(^|\.)facebook\.com$/.test(host)) return;
+      let d: { type?: string; event?: string; data?: Record<string, string> };
+      try {
+        d = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+      } catch {
+        return;
+      }
+      if (d?.type !== "WA_EMBEDDED_SIGNUP") return;
+      const r = run.current;
+      if (d.event === "CANCEL" || d.event === "ERROR") {
+        const s = await r.started;
+        const error = d.event === "ERROR" ? (d.data?.error_message ?? "Meta reported an error") : undefined;
+        if (s) await mutate("POST", "/onboarding/cancel", { token: s.token, current_step: d.data?.current_step, error }).catch(() => {});
+        r.done = true;
+        setPhase("idle");
+        toast.error(error ? `Meta: ${error}` : "Signup closed before it finished.");
+        return;
+      }
+      r.signup = { event: d.event ?? "FINISH", ...d.data };
+      void finish();
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [finish]);
+
+  const start = (mode: Mode) => {
+    setChoosing(false);
+    if (!config) return;
+    // No SDK: the hosted page does the same thing in its own tab.
+    if (!ready || !window.FB) {
+      const tab = window.open("about:blank", "_blank");
+      mutate<Started>("POST", "/onboarding", { mode })
+        .then((s) => (tab && !tab.closed ? (tab.location.href = s.url) : window.location.assign(s.url)))
+        .catch((e) => {
+          tab?.close();
+          toast.error((e as Error).message);
+        });
+      return;
+    }
+    run.current = {};
+    setPhase("facebook");
+    run.current.started = mutate<Started>("POST", "/onboarding", { mode }).catch((e) => {
+      toast.error((e as Error).message);
+      setPhase("idle");
+      return null;
+    });
+    window.FB.login(
+      (resp) => {
+        const code = resp.authResponse?.code;
+        if (code) {
+          run.current.code = code;
+          void finish();
+        } else if (!run.current.signup && !run.current.done) setPhase("idle");
+      },
+      {
+        config_id: mode === "coexistence" ? config.coex_config_id : config.config_id,
+        response_type: "code",
+        override_default_response_type: true,
+        extras: mode === "coexistence" ? { setup: {}, featureType: "whatsapp_business_app_onboarding" } : { setup: {} },
+      },
+    );
   };
 
-  const reopen = () => tab.current && !tab.current.closed && tab.current.focus();
-  return { start, starting, waiting, cancel: () => setWaiting(null), reopen };
+  return (
+    <Ctx.Provider value={{ choose: () => setChoosing(true), phase }}>
+      {config && <Script src="https://connect.facebook.net/en_US/sdk.js" strategy="afterInteractive" crossOrigin="anonymous" />}
+      {children}
+      <ChooseKind open={choosing} onOpenChange={setChoosing} onPick={start} />
+    </Ctx.Provider>
+  );
 }
 
-function Waiting({ onCancel }: { onCancel: () => void }) {
+function useConnect() {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("ConnectProvider missing");
+  return c;
+}
+
+const KINDS: { mode: Mode; icon: typeof Cloud; title: string; tag: string; points: string[]; youll: string }[] = [
+  {
+    mode: "cloud_api",
+    icon: Cloud,
+    title: "A new number",
+    tag: "WhatsApp Cloud API",
+    points: [
+      "A number that isn't on WhatsApp or the WhatsApp Business app",
+      "Runs only through waba.cloud: your AI, API and broadcasts",
+      "Highest sending speed",
+    ],
+    youll: "Verify the number with a code by SMS or call.",
+  },
+  {
+    mode: "coexistence",
+    icon: Smartphone,
+    title: "My WhatsApp Business app number",
+    tag: "Coexistence",
+    points: [
+      "Keep using the WhatsApp Business app on your phone",
+      "Chats sync both ways, and you can bring up to 6 months of history",
+      "Open the app at least every 14 days to stay connected",
+    ],
+    youll: "Approve the connection in the WhatsApp Business app on your phone.",
+  },
+];
+
+/** Two squares: a new number on the left, the WhatsApp Business app number on the right. Picking one opens Facebook. */
+function ChooseKind({ open, onOpenChange, onPick }: { open: boolean; onOpenChange: (v: boolean) => void; onPick: (m: Mode) => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]" role="status" aria-live="polite">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Which number are you connecting?</DialogTitle>
+          <DialogDescription>Meta has a different signup for each. Both take about 5 minutes with your Facebook login.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {KINDS.map((k) => (
+            <button
+              key={k.mode}
+              type="button"
+              onClick={() => onPick(k.mode)}
+              className="group flex flex-col rounded-xl border bg-background p-5 text-left shadow-card transition-shadow hover:border-foreground/20 hover:shadow-floating focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <span className="flex size-10 items-center justify-center rounded-[10px] bg-brand-soft text-brand-ink">
+                <k.icon className="size-5" />
+              </span>
+              <span className="mt-4 font-semibold">{k.title}</span>
+              <span className="text-xs text-muted-foreground">{k.tag}</span>
+              <ul className="mt-3 flex-1 space-y-1.5 text-[13px]">
+                {k.points.map((p) => (
+                  <li key={p} className="flex gap-2">
+                    <Check className="mt-0.5 size-3.5 shrink-0 text-brand" />
+                    {p}
+                  </li>
+                ))}
+              </ul>
+              <span className="mt-4 border-t pt-3 text-xs text-muted-foreground">{k.youll}</span>
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          A personal WhatsApp number can&rsquo;t be connected as it is. Move it to the WhatsApp Business app first, or use a new number.
+        </p>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Busy({ phase }: { phase: Phase }) {
+  return (
+    <div className="flex items-center justify-center gap-2 text-[13px]" role="status" aria-live="polite">
       <Spinner className="size-4" />
-      <span>Finish connecting in the Facebook tab. This page updates by itself.</span>
-      <button type="button" className="text-muted-foreground underline-offset-2 hover:underline" onClick={onCancel}>
-        Stop waiting
-      </button>
+      {phase === "facebook" ? "Finish the steps in the Facebook window." : "Connecting your number…"}
     </div>
   );
 }
 
-/** The big button in the empty numbers table, with the WhatsApp Business app route as a quiet link under it. */
+/** The button in the empty numbers table. */
 export function ConnectFirstNumber() {
-  const c = useConnect();
-  if (c.waiting) return <Waiting onCancel={c.cancel} />;
+  const { choose, phase } = useConnect();
+  if (phase !== "idle") return <Busy phase={phase} />;
   return (
-    <div className="flex flex-col items-center gap-3">
-      <Button size="lg" onClick={() => c.start("cloud_api")} disabled={c.starting}>
-        {c.starting ? <Spinner /> : <Plus />}
-        Connect a number
-      </Button>
-      <button
-        type="button"
-        onClick={() => c.start("coexistence")}
-        disabled={c.starting}
-        className="text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-      >
-        Already on the WhatsApp Business app? Connect it and keep using the app
-      </button>
-    </div>
+    <Button size="lg" onClick={choose}>
+      <Plus />
+      Connect a number
+    </Button>
   );
 }
 
-/** "Add a number" above the numbers table: a new number, or one on the WhatsApp Business app. */
+/** "Add a number" above the numbers table. */
 export function AddNumber() {
-  const c = useConnect();
-  if (c.waiting) return <Waiting onCancel={c.cancel} />;
+  const { choose, phase } = useConnect();
+  if (phase !== "idle") return <Busy phase={phase} />;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="outline" disabled={c.starting}>
-          {c.starting ? <Spinner /> : <Plus />}
-          Add a number
-          <ChevronDown className="text-subtle" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuItem onSelect={() => c.start("cloud_api")} className="flex-col items-start gap-0.5">
-          <span className="font-medium">A new number</span>
-          <span className="text-xs text-muted-foreground">Not on WhatsApp yet. Verified by SMS or a call.</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => c.start("coexistence")} className="flex-col items-start gap-0.5">
-          <span className="font-medium">A number on the WhatsApp Business app</span>
-          <span className="text-xs text-muted-foreground">Keep using the app on your phone, too.</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Button size="sm" variant="outline" onClick={choose}>
+      <Plus />
+      Add a number
+    </Button>
   );
 }
