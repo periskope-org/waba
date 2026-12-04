@@ -82,6 +82,26 @@ export type Home = {
   };
   /** What to do next, worked out on every load. Each card opens the assistant with `prompt`. */
   suggestions: { kind: "urgent" | "next" | "idea"; title: string; detail: string; prompt: string }[];
+  /** Things that need a person, most urgent first: waba.cloud's live checks, then notices from agents and Meta. */
+  notices: Notice[];
+  /** Meta signup is set up on this server and this person may connect numbers. */
+  can_connect: boolean;
+};
+
+export type Notice = {
+  id: string;
+  severity: "urgent" | "warning" | "info";
+  title: string;
+  body: string;
+  /** What the assistant or the person's own AI is asked when they open it. */
+  prompt: string;
+  posted_by: string;
+  number: { display_phone_number: string | null; phone_number_id: string | null } | null;
+  status: "open" | "resolved" | "dismissed";
+  created_at: string;
+  updated_at: string;
+  /** A live check (e.g. a failing webhook): it goes away once fixed, so it can't be dismissed. */
+  live?: true;
 };
 
 export type Message = {

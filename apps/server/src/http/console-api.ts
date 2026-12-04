@@ -24,7 +24,8 @@ import * as sessions from "../core/sessions.js";
 import * as setup from "../core/setup.js";
 import * as team from "../core/team.js";
 import * as tpl from "../core/templates.js";
-import { listWabas } from "../core/waba.js";
+import { getOnboarding, listWabas, startOnboarding } from "../core/waba.js";
+import * as notices from "../core/notices.js";
 import * as webhooks from "../core/webhooks.js";
 import { schema } from "../db/client.js";
 import { AppError } from "../lib/errors.js";
@@ -211,7 +212,29 @@ interface Suggestion {
   prompt: string;
 }
 const WHO_DOES = { agent: "The assistant can do this with you.", human: "This one needs you.", meta: "Waiting on Meta." } as const;
-function suggest(nums: Overview[], failing: Endpoint[], restricted: boolean, st: setup.SetupStatus): Suggestion[] {
+/**
+ * What's wrong right now, worked out on every load, shown with the stored notices on Home. They go away by
+ * themselves once fixed, so there's nothing to dismiss.
+ */
+function systemNotices(nums: Overview[], failing: Endpoint[], restricted: boolean): (notices.NoticeOut & { live: true })[] {
+  return urgent(nums, failing, restricted).map((s, i) => ({
+      id: `live_${i}`,
+      severity: "urgent" as const,
+      title: s.title,
+      body: s.detail,
+      prompt: s.prompt,
+      posted_by: "waba.cloud",
+      number: null,
+      status: "open" as const,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      resolved_at: null,
+      resolution: null,
+      live: true as const,
+    }));
+}
+
+function urgent(nums: Overview[], failing: Endpoint[], restricted: boolean): Suggestion[] {
   const out: Suggestion[] = [];
   if (restricted)
     out.push({
@@ -224,7 +247,7 @@ function suggest(nums: Overview[], failing: Endpoint[], restricted: boolean, st:
     out.push({
       kind: "urgent",
       title: `Webhook ${hostOf(e.url)} ${e.status === "disabled" ? "was turned off" : "is failing"}`,
-      detail: `${e.consecutiveFailures} failed deliveries in a row.`,
+      detail: e.consecutiveFailures === 1 ? "The last delivery failed." : `${e.consecutiveFailures} failed deliveries in a row.`,
       prompt: `My webhook to ${hostOf(e.url)} is failing. Look at the recent deliveries and tell me why.`,
     });
   for (const n of nums.filter((x) => x.metaQualityRating === "RED" || x.metaQualityRating === "YELLOW" || x.marketingPausedReason).slice(0, 1))
@@ -234,6 +257,11 @@ function suggest(nums: Overview[], failing: Endpoint[], restricted: boolean, st:
       detail: "Find out what caused it and how to recover.",
       prompt: `The quality of ${n.displayPhoneNumber ?? "my number"} dropped. What caused it and how do I recover?`,
     });
+  return out;
+}
+
+function suggest(nums: Overview[], failing: Endpoint[], restricted: boolean, st: setup.SetupStatus): Suggestion[] {
+  const out = urgent(nums, failing, restricted);
   if (!st.complete && st.next)
     out.push({
       kind: "next",
@@ -411,7 +439,33 @@ export function consoleApiRouter(ctx: Ctx) {
       warnings: warns.filter((w) => w.severity !== "info").slice(0, 3),
       setup: st,
       suggestions: suggest(nums, failing, restrictions.length > 0, st),
+      notices: [...systemNotices(nums, failing, restrictions.length > 0), ...(await notices.listNotices(ctx, u.workspaceId))],
+      can_connect: Boolean(ctx.cfg.META_APP_ID && ctx.cfg.META_ES_CONFIG_ID) && canManage(u.role),
     });
+  });
+
+  // ── Notices ──
+
+  r.post("/notices/:id/dismiss", async (req, res) => {
+    const u = userOf(res);
+    const n = await notices.closeNotice(ctx, u.workspaceId, String(req.params.id), actorOf(u), "dismissed");
+    res.json({ notice_id: n.id, status: n.status });
+  });
+
+  // ── Connect a number: the console opens Meta's signup on the hosted page, then watches for it to finish ──
+
+  r.post("/onboarding", async (req, res) => {
+    const u = userOf(res);
+    adminOnly(u);
+    const { mode } = z.object({ mode: z.enum(["cloud_api", "coexistence"]).default("cloud_api") }).parse(req.body ?? {});
+    const s = await startOnboarding(ctx, { workspaceId: u.workspaceId, label: actorOf(u) }, { mode });
+    res.status(201).json({ onboarding_id: s.onboarding_id, mode: s.mode, url: s.url, expires_at: s.expires_at });
+  });
+
+  r.get("/onboarding/:id", async (req, res) => {
+    const u = userOf(res);
+    const s = await getOnboarding(ctx, u.workspaceId, String(req.params.id));
+    res.json({ onboarding_id: s.onboarding_id, status: s.status, error: s.error, phone_number_id: s.phone_number_id });
   });
 
   // ── Number detail ──

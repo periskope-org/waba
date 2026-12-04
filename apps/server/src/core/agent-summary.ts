@@ -55,6 +55,8 @@ const CHANGE: Record<string, (i: Input) => string> = {
   onboarding_start: (i) => `Start connecting a WhatsApp number (${s(i.mode) || "cloud_api"})`,
   whatsapp_account_disconnect: (i) => `Disconnect WhatsApp Business Account ${s(i.waba_id)}`,
   phone_deregister: (i) => `Deregister number ${s(i.phone_number_id)}`,
+  notice_post: (i) => `Post a notice on Home: ${q(i.title)}`,
+  notice_resolve: (i) => `Close notice ${s(i.notice_id)}`,
   profile_update: (i) => `Update the business profile${i.phone_number_id ? ` of ${s(i.phone_number_id)}` : ""}`,
 };
 
@@ -77,6 +79,7 @@ const DONE: Record<string, string> = {
   setup_profile_set: "Noted your answers",
   setup_step_confirm: "Updated the setup checklist",
   onboarding_start: "Created your WhatsApp signup link",
+  notice_resolve: "Closed the notice",
 };
 
 /** What a read did, for the muted activity line: "List team members" → "Checked team members". */

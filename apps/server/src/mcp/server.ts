@@ -17,6 +17,7 @@ import * as quality from "../core/quality.js";
 import * as mm from "../core/marketing.js";
 import * as team from "../core/team.js";
 import * as consoleData from "../core/console.js";
+import * as notices from "../core/notices.js";
 import { requestConsoleLink } from "../core/loginlinks.js";
 import { GUIDE } from "./guide.js";
 import { COOKBOOKS } from "./cookbooks.js";
@@ -615,6 +616,44 @@ export function registerTools(ctx: Ctx, t: ToolSink) {
       const pn = a.phone_number_id ? (await waba.phoneFor(ctx, actor.workspaceId, a.phone_number_id)).phone : undefined;
       const rows = await consoleData.chatsPage(ctx, actor.workspaceId, { q: a.query, phoneNumberId: pn?.id, before: a.before, limit: a.limit ?? 50 });
       return { chats: rows.map((r) => consoleData.chatOut(r, ctx.now())) };
+    },
+  });
+  t("notice_post", {
+    title: "Ask a person to look at something",
+    description:
+      "Put a notice at the top of the workspace's Home page in the waba.cloud console, for something only a person can decide or do: " +
+      "a payment method or business verification in Meta, a customer complaint that needs a human, a template rejected twice, a webhook you can't fix. " +
+      "Not for routine updates. prompt is what their AI (the console assistant or their own) is asked when they open the notice, so make it a clear instruction. " +
+      "Posting again with the same dedupe_key while it's open updates that notice.",
+    input: {
+      severity: z.enum(["urgent", "warning", "info"]).optional().describe("urgent: sending is blocked or money/customers are at risk. Default warning."),
+      title: z.string().min(3).max(120).describe("One line, e.g. 'Add a payment method so templates can be sent'"),
+      body: z.string().max(1000).optional().describe("What happened and what the person needs to do, in 1-3 sentences."),
+      prompt: z.string().max(1000).optional().describe("The instruction for the AI that opens it, e.g. 'Template order_update was rejected twice for promotional wording. Show me the reason and draft a utility version.'"),
+      phone_number_id: z.string().optional().describe("Meta's phone number id, if it's about one number"),
+      dedupe_key: z.string().max(100).optional(),
+    },
+    scope: "whatsapp.read",
+    hints: WRITE,
+    run: (a, actor) => notices.postFromAgent(ctx, actor, a),
+  });
+  t("notice_list", {
+    title: "List notices",
+    description: "Notices on the workspace's Home page that need a person: open ones by default (most urgent first), or closed ones to see what was resolved and how.",
+    input: { status: z.enum(["open", "closed", "all"]).optional(), limit: z.number().int().min(1).max(100).optional() },
+    scope: "whatsapp.read",
+    hints: READ,
+    run: async (a, actor) => ({ notices: await notices.listNotices(ctx, actor.workspaceId, a) }),
+  });
+  t("notice_resolve", {
+    title: "Resolve a notice",
+    description: "Close a notice once what it asked for is done, with a short note on what was done. Only when it's really fixed; otherwise leave it for the person.",
+    input: { notice_id: z.string(), note: z.string().max(300).optional() },
+    scope: "whatsapp.read",
+    hints: WRITE_IDEMPOTENT,
+    run: async (a, actor) => {
+      const n = await notices.closeNotice(ctx, actor.workspaceId, a.notice_id, access.actorLabel(actor), "resolved", a.note);
+      return { notice_id: n.id, status: n.status };
     },
   });
   t("message_list", {

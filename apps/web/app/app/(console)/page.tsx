@@ -1,6 +1,7 @@
-import { FirstRun } from "@/components/console/home/first-run";
-import { NextCards } from "@/components/console/home/next-cards";
-import { NumbersSearch } from "@/components/console/home/numbers-search";
+import { AddNumber, ConnectFirstNumber } from "@/components/console/home/connect-number";
+import { Notices } from "@/components/console/home/notices";
+import { OpenAssistant } from "@/components/console/home/open-assistant";
+import { NumbersTable } from "@/components/console/numbers-table";
 import { PageHeader } from "@/components/console/page-header";
 import { Section } from "@/components/console/section";
 import { api } from "@/lib/api";
@@ -9,9 +10,8 @@ import type { Home } from "@/lib/types";
 export const metadata = { title: "Home" };
 
 /**
- * Two things: your numbers, and on the right what to do next. The right column is worked out fresh on every
- * load (something wrong, the next setup step, something to try) and every card opens the assistant.
- * A workspace with no numbers gets a welcome instead: two ways to get a number live.
+ * Notices that need a person (from waba.cloud's checks, Meta, or any AI agent), then the numbers. With no
+ * numbers, the table says so and holds the one button: connect a number. The assistant is the right column.
  */
 export default async function HomePage() {
   const h = await api<Home>("/home", { next: "/app" });
@@ -19,28 +19,16 @@ export default async function HomePage() {
 
   return (
     <>
-      <PageHeader
-        title={n ? "Home" : "Welcome to waba.cloud"}
-        description={n ? `${h.workspace.name} · ${n} number${n === 1 ? "" : "s"}` : "Let's get your first WhatsApp number live."}
-      />
-      <div className={n || h.suggestions.some((s) => s.kind === "urgent") ? "grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]" : "max-w-3xl"}>
-        <div className="min-w-0">
-          {n ? (
-            <Section title="Numbers">
-              <NumbersSearch numbers={h.numbers} />
-            </Section>
-          ) : (
-            <FirstRun />
-          )}
-        </div>
-        {/* A new workspace's welcome is the next step, so the column only shows up there if something is wrong. */}
-        {(n ? h.suggestions : h.suggestions.filter((s) => s.kind === "urgent")).length > 0 && (
-          <aside className="min-w-0">
-            <Section title="For you">
-              <NextCards items={n ? h.suggestions : h.suggestions.filter((s) => s.kind === "urgent")} />
-            </Section>
-          </aside>
-        )}
+      <OpenAssistant />
+      <PageHeader title="Home" description={n ? `${h.workspace.name} · ${n} number${n === 1 ? "" : "s"}` : h.workspace.name} />
+      <div className="max-w-5xl space-y-8">
+        <Notices notices={h.notices} />
+        <Section title="Numbers" action={n > 0 && h.can_connect ? <AddNumber /> : undefined}>
+          <NumbersTable
+            numbers={h.numbers}
+            empty={h.can_connect ? <ConnectFirstNumber /> : <p className="text-[13px] text-muted-foreground">Ask an owner or admin to connect one.</p>}
+          />
+        </Section>
       </div>
     </>
   );

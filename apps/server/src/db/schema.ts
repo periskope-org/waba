@@ -686,6 +686,48 @@ export const webhookEndpoints = pgTable(
   (t) => [index("webhook_endpoints_workspace_idx").on(t.workspaceId), oneOf("webhook_endpoints_status_check", "status", ENDPOINT_STATUS)],
 );
 
+// ───────────────────────────── Notices ─────────────────────────────
+
+export const NOTICE_SEVERITY = ["urgent", "warning", "info"] as const;
+export const NOTICE_STATUS = ["open", "resolved", "dismissed"] as const;
+
+/**
+ * Things that need a person's eyes, shown above the numbers on Home. Posted by waba.cloud itself (source
+ * `system`) or by any AI agent over MCP or the API (notice_post). `prompt` is what the console assistant or
+ * the person's own AI is asked when they open it. One open notice per dedupe_key, so a check that runs again
+ * updates its notice instead of adding another.
+ */
+export const notices = pgTable(
+  "notices",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    severity: text("severity", { enum: NOTICE_SEVERITY }).notNull().default("warning"),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    /** The instruction for whichever AI the person opens it with. */
+    prompt: text("prompt").notNull(),
+    /** system, or who posted it: an API key, an MCP app or a team member. */
+    source: text("source").notNull(),
+    phoneNumberId: text("phone_number_id").references(() => phoneNumbers.id),
+    dedupeKey: text("dedupe_key"),
+    status: text("status", { enum: NOTICE_STATUS }).notNull().default("open"),
+    resolvedAt: ts("resolved_at"),
+    resolvedBy: text("resolved_by"),
+    resolution: text("resolution"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("notices_workspace_open_idx").on(t.workspaceId, t.status, t.createdAt),
+    uniqueIndex("notices_workspace_dedupe_key").on(t.workspaceId, t.dedupeKey).where(sql`status = 'open' AND dedupe_key IS NOT NULL`),
+    oneOf("notices_severity_check", "severity", NOTICE_SEVERITY),
+    oneOf("notices_status_check", "status", NOTICE_STATUS),
+  ],
+);
+
 // ───────────────────────────── Console assistant ─────────────────────────────
 
 /** A conversation with the console assistant. Private to one person in one workspace. */

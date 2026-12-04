@@ -65,6 +65,17 @@ The console is for seeing; the agent is for doing anything that takes thought. P
 - **Parity**: every direct action is also an MCP tool (team_*, broadcast_*, webhook_*, suppression_remove…), so
   an outside agent can do everything the console can. Add the tool first, then the button.
 
+## Home and notices
+- **Home** is notices, then the numbers table. No numbers: the table has one row, "No numbers connected", with
+  **Connect a number** (opens Meta's signup in a new tab; Home updates by itself when it's done) and a quiet link for
+  a number on the WhatsApp Business app. With numbers: **Add a number** sits above the table. The assistant is the
+  right column (it opens by itself once per visit on wide screens). Nothing else.
+- **Notices** (`notices` table, `components/console/home/notices.tsx`) are anything that needs a person's eyes:
+  waba.cloud's live checks (failing webhook, low quality, restrictions: they go away once fixed), Meta problems
+  (rejected or paused template, disconnect, account alert: cleared when Meta says it's fixed), and anything an AI
+  agent posts with `notice_post`. Each has a `prompt`, so **Open with assistant** and **Open with your AI** (Claude,
+  ChatGPT, or copy) go straight to work. Agents close them with `notice_resolve`; people dismiss them.
+
 ## Pages
 - Every console page starts with `PageHeader`: one title, one line of context, **at most one primary action**
   (usually the page's one "ask the agent" button).

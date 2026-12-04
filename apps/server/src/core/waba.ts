@@ -19,7 +19,7 @@ export type Mode = "cloud_api" | "coexistence";
  * Creates a hosted onboarding link. The agent hands this to its human: Meta requires the business
  * owner to log into Facebook and approve access themselves.
  */
-export async function startOnboarding(ctx: Ctx, actor: Actor, input: { mode: Mode }) {
+export async function startOnboarding(ctx: Ctx, actor: Actor | { workspaceId: string; label: string }, input: { mode: Mode }) {
   await checkOnboarding(ctx);
   if (!ctx.cfg.META_APP_ID || !ctx.cfg.META_ES_CONFIG_ID) {
     throw new AppError("not_configured", "Connecting numbers is not available on this server yet.", "The operator has not finished the Meta app setup. Try again later.", 503);
@@ -38,7 +38,7 @@ export async function startOnboarding(ctx: Ctx, actor: Actor, input: { mode: Mod
       expiresAt: new Date(ctx.now().getTime() + ONBOARDING_TTL_MS),
     })
     .returning();
-  await audit(ctx, actor.workspaceId, actorLabel(actor), "onboarding.started", s!.id, { mode: input.mode });
+  await audit(ctx, actor.workspaceId, "label" in actor ? actor.label : actorLabel(actor), "onboarding.started", s!.id, { mode: input.mode });
   return {
     onboarding_id: s!.id,
     mode: s!.mode,

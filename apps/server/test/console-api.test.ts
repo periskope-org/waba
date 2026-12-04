@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Actor } from "../src/context.js";
 import { chatFor, resolveCustomer } from "../src/core/customers.js";
+import * as notices from "../src/core/notices.js";
 import * as requestlog from "../src/core/requestlog.js";
 import * as sessions from "../src/core/sessions.js";
 import * as team from "../src/core/team.js";
@@ -93,7 +94,7 @@ describe("console API reads", () => {
   it("GET /home", async () => {
     await seedNumber(t.ctx, actor.workspaceId);
     const j = await (await get("/home")).json();
-    expect(Object.keys(j).sort()).toEqual(["numbers", "restrictions", "setup", "suggestions", "totals_24h", "warnings", "webhooks", "workspace"]);
+    expect(Object.keys(j).sort()).toEqual(["can_connect", "notices", "numbers", "restrictions", "setup", "suggestions", "totals_24h", "warnings", "webhooks", "workspace"]);
     expect(j.numbers).toHaveLength(1);
     expect(j.numbers[0]).toMatchObject({ phone_number_id: "222", display_phone_number: "+1 555-010-0000", mode: "cloud_api", sent_24h: 0 });
     expect(j.totals_24h).toEqual({ sent: 0, received: 0, failed: 0 });
@@ -106,6 +107,27 @@ describe("console API reads", () => {
     expect(n.safety.limits.messages_per_minute).toBeGreaterThan(0);
     expect(n.recent_messages).toEqual([]);
     expect((await get("/numbers/999")).status).toBe(404);
+  });
+
+  it("shows notices on Home, lets a person dismiss one, and starts a signup to connect a number", async () => {
+    const posted = await notices.postFromAgent(t.ctx, actor, { title: "Add a payment method", prompt: "Walk me through adding a payment method." });
+    let j = await (await get("/home")).json();
+    expect(j.can_connect).toBe(true);
+    expect(j.notices).toEqual([expect.objectContaining({ id: posted.notice.id, title: "Add a payment method", prompt: "Walk me through adding a payment method." })]);
+    expect((await send("POST", `/notices/${posted.notice.id}/dismiss`)).status).toBe(200);
+    j = await (await get("/home")).json();
+    expect(j.notices).toEqual([]);
+
+    const r = await send("POST", "/onboarding", { mode: "coexistence" });
+    expect(r.status).toBe(201);
+    const s = await r.json();
+    expect(s).toMatchObject({ mode: "coexistence", url: expect.stringContaining("/onboard/") });
+    expect(await (await get(`/onboarding/${s.onboarding_id}`)).json()).toMatchObject({ status: "pending" });
+
+    await team.inviteMember(t.ctx, actor.workspaceId, { email: "owner@acme.test", role: "owner" }, { email: "member@acme.test", role: "member" });
+    const member = await cookieFor("member@acme.test", actor.workspaceId);
+    expect((await send("POST", "/onboarding", {}, member)).status).toBe(403);
+    expect((await (await get("/home", member)).json()).can_connect).toBe(false);
   });
 
   it("lists chats newest first with the last message, the 24h window and a search", async () => {

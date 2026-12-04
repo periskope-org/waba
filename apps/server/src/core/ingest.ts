@@ -7,6 +7,7 @@ import { newId, sha256 } from "../lib/ids.js";
 import { handleInboundKeyword, handleMarketingStopped } from "./compliance.js";
 import { recordRecipientStatus } from "./broadcasts.js";
 import { emitEvent, type EventType } from "./events.js";
+import { clearNotice, postNotice, SYSTEM } from "./notices.js";
 import { bsuidChanged, chatFor, resolveCustomer, type SeenIds } from "./customers.js";
 import { markOnboarded } from "./marketing.js";
 import { markDisconnected } from "./waba.js";
@@ -95,6 +96,9 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
     : undefined;
   const emit = (type: EventType, data: Record<string, unknown>, dedupeKey: string, metaPhoneNumberId: string | undefined = pnId, customerId?: string) =>
     emitEvent(ctx, { workspaceId, type, metaWabaId: waba.metaWabaId, metaPhoneNumberId, customerId, data, dedupeKey });
+  /** Something a person has to look at: a notice on Home. Same key while open = update it. */
+  const notice = (dedupeKey: string, n: { severity: "urgent" | "warning" | "info"; title: string; body: string; prompt: string }) =>
+    postNotice(ctx, workspaceId, SYSTEM, { ...n, dedupeKey });
   const person = (ids: SeenIds) => resolveCustomer(ctx, workspaceId, { metaBusinessId: waba.metaBusinessId, ...ids });
   const needPhone = () => {
     if (!phone) throw new Error(`webhook for unknown phone number ${pnId} on WABA ${waba.metaWabaId}`);
@@ -322,6 +326,17 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
         undefined,
       );
       if (value.event === "REJECTED") await evaluateHealth(ctx, workspaceId);
+      const key = `tpl:${value.message_template_id}`;
+      const name = String(value.message_template_name ?? "a template");
+      if (value.event === "REJECTED" || value.event === "PAUSED" || value.event === "DISABLED") {
+        const why = value.reason && value.reason !== "NONE" ? ` Meta's reason: ${String(value.reason).replace(/_/g, " ").toLowerCase()}.` : "";
+        await notice(key, {
+          severity: value.event === "REJECTED" ? "warning" : "urgent",
+          title: `Template ${name} was ${String(value.event).toLowerCase()}`,
+          body: `${value.event === "REJECTED" ? "It can't be sent until a fixed version is approved." : "Sends using it will fail until it's fixed."}${why}`,
+          prompt: `My WhatsApp template "${name}" (${value.message_template_language ?? ""}) was ${String(value.event).toLowerCase()} by Meta.${why} Explain why and draft a version that will be approved.`,
+        });
+      } else if (value.event === "APPROVED") await clearNotice(ctx, workspaceId, key);
       return;
     }
 
@@ -373,8 +388,25 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
       if (ev === "PARTNER_REMOVED" || ev === "ACCOUNT_OFFBOARDED") {
         await markDisconnected(ctx, waba.id);
         await emit("whatsapp_account.disconnected", { reason: ev, ...value }, `acct:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
+        await notice(`acct:${waba.metaWabaId}:disconnected`, {
+          severity: "urgent",
+          title: `${waba.name ?? "A WhatsApp account"} was disconnected`,
+          body: "Its numbers can't send or receive through waba.cloud until it's connected again.",
+          prompt: `My WhatsApp Business Account ${waba.metaWabaId} was disconnected from waba.cloud (${ev}). What happened, and how do I reconnect it?`,
+        });
       } else {
-        if (ev === "ACCOUNT_RECONNECTED") await ctx.db.update(whatsappAccounts).set({ status: "connected", disconnectedAt: null, updatedAt: ctx.now() }).where(eq(whatsappAccounts.id, waba.id));
+        if (ev === "ACCOUNT_RECONNECTED") {
+          await ctx.db.update(whatsappAccounts).set({ status: "connected", disconnectedAt: null, updatedAt: ctx.now() }).where(eq(whatsappAccounts.id, waba.id));
+          await clearNotice(ctx, workspaceId, `acct:${waba.metaWabaId}:disconnected`);
+        }
+        if (ev === "ACCOUNT_VIOLATION" || ev === "ACCOUNT_RESTRICTION" || ev === "DISABLED_UPDATE") {
+          await notice(`acct:${waba.metaWabaId}:${ev}`, {
+            severity: "urgent",
+            title: ev === "ACCOUNT_VIOLATION" ? "Meta found a policy violation" : ev === "ACCOUNT_RESTRICTION" ? "Meta restricted your WhatsApp account" : "Meta disabled your WhatsApp account",
+            body: "Sending may be limited. Read what Meta said and what to change.",
+            prompt: `Meta sent ${ev} for my WhatsApp Business Account ${waba.metaWabaId}: ${JSON.stringify(value).slice(0, 500)}. Explain what it means, what's limited, and what I should do.`,
+          });
+        }
         if (ev === "MM_LITE_TERMS_SIGNED") {
           const target = String(value.waba_info?.waba_id ?? value.waba_id ?? waba.metaWabaId);
           const w = target === waba.metaWabaId ? waba : await connectedWaba(ctx, target);
@@ -388,11 +420,31 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
     case "account_review_update":
       await ctx.db.update(whatsappAccounts).set({ metaReviewStatus: value.decision, updatedAt: ctx.now() }).where(eq(whatsappAccounts.id, waba.id));
       await emit("whatsapp_account.updated", { review: value }, `rev:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
+      if (value.decision === "REJECTED")
+        await notice(`acct:${waba.metaWabaId}:review`, {
+          severity: "urgent",
+          title: "Meta rejected your WhatsApp account review",
+          body: "Sending is limited until the account passes review.",
+          prompt: `Meta rejected the review of my WhatsApp Business Account ${waba.metaWabaId}. What does that mean and how do I appeal or fix it?`,
+        });
+      else if (value.decision === "APPROVED") await clearNotice(ctx, workspaceId, `acct:${waba.metaWabaId}:review`);
       return;
 
     case "account_alerts":
     case "business_capability_update":
       await emit("whatsapp_account.alert", { field, ...value }, `alert:${sha256(JSON.stringify(value)).slice(0, 32)}`, undefined);
+      if (field === "account_alerts" && value.alert_info) {
+        const a = value.alert_info as { alert_severity?: string; alert_status?: string; alert_type?: string; alert_description?: string };
+        const key = `alert:${value.entity_id ?? waba.metaWabaId}:${a.alert_type ?? "alert"}`;
+        if (a.alert_status === "NONE" || a.alert_status === "RESOLVED") await clearNotice(ctx, workspaceId, key);
+        else
+          await notice(key, {
+            severity: a.alert_severity === "CRITICAL" ? "urgent" : a.alert_severity === "WARNING" ? "warning" : "info",
+            title: a.alert_description ? a.alert_description.slice(0, 120) : `Meta alert: ${String(a.alert_type ?? "").replace(/_/g, " ").toLowerCase()}`,
+            body: a.alert_description ?? "",
+            prompt: `Meta sent this alert for my WhatsApp account: ${JSON.stringify(value).slice(0, 500)}. Explain it and tell me what to do.`,
+          });
+      }
       return;
 
     default:

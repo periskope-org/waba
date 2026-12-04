@@ -55,6 +55,7 @@ export const ID_PREFIXES = {
   evt: "events",
   inc: "incidents",
   thr: "agent_threads",
+  ntc: "notices",
 } as const;
 
 /** High-entropy secret token (for API keys, OAuth tokens, onboarding links). */

@@ -67,6 +67,14 @@ export const apiDocsPath = (name: string) => `/api#${anchor(name)}`;
 
 /** Hand-written example bodies for tools where a generated one would be unhelpful. */
 const EXAMPLES: Record<string, object> = {
+  notice_post: {
+    severity: "warning",
+    title: "Add a payment method so templates can be sent",
+    body: "Meta refused the last 3 template sends: no payment method on the WhatsApp account.",
+    prompt: "Templates are failing because my WhatsApp account has no payment method. Walk me through adding one in WhatsApp Manager.",
+    dedupe_key: "payment-method",
+  },
+  notice_resolve: { notice_id: "ntc_01HZY3", note: "Payment method added; test template delivered." },
   message_send: { to: "+14155550123", message: { type: "text", text: "Your order has shipped." }, idempotency_key: "order-1042-shipped" },
   template_create: {
     waba_id: "102290129340398",
