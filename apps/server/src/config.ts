@@ -59,8 +59,10 @@ const Env = z.object({
   LIMIT_MESSAGES_PER_MINUTE: z.coerce.number().int().positive().default(60),
   /** Unique people an account can start conversations with (templates outside the 24h window) per rolling 24h. */
   LIMIT_NEW_CONVERSATIONS_PER_DAY: z.coerce.number().int().positive().default(250),
-  /** Same limit once an account has earned trust: a number Meta has raised to TIER_1K or above, with no RED quality. */
+  /** Same limit once an account has earned trust: a number Meta has raised above its lowest step (TIER_250), with no RED quality. */
   LIMIT_NEW_CONVERSATIONS_PER_DAY_TRUSTED: z.coerce.number().int().positive().default(2000),
+  /** WhatsApp numbers one workspace can connect. More is Enterprise; override per workspace with the admin API (policy.numbers). */
+  MAX_NUMBERS_PER_WORKSPACE: z.coerce.number().int().positive().default(2),
   LIMIT_TEMPLATES_PER_DAY: z.coerce.number().int().positive().default(20),
   /** Signup and login codes one IP address can request per hour. */
   LIMIT_SIGNUPS_PER_IP_PER_HOUR: z.coerce.number().int().positive().default(10),

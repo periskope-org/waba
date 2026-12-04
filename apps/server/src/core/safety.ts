@@ -31,7 +31,9 @@ export type RestrictionScope = (typeof SCOPES)[number];
 type Restriction = { reason: string; until: string | null; by: string; at: string };
 
 /** Meta raises a number past TIER_250 only for verified businesses with good quality. */
-const TRUSTED_TIERS = ["TIER_1K", "TIER_10K", "TIER_100K", "TIER_UNLIMITED"];
+// whatsapp_business_manager_messaging_limit reports TIER_2K for the first step above 250 (verified businesses);
+// TIER_1K is the old messaging_limit_tier name, kept for numbers last read before Meta's change.
+const TRUSTED_TIERS = ["TIER_1K", "TIER_2K", "TIER_10K", "TIER_100K", "TIER_UNLIMITED"];
 /** Meta errors that mean recipients didn't want the message (or the list is bad). */
 export const SPAM_SIGNAL_CODES = [131049, 131050, 131026];
 
@@ -104,6 +106,7 @@ export async function limitsFor(ctx: Ctx, acct: Account) {
     new_conversations_per_day:
       num(p.new_conversations_per_day) ?? (t.trusted ? ctx.cfg.LIMIT_NEW_CONVERSATIONS_PER_DAY_TRUSTED : ctx.cfg.LIMIT_NEW_CONVERSATIONS_PER_DAY),
     templates_per_day: num(p.templates_per_day) ?? ctx.cfg.LIMIT_TEMPLATES_PER_DAY,
+    numbers: num(p.numbers) ?? ctx.cfg.MAX_NUMBERS_PER_WORKSPACE,
     trusted: t.trusted,
     trusted_reason: t.why,
   };

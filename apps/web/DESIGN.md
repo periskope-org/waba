@@ -66,10 +66,15 @@ The console is for seeing; the agent is for doing anything that takes thought. P
   an outside agent can do everything the console can. Add the tool first, then the button.
 
 ## Home and notices
-- **Home** is notices, then the numbers table. No numbers: the table has one row, "No numbers connected", with
-  **Connect a number** (opens Meta's Embedded Signup window straight from the console; Home refreshes when the number is connected) and a quiet link for
-  a number on the WhatsApp Business app. With numbers: **Add a number** sits above the table. The assistant is the
-  right column (it opens by itself once per visit on wide screens). Nothing else.
+- **Home** is notices, then the numbers as cards (`number-list.tsx`, after Periskope's phone list): the number,
+  its name and kind, and one health word with a glowing dot (Healthy, Quality medium/low, Marketing paused, or the
+  connection state). No tables for numbers: a workspace has at most a couple (2 by default; more is Enterprise).
+  No numbers: one card, "Connect your WhatsApp number", with **Connect a number** (opens Meta's Embedded Signup
+  window straight from the console; Home refreshes when the number is connected). With numbers: "1 / 2 numbers" and
+  **Add a number** sit above the cards; at the limit the button points to Enterprise. The assistant is the right
+  column (it opens by itself once per visit on wide screens). Nothing else.
+- **One workspace per person.** There is no way to create a second one; the switcher only lists workspaces for
+  someone invited into another.
 - **Notices** (`notices` table, `components/console/home/notices.tsx`) are anything that needs a person's eyes:
   waba.cloud's live checks (failing webhook, low quality, restrictions: they go away once fixed), Meta problems
   (rejected or paused template, disconnect, account alert: cleared when Meta says it's fixed), and anything an AI
