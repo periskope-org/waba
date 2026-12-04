@@ -1,12 +1,12 @@
 "use client";
 
-import { ChevronDown, Plus } from "lucide-react";
+import { Check, Cloud, Plus, Smartphone } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { mutate } from "@/lib/mutate";
 import type { ConnectConfig } from "@/lib/types";
@@ -27,7 +27,7 @@ declare global {
   }
 }
 
-const Ctx = createContext<{ start: (m: Mode) => void; phase: Phase } | null>(null);
+const Ctx = createContext<{ choose: () => void; phase: Phase } | null>(null);
 
 /**
  * Meta's Embedded Signup, opened by the console itself: one click on Connect a number opens Facebook's
@@ -39,6 +39,7 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
+  const [choosing, setChoosing] = useState(false);
   const run = useRef<{ started?: Promise<Started | null>; code?: string; signup?: Signup; done?: boolean }>({});
 
   useEffect(() => {
@@ -110,6 +111,7 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
   }, [finish]);
 
   const start = (mode: Mode) => {
+    setChoosing(false);
     if (!config) return;
     // No SDK: the hosted page does the same thing in its own tab.
     if (!ready || !window.FB) {
@@ -147,9 +149,10 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
   };
 
   return (
-    <Ctx.Provider value={{ start, phase }}>
+    <Ctx.Provider value={{ choose: () => setChoosing(true), phase }}>
       {config && <Script src="https://connect.facebook.net/en_US/sdk.js" strategy="afterInteractive" crossOrigin="anonymous" />}
       {children}
+      <ChooseKind open={choosing} onOpenChange={setChoosing} onPick={start} />
     </Ctx.Provider>
   );
 }
@@ -158,6 +161,75 @@ function useConnect() {
   const c = useContext(Ctx);
   if (!c) throw new Error("ConnectProvider missing");
   return c;
+}
+
+const KINDS: { mode: Mode; icon: typeof Cloud; title: string; tag: string; points: string[]; youll: string }[] = [
+  {
+    mode: "cloud_api",
+    icon: Cloud,
+    title: "A new number",
+    tag: "WhatsApp Cloud API",
+    points: [
+      "A number that isn't on WhatsApp or the WhatsApp Business app",
+      "Runs only through waba.cloud: your AI, API and broadcasts",
+      "Highest sending speed",
+    ],
+    youll: "Verify the number with a code by SMS or call.",
+  },
+  {
+    mode: "coexistence",
+    icon: Smartphone,
+    title: "My WhatsApp Business app number",
+    tag: "Coexistence",
+    points: [
+      "Keep using the WhatsApp Business app on your phone",
+      "Chats sync both ways, and you can bring up to 6 months of history",
+      "Open the app at least every 14 days to stay connected",
+    ],
+    youll: "Approve the connection in the WhatsApp Business app on your phone.",
+  },
+];
+
+/** Two squares: a new number on the left, the WhatsApp Business app number on the right. Picking one opens Facebook. */
+function ChooseKind({ open, onOpenChange, onPick }: { open: boolean; onOpenChange: (v: boolean) => void; onPick: (m: Mode) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Which number are you connecting?</DialogTitle>
+          <DialogDescription>Meta has a different signup for each. Both take about 5 minutes with your Facebook login.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {KINDS.map((k) => (
+            <button
+              key={k.mode}
+              type="button"
+              onClick={() => onPick(k.mode)}
+              className="group flex flex-col rounded-xl border bg-background p-5 text-left shadow-card transition-shadow hover:border-foreground/20 hover:shadow-floating focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <span className="flex size-10 items-center justify-center rounded-[10px] bg-brand-soft text-brand-ink">
+                <k.icon className="size-5" />
+              </span>
+              <span className="mt-4 font-semibold">{k.title}</span>
+              <span className="text-xs text-muted-foreground">{k.tag}</span>
+              <ul className="mt-3 flex-1 space-y-1.5 text-[13px]">
+                {k.points.map((p) => (
+                  <li key={p} className="flex gap-2">
+                    <Check className="mt-0.5 size-3.5 shrink-0 text-brand" />
+                    {p}
+                  </li>
+                ))}
+              </ul>
+              <span className="mt-4 border-t pt-3 text-xs text-muted-foreground">{k.youll}</span>
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          A personal WhatsApp number can&rsquo;t be connected as it is. Move it to the WhatsApp Business app first, or use a new number.
+        </p>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function Busy({ phase }: { phase: Phase }) {
@@ -169,50 +241,26 @@ function Busy({ phase }: { phase: Phase }) {
   );
 }
 
-/** The button in the empty numbers table, with the WhatsApp Business app route as a quiet link under it. */
+/** The button in the empty numbers table. */
 export function ConnectFirstNumber() {
-  const { start, phase } = useConnect();
+  const { choose, phase } = useConnect();
   if (phase !== "idle") return <Busy phase={phase} />;
   return (
-    <div className="flex flex-col items-center gap-3">
-      <Button size="lg" onClick={() => start("cloud_api")}>
-        <Plus />
-        Connect a number
-      </Button>
-      <button
-        type="button"
-        onClick={() => start("coexistence")}
-        className="text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-      >
-        Already on the WhatsApp Business app? Connect it and keep using the app
-      </button>
-    </div>
+    <Button size="lg" onClick={choose}>
+      <Plus />
+      Connect a number
+    </Button>
   );
 }
 
-/** "Add a number" above the numbers table: a new number, or one on the WhatsApp Business app. */
+/** "Add a number" above the numbers table. */
 export function AddNumber() {
-  const { start, phase } = useConnect();
+  const { choose, phase } = useConnect();
   if (phase !== "idle") return <Busy phase={phase} />;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="outline">
-          <Plus />
-          Add a number
-          <ChevronDown className="text-subtle" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuItem onSelect={() => start("cloud_api")} className="flex-col items-start gap-0.5">
-          <span className="font-medium">A new number</span>
-          <span className="text-xs text-muted-foreground">Not on WhatsApp yet. Verified by SMS or a call.</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => start("coexistence")} className="flex-col items-start gap-0.5">
-          <span className="font-medium">A number on the WhatsApp Business app</span>
-          <span className="text-xs text-muted-foreground">Keep using the app on your phone, too.</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Button size="sm" variant="outline" onClick={choose}>
+      <Plus />
+      Add a number
+    </Button>
   );
 }
