@@ -8,7 +8,7 @@ import { SALES_URL } from "@/lib/config";
 import { mutate } from "@/lib/mutate";
 import type { ConnectConfig } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Check, Cloud, Plus, Smartphone } from "lucide-react";
+import { Cloud, Plus, Smartphone } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -192,31 +192,9 @@ function useConnect() {
   return c;
 }
 
-const KINDS: { mode: Mode; icon: typeof Cloud; title: string; tag: string; points: string[]; youll: string }[] = [
-  {
-    mode: "cloud_api",
-    icon: Cloud,
-    title: "A Cloud API number",
-    tag: "New, or moving from another provider",
-    points: [
-      "A new number that isn't on WhatsApp or the WhatsApp Business app",
-      "Or one already on the Cloud API, from your own app or another provider",
-      "Highest sending speed",
-    ],
-    youll: "New numbers verify with a code by SMS or call. Numbers already on the Cloud API need their two-step PIN.",
-  },
-  {
-    mode: "coexistence",
-    icon: Smartphone,
-    title: "My WhatsApp Business app number",
-    tag: "Coexistence",
-    points: [
-      "Keep using the WhatsApp Business app on your phone",
-      "Chats sync both ways, and you can bring up to 6 months of history",
-      "Open the app at least every 14 days to stay connected",
-    ],
-    youll: "Approve the connection in the WhatsApp Business app on your phone.",
-  },
+const KINDS: { mode: Mode; icon: typeof Cloud; title: string; line: string }[] = [
+  { mode: "cloud_api", icon: Cloud, title: "Cloud API number", line: "A new number, or one already on the Cloud API." },
+  { mode: "coexistence", icon: Smartphone, title: "WhatsApp Business app number", line: "Keep using the app on your phone. Chats sync both ways." },
 ];
 
 /** Two squares: a new number on the left, the WhatsApp Business app number on the right. Picking one opens Facebook. */
@@ -236,7 +214,7 @@ function ChooseKind({
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Which number are you connecting?</DialogTitle>
-          <DialogDescription>Meta has a different signup for each. Both take about 5 minutes with your Facebook login.</DialogDescription>
+          <DialogDescription>You&rsquo;ll sign in with Facebook. It takes about 5 minutes.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           {KINDS.map((k) => {
@@ -250,7 +228,7 @@ function ChooseKind({
                 className="group relative flex flex-col rounded-xl border bg-background p-5 text-left shadow-card transition-shadow enabled:hover:border-foreground/20 enabled:hover:shadow-floating focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:shadow-none"
               >
                 {soon && (
-                  <span className="absolute top-4 right-4 rounded-full bg-foreground px-2 py-0.5 text-[11px] font-semibold text-background">Coming soon</span>
+                  <span className="absolute top-4 right-4 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Coming soon</span>
                 )}
                 <span
                   className={cn(
@@ -261,25 +239,11 @@ function ChooseKind({
                   <k.icon className="size-5" />
                 </span>
                 <span className="mt-4 font-semibold">{k.title}</span>
-                <span className="text-xs text-muted-foreground">{k.tag}</span>
-                <ul className="mt-3 flex-1 space-y-1.5 text-[13px]">
-                  {k.points.map((p) => (
-                    <li key={p} className="flex gap-2">
-                      <Check className="mt-0.5 size-3.5 shrink-0 text-brand" />
-                      {p}
-                    </li>
-                  ))}
-                </ul>
-                <span className="mt-4 border-t pt-3 text-xs text-muted-foreground">
-                  {soon ? "Waiting on Meta's approval for waba.cloud. Use a new number for now." : k.youll}
-                </span>
+                <span className="mt-1 text-[13px] text-muted-foreground">{k.line}</span>
               </button>
             );
           })}
         </div>
-        <p className="text-xs text-muted-foreground">
-          A personal WhatsApp number can&rsquo;t be connected as it is. Move it to the WhatsApp Business app first, or use a new number.
-        </p>
       </DialogContent>
     </Dialog>
   );

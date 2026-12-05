@@ -12,6 +12,7 @@ import { runTool } from "../src/mcp/kit.js";
 import { toolCatalog } from "../src/mcp/server.js";
 import { resolveModel } from "../src/core/agent-models.js";
 import { linkFor } from "../src/core/agent.js";
+import { changeSummary } from "../src/core/agent-summary.js";
 import { loadConfig } from "../src/config.js";
 import type { Actor } from "../src/context.js";
 import type { LanguageModelV4CallOptions } from "@ai-sdk/provider";
@@ -161,6 +162,13 @@ describe("console assistant: tools", () => {
     expect(linkFor("onboarding_start", { type: "json", value: { url: "https://waba.cloud/onboard/onb_x" } })).toEqual({ label: "Open WhatsApp signup", url: "https://waba.cloud/onboard/onb_x" });
     expect(linkFor("team_list", { type: "json", value: { url: "https://x" } })).toBeUndefined();
     expect(linkFor("onboarding_start", { type: "error-text", value: "nope" })).toBeUndefined();
+  });
+
+  it("names the number people know in approval lines, not Meta's id", () => {
+    const numbers = new Map([["222", "+91 98107 08044"]]);
+    const input = { to: "+919537851844", phone_number_id: "222", message: { type: "text", text: "hello there" } };
+    expect(changeSummary("message_send", undefined, input, numbers)).toBe("Send a text message to +919537851844 from +91\u00a098107\u00a008044");
+    expect(changeSummary("message_send", undefined, { ...input, phone_number_id: "999" }, numbers)).toBe("Send a text message to +919537851844 from 999");
   });
 
   it("pauses a change for approval, runs it on approve, and gives the model the result", async () => {
