@@ -140,6 +140,14 @@ resource "random_password" "admin_token" {
   special = false
 }
 
+# Meta App Review reviewers sign in as meta-review@waba.cloud with this fixed code (REVIEW_LOGIN).
+resource "random_password" "review_code" {
+  length  = 6
+  special = false
+  upper   = false
+  lower   = false
+}
+
 resource "random_password" "meta_verify_token" {
   length  = 32
   special = false
@@ -151,6 +159,7 @@ locals {
     "encryption-key"      = random_bytes.encryption_key.base64
     "admin-token"         = random_password.admin_token.result
     "meta-webhook-verify" = random_password.meta_verify_token.result
+    "review-login"        = "meta-review@waba.cloud:${random_password.review_code.result}"
   }
 }
 
