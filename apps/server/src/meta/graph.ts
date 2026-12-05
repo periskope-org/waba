@@ -37,11 +37,20 @@ const HINTS: Record<number, string> = {
   2593109: "The business declined to share chat history during coexistence onboarding.",
 };
 
+/** Hints that depend on the message, for codes Meta reuses for different problems. */
+const MESSAGE_HINTS: [RegExp, string][] = [
+  [
+    /Paid Message Account/i,
+    "Meta can't bill this WhatsApp account: its payment method belongs to a business our app can't see. The customer should open WhatsApp Manager > Payment settings for this WABA and add a payment method owned by the WABA's own business, then retry. Reconnecting won't fix it.",
+  ],
+];
+
 export class MetaApiError extends AppError {
   constructor(public httpStatus: number, public meta: MetaErrorBody) {
     const code = meta.code ?? 0;
     const msg = meta.error_user_msg || meta.error_data?.details || meta.message || `Meta API error ${httpStatus}`;
-    super(`meta_${code}${meta.error_subcode ? `_${meta.error_subcode}` : ""}`, msg, HINTS[code] ?? HINTS[meta.error_subcode ?? -1], 502, {
+    const hint = MESSAGE_HINTS.find(([re]) => re.test(meta.message ?? "") || re.test(msg))?.[1] ?? HINTS[code] ?? HINTS[meta.error_subcode ?? -1];
+    super(`meta_${code}${meta.error_subcode ? `_${meta.error_subcode}` : ""}`, msg, hint, 502, {
       meta_code: code,
       meta_subcode: meta.error_subcode,
       fbtrace_id: meta.fbtrace_id,
