@@ -430,7 +430,7 @@ function PanelBody({ onClose }: { onClose: () => void }) {
                   b.kind === "steps" ? (
                     <Steps key={`s${i}`} tools={b.tools} live={busy && i === bs.length - 1} />
                   ) : (
-                    <Item key={b.index} item={b.item} onDecide={panel.decide} busy={busy} settled={!busy || b.index < items.length - 1} />
+                    <Item key={b.index} item={b.item} onDecide={panel.decide} busy={busy} final={(!busy || b.index < items.length - 1) && (items[b.index + 1] === undefined || items[b.index + 1]!.kind === "user")} />
                   ),
                 )}
                 {thinking && <Thinking />}
@@ -532,18 +532,18 @@ function CopyText({ text }: { text: string }) {
   );
 }
 
-function Item({ item, onDecide, busy, settled }: { item: AgentItem; onDecide: (id: string, approve: boolean) => void; busy: boolean; settled: boolean }) {
+function Item({ item, onDecide, busy, final }: { item: AgentItem; onDecide: (id: string, approve: boolean) => void; busy: boolean; final: boolean }) {
   switch (item.kind) {
     case "user":
       return <div className="ml-10 self-end rounded-[20px] bg-foreground px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-wrap text-background">{item.text}</div>;
     case "assistant":
       return (
-        <div className="group/msg">
+        <div>
           <div className="text-[14px] leading-[1.7] break-words">
             <Markdown text={item.text} />
           </div>
-          {settled && (
-            <div className="-ml-1.5 mt-1 flex opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 focus-within:opacity-100">
+          {final && (
+            <div className="-ml-1.5 mt-1 flex">
               <CopyText text={item.text} />
             </div>
           )}
@@ -579,37 +579,41 @@ function Item({ item, onDecide, busy, settled }: { item: AgentItem; onDecide: (i
 /** A change waiting for the person: what it will do, Approve or Cancel. Once decided it shrinks to one line. */
 function ActionCard({ item, onDecide, busy }: { item: Extract<AgentItem, { kind: "action" }>; onDecide: (id: string, approve: boolean) => void; busy: boolean }) {
   if (item.status !== "pending") {
-    const line = {
-      running: (
-        <>
-          <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
-          <AnimatedShinyText className="mx-0" shimmerWidth={80}>
-            {item.summary}
-          </AnimatedShinyText>
-        </>
-      ),
-      done: (
-        <>
-          <span className="flex size-4 items-center justify-center rounded-full bg-foreground text-background">
-            <CheckIcon className="size-2.5" strokeWidth={3} aria-hidden />
-          </span>
-          <span className="text-foreground">{item.summary}</span>
-        </>
-      ),
-      declined: (
-        <>
-          <XIcon className="size-3.5" aria-hidden />
-          <span className="line-through decoration-muted-foreground/40">{item.summary}</span>
-        </>
-      ),
-      failed: (
-        <>
-          <XIcon className="size-3.5 text-destructive" aria-hidden />
-          <span className="text-destructive">{item.error ? `${item.summary}: ${item.error}` : `${item.summary} didn't work`}</span>
-        </>
-      ),
+    const [icon, text] = {
+      running: [
+        <Loader2Icon key="i" className="size-3.5 animate-spin" aria-hidden />,
+        <AnimatedShinyText key="t" className="mx-0" shimmerWidth={80}>
+          {item.summary}
+        </AnimatedShinyText>,
+      ],
+      done: [
+        <span key="i" className="flex size-4 items-center justify-center rounded-full bg-foreground text-background">
+          <CheckIcon className="size-2.5" strokeWidth={3} aria-hidden />
+        </span>,
+        <span key="t" className="text-foreground">
+          {item.summary}
+        </span>,
+      ],
+      declined: [
+        <XIcon key="i" className="size-3.5" aria-hidden />,
+        <span key="t" className="line-through decoration-muted-foreground/40">
+          {item.summary}
+        </span>,
+      ],
+      failed: [
+        <XIcon key="i" className="size-3.5 text-destructive" aria-hidden />,
+        <span key="t" className="text-destructive">
+          {item.error ? `${item.summary}: ${item.error}` : `${item.summary} didn't work`}
+        </span>,
+      ],
     }[item.status];
-    return <p className="flex items-start gap-2 text-[13.5px] text-muted-foreground [&>svg]:mt-0.5 [&>span:first-child]:mt-0.5">{line}</p>;
+    // The icon sits in a box one line tall, so it centres on the first line however the text wraps.
+    return (
+      <p className="flex items-start gap-2.5 text-[13.5px] leading-5 text-muted-foreground">
+        <span className="flex h-5 w-4 shrink-0 items-center justify-center">{icon}</span>
+        {text}
+      </p>
+    );
   }
   return (
     <div className="rounded-2xl border bg-background p-4 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_16px_-4px_rgb(0_0_0/0.08)]">

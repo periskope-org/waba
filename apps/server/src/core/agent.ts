@@ -21,7 +21,7 @@ import type { WebUser } from "./sessions.js";
 import { runTool, type ToolDef } from "../mcp/kit.js";
 import { inputSchema } from "../mcp/catalog.js";
 import { toolCatalog } from "../mcp/server.js";
-import { changeSummary, readLabel } from "./agent-summary.js";
+import { changeSummary, readLabel, type NumberNames } from "./agent-summary.js";
 import type { AgentModel } from "./agent-models.js";
 
 const { agentThreads, agentMessages } = schema;
@@ -221,12 +221,21 @@ export function linkFor(name: string, output: ToolResultPart["output"] | undefin
   const url = (output.value as { url?: unknown } | null)?.url;
   return typeof url === "string" ? { label: "Open WhatsApp signup", url } : undefined;
 }
-const pendingEvent = (env: TurnEnv, c: Call): AgentEvent => ({
+/** This workspace's numbers by phone number id, so approval lines name the number people know. */
+export async function numberNames(ctx: Ctx, workspaceId: string): Promise<NumberNames> {
+  const rows = await ctx.db
+    .select({ id: schema.phoneNumbers.metaPhoneNumberId, display: schema.phoneNumbers.displayPhoneNumber })
+    .from(schema.phoneNumbers)
+    .where(eq(schema.phoneNumbers.workspaceId, workspaceId));
+  return new Map(rows.filter((r) => r.display).map((r) => [r.id, r.display!]));
+}
+
+const pendingEvent = (env: TurnEnv, c: Call, numbers: NumberNames): AgentEvent => ({
   type: "pending_action",
   id: c.toolCallId,
   name: c.toolName,
   input: c.input,
-  summary: changeSummary(c.toolName, agentTools(env.ctx).defs.get(c.toolName), (c.input ?? {}) as Record<string, unknown>),
+  summary: changeSummary(c.toolName, agentTools(env.ctx).defs.get(c.toolName), (c.input ?? {}) as Record<string, unknown>, numbers),
 });
 
 /** Runs the read-only calls among `calls` and returns the rest (changes that need approval). */
@@ -291,7 +300,8 @@ async function drive(env: TurnEnv, thread: Thread) {
     }
     const waiting = await settle(env, thread, calls);
     if (waiting.length) {
-      for (const c of waiting) env.emit(pendingEvent(env, c));
+      const numbers = await numberNames(env.ctx, env.user.workspaceId);
+      for (const c of waiting) env.emit(pendingEvent(env, c, numbers));
       return;
     }
   }
@@ -356,7 +366,10 @@ export async function decide(env: TurnEnv, threadIn: Thread, callId: string, app
       env.emit({ type: "action_result", id: c.toolCallId, status: "declined" });
     }
     const still = unresolvedCalls(await rowsOf(env.ctx, thread.id));
-    if (still.length) for (const x of still) env.emit(pendingEvent(env, x));
+    if (still.length) {
+      const numbers = await numberNames(env.ctx, env.user.workspaceId);
+      for (const x of still) env.emit(pendingEvent(env, x, numbers));
+    }
     else await drive(env, thread);
   });
 }
@@ -370,7 +383,7 @@ export type TranscriptItem =
   | { kind: "action"; id: string; name: string; input: unknown; summary: string; status: "pending" | "done" | "failed" | "declined"; error?: string };
 
 /** A thread as the panel shows it: what was said, reads as one-liners, changes with their outcome. */
-export function transcript(ctx: Ctx, rows: Pick<Row, "role" | "content">[]): TranscriptItem[] {
+export function transcript(ctx: Ctx, rows: Pick<Row, "role" | "content">[], numbers: NumberNames = new Map()): TranscriptItem[] {
   const { defs } = agentTools(ctx);
   const results = new Map<string, ToolResultPart>();
   for (const r of rows) if (r.role === "tool") for (const p of (r.content as ModelMessage & { role: "tool" }).content) if (p.type === "tool-result") results.set(p.toolCallId, p);
@@ -402,7 +415,7 @@ export function transcript(ctx: Ctx, rows: Pick<Row, "role" | "content">[]): Tra
         id: p.toolCallId,
         name: p.toolName,
         input: p.input,
-        summary: changeSummary(p.toolName, def, (p.input ?? {}) as Record<string, unknown>),
+        summary: changeSummary(p.toolName, def, (p.input ?? {}) as Record<string, unknown>, numbers),
         status: !res ? "pending" : declined ? "declined" : failed ? "failed" : "done",
         ...(error ? { error } : {}),
       });
@@ -413,5 +426,5 @@ export function transcript(ctx: Ctx, rows: Pick<Row, "role" | "content">[]): Tra
 
 export async function threadView(ctx: Ctx, thread: Thread) {
   const rows = await rowsOf(ctx, thread.id);
-  return { thread: { id: thread.id, title: thread.title, created_at: thread.createdAt.toISOString(), updated_at: thread.updatedAt.toISOString(), full: thread.messageCount >= MAX_THREAD_MESSAGES }, items: transcript(ctx, rows) };
+  return { thread: { id: thread.id, title: thread.title, created_at: thread.createdAt.toISOString(), updated_at: thread.updatedAt.toISOString(), full: thread.messageCount >= MAX_THREAD_MESSAGES }, items: transcript(ctx, rows, await numberNames(ctx, thread.workspaceId)) };
 }

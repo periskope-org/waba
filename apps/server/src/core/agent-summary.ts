@@ -13,7 +13,12 @@ const count = (v: unknown, noun: string) => {
   const n = Array.isArray(v) ? v.length : 0;
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
 };
-const onNumber = (i: Input) => (i.phone_number_id ? ` from number ${s(i.phone_number_id)}` : "");
+/** Phone number ids (what tools take) to the number people know, e.g. "+91 98107 08044". */
+export type NumberNames = ReadonlyMap<string, string>;
+let names: NumberNames = new Map();
+/** Non-breaking spaces keep "+91 98107 08044" on one line. */
+const num = (v: unknown) => (names.get(s(v)) ?? s(v)).replace(/ /g, "\u00a0");
+const onNumber = (i: Input) => (i.phone_number_id ? ` from ${num(i.phone_number_id)}` : "");
 
 function messageKind(m: unknown) {
   const t = (m as { type?: string } | undefined)?.type;
@@ -54,16 +59,23 @@ const CHANGE: Record<string, (i: Input) => string> = {
   webhook_replay: (i) => `Replay ${Array.isArray(i.event_ids) ? count(i.event_ids, "event") : "failed events"} to webhook ${s(i.endpoint_id)}`,
   onboarding_start: (i) => `Start connecting a WhatsApp number (${s(i.mode) || "cloud_api"})`,
   whatsapp_account_disconnect: (i) => `Disconnect WhatsApp Business Account ${s(i.waba_id)}`,
-  phone_deregister: (i) => `Deregister number ${s(i.phone_number_id)}`,
+  phone_deregister: (i) => `Deregister ${num(i.phone_number_id)}`,
   notice_post: (i) => `Post a notice on Home: ${q(i.title)}`,
   notice_resolve: (i) => `Close notice ${s(i.notice_id)}`,
-  profile_update: (i) => `Update the business profile${i.phone_number_id ? ` of ${s(i.phone_number_id)}` : ""}`,
+  profile_update: (i) => `Update the business profile${i.phone_number_id ? ` of ${num(i.phone_number_id)}` : ""}`,
 };
 
 /** What a change will do, one line. Tools without a hand-written line show their title and arguments. */
-export function changeSummary(name: string, def: ToolDef<any> | undefined, input: Input): string {
+export function changeSummary(name: string, def: ToolDef<any> | undefined, input: Input, numbers: NumberNames = new Map()): string {
   const f = CHANGE[name];
-  if (f) return f(input ?? {});
+  if (f) {
+    names = numbers;
+    try {
+      return f(input ?? {});
+    } finally {
+      names = new Map();
+    }
+  }
   const args = Object.entries(input ?? {})
     .filter(([k, v]) => k !== "confirm" && v !== undefined && typeof v !== "object")
     .slice(0, 3)
