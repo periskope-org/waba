@@ -15,7 +15,16 @@ export class FakeMeta {
   calls: { method: string; path: string; query: URLSearchParams; body: any }[] = [];
   routes: Route[] = [];
   on(method: string, pathRe: RegExp, reply: (req: { method: string; path: string; query: URLSearchParams; body: any }) => any, status = 200) {
-    this.routes.unshift((r) => (r.method === method && pathRe.test(r.path) ? { status, json: reply(r) } : undefined));
+    // A reply can pick its own status per request with { $status, ...json }.
+    this.routes.unshift((r) => {
+      if (r.method !== method || !pathRe.test(r.path)) return undefined;
+      const out = reply(r);
+      if (out && typeof out === "object" && "$status" in out) {
+        const { $status, ...json } = out;
+        return { status: $status, json };
+      }
+      return { status, json: out };
+    });
     return this;
   }
   fetch: typeof fetch = async (input, init) => {

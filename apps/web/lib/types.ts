@@ -20,6 +20,8 @@ export type NumberRow = {
   messaging_limit: string | null;
   name_status: string | null;
   marketing_paused_reason: string | null;
+  /** False for a Cloud API number still waiting for its two-step PIN. */
+  registered: boolean;
   waba: { id: string; name: string | null } | null;
   sent_24h: number;
   received_24h: number;

@@ -225,6 +225,22 @@ describe("onboarding", () => {
     expect(w!.accessTokenSealed).not.toContain("biz-token-xyz");
   });
 
+  it("cloud_api: a number that already has a two-step PIN asks for it, and registers once it's given", async () => {
+    fakeSignup(t);
+    t.meta.on("POST", /^\/666\/register$/, (r) => (r.body.pin === "246810" ? { success: true } : { $status: 400, error: { message: "Two step verification PIN Mismatch", code: 133005 } }));
+    const s = await waba.startOnboarding(t.ctx, actor, { mode: "cloud_api" });
+    const token = new URL(s.url).pathname.split("/").pop()!;
+    const done = await waba.completeOnboarding(t.ctx, token, { code: "c0de", event: "FINISH", wabaId: "555", phoneNumberId: "666" });
+    expect(done).toMatchObject({ ok: true, needs_pin: true, phone_number_id: "666" });
+    expect(done.warnings[0]).toContain("already has a two-step verification PIN");
+    expect((await waba.getOnboarding(t.ctx, actor.workspaceId, s.onboarding_id)).steps.at(-1)).toMatchObject({ step: "phone_needs_pin", ok: false });
+    expect((await waba.listPhones(t.ctx, actor.workspaceId))[0]!.registered).toBe(false);
+    expect(await code(waba.registerPhone(t.ctx, actor, "666", "111111"))).toBe("pin_mismatch");
+    expect(await waba.registerPhone(t.ctx, actor, "666", "246810")).toMatchObject({ registered: true });
+    expect((await waba.revealPin(t.ctx, actor, "666")).pin).toBe("246810");
+    expect((await waba.listPhones(t.ctx, actor.workspaceId))[0]!.registered).toBe(true);
+  });
+
   it("coexistence: skips register and starts contact + history sync", async () => {
     fakeSignup(t);
     const s = await waba.startOnboarding(t.ctx, actor, { mode: "coexistence" });

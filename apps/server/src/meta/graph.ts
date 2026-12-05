@@ -31,6 +31,7 @@ const HINTS: Record<number, string> = {
   132000: "Template parameter count mismatch. Check the template's variables with template_get.",
   132001: "Template does not exist in that language or is not approved. Check template_list.",
   132015: "Template is paused for low quality. Edit it or use another template.",
+  133005: "This number already has a two-step verification PIN (set in WhatsApp Manager or by another app). Ask the human for it and call phone_register with pin.",
   133010: "Phone number is not registered. Call phone_register.",
   136024: "Number already verified; skip verification and call phone_register.",
   2593109: "The business declined to share chat history during coexistence onboarding.",

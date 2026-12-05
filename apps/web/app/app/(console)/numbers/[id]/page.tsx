@@ -1,4 +1,4 @@
-import { AlertTriangle, MessageSquare, ShieldCheck } from "lucide-react";
+import { AlertTriangle, KeyRound, MessageSquare, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { BackLink } from "@/components/console/back-link";
 import { Detail, Details } from "@/components/console/details";
@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/console/empty-state";
 import { MessagesTable } from "@/components/console/messages-table";
 import { Meter } from "@/components/console/meter";
 import { PageHeader } from "@/components/console/page-header";
+import { RegisterPin } from "@/components/console/register-pin";
 import { Section } from "@/components/console/section";
 import { Stat, Stats } from "@/components/console/stat";
 import { nameStatus, numberStatus, quality, StatusDot, tierLabel } from "@/components/console/status";
@@ -42,6 +43,18 @@ export default async function NumberPage({ params }: { params: Promise<{ id: str
         description={[n.verified_name && n.display_phone_number, n.mode === "coexistence" ? "Coexistence (WhatsApp Business app + API)" : "Cloud API"].filter(Boolean).join(" · ")}
       />
       <div className="space-y-10">
+        {n.mode === "cloud_api" && !n.registered && (
+          <Alert>
+            <KeyRound />
+            <AlertTitle>Enter this number&rsquo;s PIN to finish connecting</AlertTitle>
+            <AlertDescription className="block">
+              <p className="mb-3">
+                It&rsquo;s already on the WhatsApp Cloud API, so it has a two-step verification PIN. Until you enter it, we can&rsquo;t register the number for sending.
+              </p>
+              <RegisterPin phoneNumberId={n.phone_number_id} />
+            </AlertDescription>
+          </Alert>
+        )}
         {blocked.length > 0 && (
           <div className="space-y-2">
             {blocked.map((b) => (
