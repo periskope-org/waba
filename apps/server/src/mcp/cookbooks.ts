@@ -6,6 +6,10 @@
 export interface Cookbook {
   name: string;
   title: string;
+  /** Short name for the docs sidebar. */
+  label: string;
+  /** What it's about, shown as a tag on the cookbook index. */
+  topic: string;
   summary: string;
   /** What a prompt built from this cookbook asks the agent to do. */
   task: string;
@@ -15,6 +19,8 @@ export interface Cookbook {
 const campaigns: Cookbook = {
   name: "campaigns",
   title: "Run a broadcast that doesn't hurt the number",
+  label: "Broadcasts",
+  topic: "Marketing",
   summary: "Pick the audience, choose or write the template, test on a small batch, then let the server ramp up. What to watch and when to stop.",
   task: "Help me send a WhatsApp broadcast",
   body: `# Run a broadcast that doesn't hurt the number
@@ -82,6 +88,8 @@ Summarise results with \`broadcast_get\` and \`quality_report\`. Handle replies 
 const templates: Cookbook = {
   name: "templates",
   title: "Write templates that get approved and get read",
+  label: "Templates",
+  topic: "Templates",
   summary: "Choosing the category, variables and samples, buttons, and the rejections that trip most people up.",
   task: "Help me write a WhatsApp message template",
   body: `# Write templates that get approved and get read
@@ -134,6 +142,8 @@ Templates have a quality score. If recipients block or ignore one, Meta pauses i
 const formatting: Cookbook = {
   name: "formatting",
   title: "Format WhatsApp messages well",
+  label: "Formatting",
+  topic: "Messaging",
   summary: "Bold, italics, lists, length, emoji, buttons and media: what works in a chat, what doesn't.",
   task: "Help me write a WhatsApp message that reads well",
   body: `# Format WhatsApp messages well
@@ -191,6 +201,8 @@ Markdown headings, tables and links with text (\`[label](url)\`) don't render: t
 const numberHealth: Cookbook = {
   name: "number-health",
   title: "Keep a number healthy, and recover a flagged one",
+  label: "Number health",
+  topic: "Quality",
   summary: "What Meta's quality rating and messaging limits mean, the signals to watch, and a recovery plan when quality drops.",
   task: "Check my WhatsApp number's health and tell me what to do",
   body: `# Keep a number healthy, and recover a flagged one
@@ -241,6 +253,8 @@ Meta notifies through \`whatsapp_account.updated\` / \`whatsapp_account.alert\`.
 const replies: Cookbook = {
   name: "replies",
   title: "Handle replies and the 24-hour window",
+  label: "Replies and the 24-hour window",
+  topic: "Support",
   summary: "Reading inbound messages, replying in time, STOP and START, handing over to a person, and when you need a template.",
   task: "Help me handle my WhatsApp replies",
   body: `# Handle replies and the 24-hour window
@@ -279,6 +293,8 @@ If the business also uses the WhatsApp Business app on the same number, their ow
 const reengage: Cookbook = {
   name: "re-engagement",
   title: "Win back lapsed customers without getting blocked",
+  label: "Win-back campaigns",
+  topic: "Marketing",
   summary: "Who to target, what to send, how often, and when to stop trying.",
   task: "Help me re-engage customers who haven't bought in a while",
   body: `# Win back lapsed customers without getting blocked
@@ -314,7 +330,7 @@ Lapsed customers are the riskiest audience: they've forgotten you, so they block
 
 export const COOKBOOKS: Cookbook[] = [campaigns, templates, formatting, numberHealth, replies, reengage];
 
-export const cookbookIndexMarkdown = (base: (path: string) => string) => `# Cookbooks
+export const cookbookIndexMarkdown = (base: (path: string) => string) => `# Cookbook
 
 How to do common WhatsApp jobs well with waba.cloud, written for AI agents (and readable by people).
 

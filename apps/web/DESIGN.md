@@ -7,6 +7,12 @@ The public site (home, docs, status, sign-in: `app/(site)`) keeps the original w
 scripts live in `lib/site` as they were on the server-rendered site, and `<LegacyPage>` renders them unchanged. Edit
 them there; don't rebuild those pages with shadcn.
 
+The docs (`/docs`, `/setup`, `/cookbook`, `/docs/api`) follow OpenAI's developer docs, built in `lib/site/docs.ts`:
+a sidebar (Get started, Cookbook, API reference, More), the page with "Copy page" and "Markdown", and "On this page"
+on the right. The API reference is one page per tool group (`/docs/api/<group>`): each tool's text and parameters
+on the left, its request on the right. Content and the sidebar come from the API server (markdown, plus
+`/docs/reference.json`), so agents read the same text.
+
 ## Look
 - Ink and paper: neutral shadcn tokens, Geist, light and dark mode via `next-themes`.
 - One accent: WhatsApp green (`bg-brand`, `text-brand`). Use it for the logo, live/healthy dots, checkmarks and the active nav item (`bg-brand-soft` + `text-brand-ink`, which reads on white). Never for buttons.

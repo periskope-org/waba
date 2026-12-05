@@ -174,7 +174,6 @@ function toolSection(name: string, def: ToolDef<any>, apiBase: string) {
   const props = Object.entries(sch.properties ?? {});
   const req = new Set(sch.required ?? []);
   const traits = [def.hints.readOnly ? "Read-only" : def.hints.destructive ? "Changes things outside waba.cloud; can't be undone" : "Writes", def.hints.idempotent ? "Safe to retry" : null].filter(Boolean).join(" · ");
-  const body = JSON.stringify(exampleBody(name, def), null, 2);
   const lines = [
     `### ${name}`,
     "",
@@ -187,8 +186,51 @@ function toolSection(name: string, def: ToolDef<any>, apiBase: string) {
     lines.push("| Parameter | Type | Description |", "|---|---|---|");
     for (const [k, s] of props) lines.push(`| \`${k}\`${req.has(k) ? " **required**" : ""} | ${cell(typeOf(s))} | ${cell([s.description ?? "", constraints(s)].filter(Boolean).join(" "))} |`);
   } else lines.push("No parameters.");
-  lines.push("", "```", `curl ${apiBase}/v1/${name} \\`, `  -H "Authorization: Bearer $WABA_API_KEY" \\`, `  -H "Content-Type: application/json" \\`, `  -d '${body.replace(/'/g, "'\\''")}'`, "```", "");
+  lines.push("", "```", curlExample(name, def, apiBase), "```", "");
   return lines.join("\n");
+}
+
+/** The reference as data, for the docs site: groups of tools with their parameters and an example request. */
+export function apiReferenceData(tools: Map<string, ToolDef<any>>, apiBase: string) {
+  const byGroup = new Map<string, [string, ToolDef<any>][]>();
+  for (const [name, def] of tools) {
+    const g = groupOf(name);
+    byGroup.set(g, [...(byGroup.get(g) ?? []), [name, def]]);
+  }
+  const order = [...GROUPS.map(([g]) => g), "Other"].filter((g) => byGroup.has(g));
+  return {
+    groups: order.map((g) => ({
+      name: g,
+      slug: g.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+      tools: byGroup.get(g)!.map(([name, def]) => {
+        const sch = inputSchema(def);
+        const req = new Set(sch.required ?? []);
+        return {
+          name,
+          title: def.title,
+          description: def.description,
+          path: `/v1/${name}`,
+          scope: def.scope ?? null,
+          read_only: def.hints.readOnly,
+          destructive: def.hints.destructive,
+          idempotent: def.hints.idempotent,
+          params: Object.entries(sch.properties ?? {}).map(([k, p]) => ({
+            name: k,
+            type: typeOf(p).replace(/ \\\| /g, " | "),
+            required: req.has(k),
+            description: [p.description ?? "", constraints(p)].filter(Boolean).join(" "),
+          })),
+          example: curlExample(name, def, apiBase),
+        };
+      }),
+    })),
+    events: Object.entries(EVENT_TYPES).map(([type, when]) => ({ type, when })),
+  };
+}
+
+function curlExample(name: string, def: ToolDef<any>, apiBase: string) {
+  const body = JSON.stringify(exampleBody(name, def), null, 2);
+  return [`curl ${apiBase}/v1/${name} \\`, `  -H "Authorization: Bearer $WABA_API_KEY" \\`, `  -H "Content-Type: application/json" \\`, `  -d '${body.replace(/'/g, "'\\''")}'`].join("\n");
 }
 
 export function apiReferenceMarkdown(tools: Map<string, ToolDef<any>>, apiBase: string, mcp: string) {

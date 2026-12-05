@@ -1,7 +1,8 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import { API_ORIGIN } from "@/lib/config";
-import { docPage, docsPage, docsSidebar } from "./site";
+import { apiGroup, apiIntro, cookbookIndex, markdownPage, type Reference } from "./docs";
+import { docPage } from "./site";
 
 /** Markdown from the API server, which owns the content (agents read the same text). */
 async function md(path: string): Promise<string | null> {
@@ -11,20 +12,38 @@ async function md(path: string): Promise<string | null> {
   return r.text();
 }
 
-/** Tool groups in the API reference: its second-level headings after "Tools". */
-async function apiGroups() {
-  const ref = (await md("/docs/api.md")) ?? "";
-  const h2 = [...ref.matchAll(/^## (.+)$/gm)].map((m) => m[1]!);
-  return h2.slice(h2.indexOf("Tools") + 1);
+/** The API reference and cookbook list as data: the sidebar, the cookbook index and the API pages. */
+async function reference(): Promise<Reference> {
+  const r = await fetch(`${API_ORIGIN}/docs/reference.json`, { next: { revalidate: 300 } });
+  if (!r.ok) throw new Error(`/docs/reference.json: ${r.status}`);
+  return r.json();
 }
 
-/** A docs page (sidebar layout): /docs, /docs/api, /setup, /cookbook, /cookbook/<name>. */
+const CRUMBS: Record<string, string[]> = { "/docs": ["Docs"], "/setup": ["Docs", "Get started"] };
+
+/** A markdown page in the docs layout: /docs, /setup, /cookbook/<name>. */
 export async function docsDoc(path: string, title?: string) {
-  const mdPath = `${path}.md`;
-  const [body, groups] = await Promise.all([md(mdPath), apiGroups()]);
+  const [body, ref] = await Promise.all([md(`${path}.md`), reference()]);
   if (body === null) notFound();
-  const t = title ?? `${/^# (.+)$/m.exec(body)?.[1] ?? "Docs"} · waba.cloud`;
-  return docsPage(t, body, mdPath, path, docsSidebar(groups));
+  const crumbs = CRUMBS[path] ?? ["Docs", "Cookbook"];
+  return markdownPage(ref, { md: body, path, mdPath: `${path}.md`, crumbs, title });
+}
+
+export async function cookbookIndexDoc() {
+  const [body, ref] = await Promise.all([md("/cookbook.md"), reference()]);
+  return cookbookIndex(ref, body ?? "# Cookbook\n");
+}
+
+export async function apiIntroDoc() {
+  const [body, ref] = await Promise.all([md("/docs/api.md"), reference()]);
+  return apiIntro(ref, body ?? "# API reference\n");
+}
+
+export async function apiGroupDoc(slug: string) {
+  const ref = await reference();
+  const g = ref.groups.find((x) => x.slug === slug);
+  if (!g) notFound();
+  return apiGroup(ref, g);
 }
 
 /** A plain article page: /privacy, /terms. */

@@ -102,4 +102,22 @@ describe("API reference", () => {
     expect(page.status).toBe(302);
     expect(page.headers.get("location")).toBe("http://localhost:8080/docs/api");
   });
+
+  it("serves the reference as data for the docs site: every tool once, with parameters and an example", async () => {
+    const r = (await (await fetch(`${base}/docs/reference.json`)).json()) as {
+      groups: { name: string; slug: string; tools: { name: string; params: { name: string; type: string; required: boolean }[]; example: string }[] }[];
+      events: { type: string }[];
+      cookbooks: { name: string; label: string; topic: string }[];
+    };
+    const names = r.groups.flatMap((g) => g.tools.map((t) => t.name));
+    expect(names.sort()).toEqual([...tools.keys()].sort());
+    expect(r.groups[0]!.slug).toBe("workspace-console-and-api-keys");
+    const send = r.groups.flatMap((g) => g.tools).find((t) => t.name === "message_send")!;
+    expect(send.params.find((p) => p.name === "to")).toMatchObject({ required: true });
+    expect(send.example).toContain("curl http://localhost:8080/v1/message_send");
+    expect(r.groups.flatMap((g) => g.tools).every((t) => t.params.every((p) => !p.type.includes("\\")))).toBe(true);
+    expect(r.events.length).toBeGreaterThan(0);
+    expect(r.cookbooks.map((c) => c.name)).toContain("campaigns");
+    expect(r.cookbooks.every((c) => c.label && c.topic)).toBe(true);
+  });
 });

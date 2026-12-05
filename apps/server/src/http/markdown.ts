@@ -9,7 +9,7 @@ import { COOKBOOKS, cookbookIndexMarkdown } from "../mcp/cookbooks.js";
 import { mcpUrl, siteOrigin } from "../config.js";
 import { REPO } from "./theme.js";
 import type { ToolDef } from "../mcp/kit.js";
-import { apiReferenceMarkdown } from "../mcp/catalog.js";
+import { apiReferenceData, apiReferenceMarkdown } from "../mcp/catalog.js";
 
 type Client = {
   id: string;
@@ -340,6 +340,14 @@ export function mountMarkdown(app: Express, cfg: Config, tools: Map<string, Tool
     });
     app.get(mdPath, (_req, res) => sendMd(res, p.md()));
   }
+  // The docs site builds its sidebar, cookbook index and per-group API pages from this.
+  const reference = {
+    ...apiReferenceData(tools, new URL(cfg.PUBLIC_URL).origin),
+    cookbooks: COOKBOOKS.map(({ name, title, label, topic, summary }) => ({ name, title, label, topic, summary })),
+  };
+  app.get("/docs/reference.json", (_req, res) => {
+    res.set("cache-control", "public, max-age=300").json(reference);
+  });
   app.get("/llms.txt", (_req, res) => sendMd(res, homeMarkdown(cfg)));
   app.get("/robots.txt", (_req, res) => {
     res.type("text/plain").send("User-agent: *\nAllow: /\n");
