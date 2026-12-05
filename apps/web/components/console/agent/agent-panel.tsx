@@ -10,12 +10,13 @@
  */
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRightIcon, ArrowUpIcon, CheckIcon, ExternalLinkIcon, HistoryIcon, Loader2Icon, PlusIcon, SparklesIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowRightIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon, HistoryIcon, Loader2Icon, ShieldCheckIcon, SparklesIcon, SquareIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { AnimatedShinyText } from "@/components/ui/animated-shiny-text";
 import { Markdown } from "./markdown";
 import { AgentError, createThread, getThread, listThreads, streamTurn, type AgentEvent, type AgentItem, type ThreadInfo } from "./agent-client";
 
@@ -202,8 +203,10 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       if (!th || abort.current) return;
       setItems((xs) => xs.map((i) => (i.kind === "action" && i.id === id ? { ...i, status: approve ? "running" : "declined" } : i)));
       await run((tid) => `/threads/${encodeURIComponent(tid)}/${approve ? "approve" : "reject"}`, { action_id: id }, th.id);
+      // An approved change can alter what the page shows (a number disconnected, a template added): reload it.
+      if (approve) router.refresh();
     },
-    [run],
+    [run, router],
   );
 
   const newChat = React.useCallback(() => {
@@ -293,7 +296,7 @@ function useWide() {
   return wide;
 }
 
-/** The panel: a 380px column on wide screens, a sheet on narrow ones. */
+/** The panel: a 420px column on wide screens, a sheet on narrow ones. */
 export function AgentPanel() {
   const { open, setOpen } = useAgentContext();
   const wide = useWide();
@@ -301,7 +304,7 @@ export function AgentPanel() {
   if (wide) {
     if (!open) return null;
     return (
-      <aside aria-label="Assistant" className="sticky top-0 hidden h-svh w-[380px] shrink-0 py-2 pr-2 lg:block">
+      <aside aria-label="Assistant" className="sticky top-0 hidden h-svh w-[420px] shrink-0 py-2 pr-2 lg:block">
         <div className="flex h-full flex-col overflow-hidden rounded-xl bg-background">
           <PanelBody onClose={() => setOpen(false)} />
         </div>
@@ -310,7 +313,7 @@ export function AgentPanel() {
   }
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent side="right" showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-[420px]">
+      <SheetContent side="right" showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-[440px]">
         <SheetTitle className="sr-only">Assistant</SheetTitle>
         <SheetDescription className="sr-only">Manage this workspace by chatting. Changes wait for your approval.</SheetDescription>
         <PanelBody onClose={() => setOpen(false)} />
@@ -319,7 +322,36 @@ export function AgentPanel() {
   );
 }
 
-const SUGGESTIONS = ["Invite a teammate", "Create a template", "How are my numbers doing?"];
+const SUGGESTIONS = ["Create a template", "Reply to my latest chat", "How are my numbers doing?", "Invite a teammate"];
+
+type ToolItem = Extract<AgentItem, { kind: "tool" }>;
+/** Consecutive tool calls fold into one "Checked …" line, like a reasoning summary. */
+type Block = { kind: "steps"; tools: ToolItem[] } | { kind: "item"; item: AgentItem; index: number };
+
+function blocks(items: AgentItem[]): Block[] {
+  const out: Block[] = [];
+  items.forEach((item, index) => {
+    const prev = out.at(-1);
+    if (item.kind === "tool" && !item.link) {
+      if (prev?.kind === "steps") prev.tools.push(item);
+      else out.push({ kind: "steps", tools: [item] });
+    } else out.push({ kind: "item", item, index });
+  });
+  return out;
+}
+
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick?: () => void; disabled?: boolean; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" onClick={onClick} disabled={disabled} aria-label={label}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 function PanelBody({ onClose }: { onClose: () => void }) {
   const { panel } = useAgentContext();
@@ -336,27 +368,22 @@ function PanelBody({ onClose }: { onClose: () => void }) {
   const waiting = items.some((i) => i.kind === "action" && i.status === "pending");
   const last = items.at(-1);
   const thinking = busy && last?.kind !== "assistant";
+  const bs = blocks(items);
 
   return (
     <div className="flex h-full min-h-0 flex-col text-sm">
-      <header className="flex h-12 shrink-0 items-center gap-1 border-b px-3">
-        <SparklesIcon className="size-4 text-muted-foreground" aria-hidden />
-        <h2 className="mr-auto truncate font-medium" title={thread?.title || undefined}>
-          Assistant
+      <header className="flex h-12 shrink-0 items-center gap-0.5 px-3">
+        <h2 className="mr-auto truncate pl-1 font-medium" title={thread?.title || undefined}>
+          {thread?.title && items.length > 0 ? thread.title : "Assistant"}
         </h2>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-sm" onClick={panel.newChat} disabled={availability === "unavailable"} aria-label="New chat">
-              <PlusIcon />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>New chat</TooltipContent>
-        </Tooltip>
+        <IconButton label="New chat" onClick={panel.newChat} disabled={availability === "unavailable"}>
+          <SquarePenIcon />
+        </IconButton>
         <DropdownMenu modal={false} onOpenChange={(o) => o && void panel.loadRecent()}>
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" disabled={availability === "unavailable"} aria-label="Recent chats">
+                <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" disabled={availability === "unavailable"} aria-label="Recent chats">
                   <HistoryIcon />
                 </Button>
               </DropdownMenuTrigger>
@@ -373,9 +400,9 @@ function PanelBody({ onClose }: { onClose: () => void }) {
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close the assistant">
+        <IconButton label="Close" onClick={onClose}>
           <XIcon />
-        </Button>
+        </IconButton>
       </header>
 
       {availability === "unavailable" ? (
@@ -392,22 +419,21 @@ function PanelBody({ onClose }: { onClose: () => void }) {
               const el = e.currentTarget;
               pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
             }}
-            className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
+            className="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-6"
             aria-live="polite"
           >
             {items.length === 0 ? (
               <Empty onPick={(s) => void panel.send(s)} disabled={availability !== "ready" || busy} />
             ) : (
-              <div className="flex flex-col gap-3">
-                {items.map((item, i) => (
-                  <Item key={i} item={item} onDecide={panel.decide} busy={busy} />
-                ))}
-                {thinking && (
-                  <p className="flex items-center gap-2 text-muted-foreground">
-                    <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
-                    Working…
-                  </p>
+              <div className="flex flex-col gap-5">
+                {bs.map((b, i) =>
+                  b.kind === "steps" ? (
+                    <Steps key={`s${i}`} tools={b.tools} live={busy && i === bs.length - 1} />
+                  ) : (
+                    <Item key={b.index} item={b.item} onDecide={panel.decide} busy={busy} settled={!busy || b.index < items.length - 1} />
+                  ),
                 )}
+                {thinking && <Thinking />}
               </div>
             )}
           </div>
@@ -418,100 +444,188 @@ function PanelBody({ onClose }: { onClose: () => void }) {
   );
 }
 
+function Thinking() {
+  return (
+    <p className="text-[13.5px]">
+      <AnimatedShinyText className="mx-0" shimmerWidth={80}>
+        Working…
+      </AnimatedShinyText>
+    </p>
+  );
+}
+
 function Empty({ onPick, disabled }: { onPick: (s: string) => void; disabled: boolean }) {
   return (
-    <div className="flex h-full flex-col justify-end gap-4">
-      <div className="space-y-1">
-        <p className="font-medium">What do you want to do?</p>
-        <p className="text-muted-foreground">I can manage your team, numbers, templates, broadcasts and webhooks. Changes wait for your approval.</p>
+    <div className="flex h-full flex-col items-center justify-center gap-6 pb-10 text-center">
+      <div className="space-y-1.5">
+        <p className="text-xl font-medium tracking-[-0.01em]">What can I help with?</p>
+        <p className="mx-auto max-w-72 text-[13px] text-muted-foreground">Your team, numbers, templates, chats, broadcasts and webhooks. Changes wait for your approval.</p>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex max-w-80 flex-wrap justify-center gap-2">
         {SUGGESTIONS.map((s) => (
-          <Button key={s} variant="outline" size="sm" className="rounded-full" disabled={disabled} onClick={() => onPick(s)}>
+          <button
+            key={s}
+            type="button"
+            disabled={disabled}
+            onClick={() => onPick(s)}
+            className="rounded-full border px-3.5 py-1.5 text-[13px] text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground active:scale-[0.97] disabled:opacity-50"
+          >
             {s}
-          </Button>
+          </button>
         ))}
       </div>
     </div>
   );
 }
 
-function Item({ item, onDecide, busy }: { item: AgentItem; onDecide: (id: string, approve: boolean) => void; busy: boolean }) {
+/** "Checked your numbers ›": what the assistant looked at, folded; open it to see each step. */
+function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
+  const [open, setOpen] = React.useState(false);
+  const failed = tools.filter((t) => !t.ok).length;
+  const title = tools.length === 1 ? tools[0]!.label : `Took ${tools.length} steps${failed ? `, ${failed} didn't work` : ""}`;
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="group flex items-center gap-1 text-[13.5px] text-muted-foreground transition-colors hover:text-foreground"
+      >
+        {live ? (
+          <AnimatedShinyText className="mx-0" shimmerWidth={80}>
+            {title}
+          </AnimatedShinyText>
+        ) : (
+          <span className={cn(failed && tools.length === 1 && "text-destructive/80")}>{title}</span>
+        )}
+        <ChevronRightIcon className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")} aria-hidden />
+      </button>
+      {open && (
+        <ul className="mt-2 space-y-1.5 border-l pl-3">
+          {tools.map((t) => (
+            <li key={t.id} className={cn("flex items-center gap-1.5 text-[13px] text-muted-foreground", !t.ok && "text-destructive/80")}>
+              {t.ok ? <CheckIcon className="size-3" aria-hidden /> : <XIcon className="size-3" aria-hidden />}
+              {t.ok ? t.label : `${t.label} (didn't work)`}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function CopyText({ text }: { text: string }) {
+  const [done, setDone] = React.useState(false);
+  return (
+    <IconButton
+      label={done ? "Copied" : "Copy"}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setDone(true);
+          setTimeout(() => setDone(false), 1400);
+        } catch {}
+      }}
+    >
+      {done ? <CheckIcon /> : <CopyIcon />}
+    </IconButton>
+  );
+}
+
+function Item({ item, onDecide, busy, settled }: { item: AgentItem; onDecide: (id: string, approve: boolean) => void; busy: boolean; settled: boolean }) {
   switch (item.kind) {
     case "user":
-      return <div className="ml-8 self-end rounded-2xl rounded-br-md bg-muted px-3 py-2 whitespace-pre-wrap">{item.text}</div>;
+      return <div className="ml-10 self-end rounded-[20px] bg-foreground px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-wrap text-background">{item.text}</div>;
     case "assistant":
       return (
-        <div className="break-words">
-          <Markdown text={item.text} />
+        <div className="group/msg">
+          <div className="text-[14px] leading-[1.7] break-words">
+            <Markdown text={item.text} />
+          </div>
+          {settled && (
+            <div className="-ml-1.5 mt-1 flex opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 focus-within:opacity-100">
+              <CopyText text={item.text} />
+            </div>
+          )}
         </div>
       );
     case "tool":
       return (
-        <div className="space-y-2">
-          <p className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", !item.ok && "text-destructive/80")}>
-            {item.ok ? <CheckIcon className="size-3" aria-hidden /> : <XIcon className="size-3" aria-hidden />}
-            {item.ok ? item.label : `${item.label} (didn't work)`}
-          </p>
-          {item.link && (
-            <a
-              href={item.link.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-between gap-3 rounded-xl border bg-background px-3.5 py-3 shadow-card transition-shadow hover:shadow-floating"
-            >
-              <span className="flex items-center gap-2.5">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-brand-soft text-brand-ink">
-                  <ExternalLinkIcon className="size-4" aria-hidden />
-                </span>
-                <span>
-                  <span className="block font-medium">{item.link.label}</span>
-                  <span className="block text-xs text-muted-foreground">Opens Meta&rsquo;s signup in a new tab. Link works for 24 hours.</span>
-                </span>
-              </span>
-              <ArrowRightIcon className="size-4 text-muted-foreground" aria-hidden />
-            </a>
-          )}
-        </div>
+        <a
+          href={item.link!.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between gap-3 rounded-2xl border bg-background px-3.5 py-3 transition-colors hover:bg-muted/50"
+        >
+          <span className="flex items-center gap-2.5">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-brand-soft text-brand-ink">
+              <ExternalLinkIcon className="size-4" aria-hidden />
+            </span>
+            <span>
+              <span className="block font-medium">{item.link!.label}</span>
+              <span className="block text-xs text-muted-foreground">Opens Meta&rsquo;s signup in a new tab. Link works for 24 hours.</span>
+            </span>
+          </span>
+          <ArrowRightIcon className="size-4 text-muted-foreground" aria-hidden />
+        </a>
       );
     case "notice":
-      return <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive">{item.text}</p>;
+      return <p className="rounded-xl bg-destructive/5 px-3.5 py-2.5 text-destructive">{item.text}</p>;
     case "action":
       return <ActionCard item={item} onDecide={onDecide} busy={busy} />;
   }
 }
 
+/** A change waiting for the person: what it will do, Approve or Cancel. Once decided it shrinks to one line. */
 function ActionCard({ item, onDecide, busy }: { item: Extract<AgentItem, { kind: "action" }>; onDecide: (id: string, approve: boolean) => void; busy: boolean }) {
-  const status = {
-    pending: null,
-    running: (
-      <span className="flex items-center gap-1.5 text-muted-foreground">
-        <Loader2Icon className="size-3.5 animate-spin" aria-hidden /> Running…
-      </span>
-    ),
-    done: (
-      <span className="flex items-center gap-1.5 text-muted-foreground">
-        <CheckIcon className="size-3.5" aria-hidden /> Done
-      </span>
-    ),
-    declined: <span className="text-muted-foreground">Cancelled</span>,
-    failed: <span className="text-destructive">{item.error ? `Didn't work: ${item.error}` : "Didn't work"}</span>,
-  }[item.status];
+  if (item.status !== "pending") {
+    const line = {
+      running: (
+        <>
+          <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+          <AnimatedShinyText className="mx-0" shimmerWidth={80}>
+            {item.summary}
+          </AnimatedShinyText>
+        </>
+      ),
+      done: (
+        <>
+          <span className="flex size-4 items-center justify-center rounded-full bg-foreground text-background">
+            <CheckIcon className="size-2.5" strokeWidth={3} aria-hidden />
+          </span>
+          <span className="text-foreground">{item.summary}</span>
+        </>
+      ),
+      declined: (
+        <>
+          <XIcon className="size-3.5" aria-hidden />
+          <span className="line-through decoration-muted-foreground/40">{item.summary}</span>
+        </>
+      ),
+      failed: (
+        <>
+          <XIcon className="size-3.5 text-destructive" aria-hidden />
+          <span className="text-destructive">{item.error ? `${item.summary}: ${item.error}` : `${item.summary} didn't work`}</span>
+        </>
+      ),
+    }[item.status];
+    return <p className="flex items-start gap-2 text-[13.5px] text-muted-foreground [&>svg]:mt-0.5 [&>span:first-child]:mt-0.5">{line}</p>;
+  }
   return (
-    <div className={cn("rounded-xl border px-3 py-2.5", item.status === "pending" ? "border-foreground/20 bg-background shadow-xs" : "bg-muted/40")}>
-      <p className={cn("font-medium", item.status === "declined" && "text-muted-foreground line-through decoration-muted-foreground/40")}>{item.summary}</p>
-      {item.status === "pending" ? (
-        <div className="mt-2.5 flex gap-2">
-          <Button size="sm" onClick={() => onDecide(item.id, true)} disabled={busy}>
-            Approve
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => onDecide(item.id, false)} disabled={busy}>
-            Cancel
-          </Button>
-        </div>
-      ) : (
-        <div className="mt-1 text-xs">{status}</div>
-      )}
+    <div className="rounded-2xl border bg-background p-4 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_16px_-4px_rgb(0_0_0/0.08)]">
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <ShieldCheckIcon className="size-3.5" aria-hidden />
+        Needs your approval
+      </p>
+      <p className="mt-1.5 text-[14px] font-medium leading-snug">{item.summary}</p>
+      <div className="mt-3.5 flex gap-2">
+        <Button size="sm" className="rounded-full px-4" onClick={() => onDecide(item.id, true)} disabled={busy}>
+          Approve
+        </Button>
+        <Button size="sm" variant="ghost" className="rounded-full px-4 text-muted-foreground" onClick={() => onDecide(item.id, false)} disabled={busy}>
+          Cancel
+        </Button>
+      </div>
     </div>
   );
 }
@@ -525,9 +639,12 @@ function Composer({ busy, disabled, waiting, full, onSend, onStop }: { busy: boo
     setText("");
   };
   return (
-    <div className="shrink-0 border-t p-3">
-      {full && <p className="mb-2 text-xs text-muted-foreground">This chat is full. Start a new one to keep going.</p>}
-      <div className="flex items-end gap-2 rounded-xl border bg-background px-3 py-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+    <div className="shrink-0 px-3 pb-3">
+      {full && <p className="mb-2 px-1 text-xs text-muted-foreground">This chat is full. Start a new one to keep going.</p>}
+      <div
+        className="rounded-[22px] border bg-background px-4 pt-3 pb-2.5 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_24px_-6px_rgb(0_0_0/0.10)] transition-shadow focus-within:shadow-[0_1px_2px_rgb(0_0_0/0.05),0_8px_28px_-6px_rgb(0_0_0/0.14)]"
+        onClick={() => ref.current?.focus()}
+      >
         <textarea
           ref={ref}
           value={text}
@@ -541,19 +658,28 @@ function Composer({ busy, disabled, waiting, full, onSend, onStop }: { busy: boo
           rows={1}
           maxLength={4000}
           disabled={disabled}
-          placeholder={waiting ? "Approve or cancel above, or say something else" : "Ask or tell me what to do"}
+          placeholder={waiting ? "Approve or cancel above, or say something else" : "Ask anything about your workspace"}
           aria-label="Message the assistant"
-          className="field-sizing-content max-h-40 min-h-6 flex-1 resize-none bg-transparent py-0.5 outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
+          className="field-sizing-content block max-h-40 min-h-11 w-full resize-none bg-transparent text-[14px] leading-relaxed outline-none placeholder:text-muted-foreground/80 disabled:cursor-not-allowed"
         />
-        {busy ? (
-          <Button size="icon-sm" variant="secondary" onClick={onStop} aria-label="Stop">
-            <SquareIcon className="size-3 fill-current" />
-          </Button>
-        ) : (
-          <Button size="icon-sm" onClick={submit} disabled={!text.trim() || disabled} aria-label="Send">
-            <ArrowUpIcon />
-          </Button>
-        )}
+        <div className="flex items-center justify-between">
+          <span className="text-[11.5px] text-muted-foreground/80">Changes wait for your approval</span>
+          {busy ? (
+            <button type="button" onClick={onStop} aria-label="Stop" className="flex size-8 items-center justify-center rounded-full bg-foreground text-background transition-transform active:scale-[0.94]">
+              <SquareIcon className="size-3 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={submit}
+              disabled={!text.trim() || disabled}
+              aria-label="Send"
+              className="flex size-8 items-center justify-center rounded-full bg-foreground text-background transition-[opacity,transform] active:scale-[0.94] disabled:opacity-25"
+            >
+              <ArrowUpIcon className="size-4" strokeWidth={2.25} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
