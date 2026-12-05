@@ -224,7 +224,10 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
 
   const payload = toMetaPayload(input, to);
   // Marketing templates go through the Marketing Messages API once the WABA is onboarded.
-  const mmBody = () => ({ ...payload, product_policy: "CLOUD_API_FALLBACK", ...(input.message_activity_sharing !== undefined ? { message_activity_sharing: input.message_activity_sharing } : {}) });
+  // Name the Messaging account to bill. A number can belong to several (e.g. the business's own app and ours);
+  // left out, Meta may pick one our token can't use: "(#10) Viewer cannot access the provided Paid Message Account".
+  const account = { messaging_account_id: waba.metaWabaId };
+  const mmBody = () => ({ ...payload, ...account, product_policy: "CLOUD_API_FALLBACK", ...(input.message_activity_sharing !== undefined ? { message_activity_sharing: input.message_activity_sharing } : {}) });
   let api: "cloud" | "marketing_messages" = marketing && useMarketingApi(waba) ? "marketing_messages" : "cloud";
   const [row] = await ctx.db
     .insert(messages)
@@ -252,7 +255,7 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
     if (api === "marketing_messages") res = await ctx.graph.sendMarketingMessage(phone.metaPhoneNumberId, token, mmBody());
     else {
       try {
-        res = await ctx.graph.sendMessage(phone.metaPhoneNumberId, token, payload);
+        res = await ctx.graph.sendMessage(phone.metaPhoneNumberId, token, { ...payload, ...account });
       } catch (e) {
         // Meta turned off marketing on Cloud API for this WABA: send it through the Marketing Messages API instead.
         if (!(marketing && e instanceof MetaApiError && e.meta.code === CLOUD_MARKETING_DISABLED)) throw e;
@@ -277,8 +280,8 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
 }
 
 export async function markRead(ctx: Ctx, actor: Actor, phoneNumberId: string, wamid: string, showTyping = false) {
-  const { token } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
-  await ctx.graph.markRead(phoneNumberId, token, wamid, showTyping);
+  const { token, waba } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
+  await ctx.graph.markRead(phoneNumberId, token, wamid, showTyping, waba.metaWabaId);
   return { ok: true };
 }
 
