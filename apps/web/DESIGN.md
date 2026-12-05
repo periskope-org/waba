@@ -1,5 +1,8 @@
 # waba.cloud web design rules
 
+> The design system (tokens, type, motion, components, cards) is in **DESIGN-SYSTEM.md** and shown at `/design`.
+> New work follows it; the rules below describe the console and site as they are until they move over.
+
 These rules are for the console (`app/app`). It uses one component library: **shadcn/ui** (`components/ui`, style
 `radix-nova`). Add components with `npx shadcn@latest add <name>`. Don't hand-roll a control that exists there.
 

@@ -101,6 +101,103 @@
     transform: translateY(calc(-100% - var(--gap)));
     }
   }
+  --animate-shine: shine var(--duration) infinite linear;
+  /* ── waba.cloud design system (DESIGN-SYSTEM.md). Values live on .ds below; these name the utilities. ── */
+  --color-surface: var(--ds-surface);
+  --color-surface-2: var(--ds-surface-2);
+  --color-surface-3: var(--ds-surface-3);
+  --color-line: var(--ds-line);
+  --color-line-strong: var(--ds-line-strong);
+  --color-ink: var(--ds-ink);
+  --color-ink-2: var(--ds-ink-2);
+  --color-ink-3: var(--ds-ink-3);
+  --color-ink-4: var(--ds-ink-4);
+  --color-brand-tint: var(--ds-brand-tint);
+  --color-ok: var(--ds-ok);
+  --color-ok-tint: var(--ds-ok-tint);
+  --color-warn: var(--ds-warn);
+  --color-warn-tint: var(--ds-warn-tint);
+  --color-bad: var(--ds-bad);
+  --color-bad-tint: var(--ds-bad-tint);
+  --color-info: var(--ds-info);
+  --color-info-tint: var(--ds-info-tint);
+  --font-display: var(--font-ds-sans), ui-sans-serif, system-ui, sans-serif;
+  --text-display: 3.5rem;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.035em;
+  --text-display--font-weight: 600;
+  --text-title-1: 2.5rem;
+  --text-title-1--line-height: 1.1;
+  --text-title-1--letter-spacing: -0.03em;
+  --text-title-1--font-weight: 600;
+  --text-title-2: 2rem;
+  --text-title-2--line-height: 1.15;
+  --text-title-2--letter-spacing: -0.025em;
+  --text-title-2--font-weight: 600;
+  --text-title-3: 1.5rem;
+  --text-title-3--line-height: 1.25;
+  --text-title-3--letter-spacing: -0.02em;
+  --text-title-3--font-weight: 600;
+  --text-title-4: 1.0625rem;
+  --text-title-4--line-height: 1.35;
+  --text-title-4--letter-spacing: -0.012em;
+  --text-title-4--font-weight: 600;
+  --text-lead: 1.0625rem;
+  --text-lead--line-height: 1.6;
+  --text-lead--letter-spacing: -0.011em;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.65;
+  --text-body--letter-spacing: -0.006em;
+  --text-ui: 0.875rem;
+  --text-ui--line-height: 1.45;
+  --text-ui--letter-spacing: -0.003em;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.45;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.4;
+  --text-eyebrow: 0.75rem;
+  --text-eyebrow--line-height: 1.3;
+  --text-eyebrow--letter-spacing: 0.01em;
+  --text-eyebrow--font-weight: 500;
+  --text-code: 0.8125rem;
+  --text-code--line-height: 1.65;
+  --radius-tag: 0.375rem;
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+  --radius-panel: 1rem;
+  --shadow-float: var(--ds-shadow-float);
+  --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-move: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-enter: enter 180ms var(--ease-snappy) both;
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+  --animate-live: live 2s var(--ease-move) infinite;
+  @keyframes live {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 color-mix(in oklch, currentColor 45%, transparent);
+    }
+    50% {
+      box-shadow: 0 0 0 4px color-mix(in oklch, currentColor 0%, transparent);
+    }
+  }
+
+  @keyframes shine {
+    0% {
+      background-position: 0% 0%;
+    }
+    50% {
+      background-position: 100% 100%;
+    }
+    to {
+      background-position: 0% 0%;
+    }
+  }
 }
 
 :root {
@@ -280,5 +377,105 @@
   }
   html {
     @apply font-sans;
+  }
+}
+/*
+ * waba.cloud design system: the values behind the utilities above. See DESIGN-SYSTEM.md for how to use them.
+ * Ink on paper, one green accent used scarcely, hierarchy from surfaces and hairlines rather than shadows.
+ * .ds sets the shadcn variables too, so every components/ui piece inside it follows the system.
+ */
+.ds {
+  --ds-canvas: #ffffff;
+  --ds-surface: #fbfbfb;
+  --ds-surface-2: #f4f4f5;
+  --ds-surface-3: #ececee;
+  --ds-line: #ebebed;
+  --ds-line-strong: #dcdce0;
+  --ds-ink: #0c0c0d;
+  --ds-ink-2: #46474c;
+  --ds-ink-3: #76777e;
+  --ds-ink-4: #a5a6ac;
+  --ds-brand: #25d366;
+  --ds-brand-ink: #128c4a;
+  --ds-brand-tint: color-mix(in oklch, #128c4a 9%, transparent);
+  --ds-ok: #1f8f50;
+  --ds-ok-tint: color-mix(in oklch, #1f8f50 10%, transparent);
+  --ds-warn: #b26b00;
+  --ds-warn-tint: color-mix(in oklch, #c27a0e 12%, transparent);
+  --ds-bad: #cf3b2d;
+  --ds-bad-tint: color-mix(in oklch, #cf3b2d 10%, transparent);
+  --ds-info: #3f65a8;
+  --ds-info-tint: color-mix(in oklch, #3f65a8 10%, transparent);
+  --ds-code-keyword: #b4235a;
+  --ds-code-string: #0b6bcb;
+  --ds-code-number: #a1580b;
+  --ds-code-key: #0c0c0d;
+  --ds-shadow-float: 0 0 0 1px var(--ds-line), 0 4px 8px -2px rgb(0 0 0 / 0.04), 0 12px 32px -8px rgb(0 0 0 / 0.12);
+
+  --font-geist-sans: var(--font-ds-sans);
+  --background: var(--ds-canvas);
+  --foreground: var(--ds-ink);
+  --card: var(--ds-surface);
+  --card-foreground: var(--ds-ink);
+  --popover: var(--ds-canvas);
+  --popover-foreground: var(--ds-ink);
+  --primary: var(--ds-ink);
+  --primary-foreground: var(--ds-canvas);
+  --secondary: var(--ds-surface-2);
+  --secondary-foreground: var(--ds-ink);
+  --muted: var(--ds-surface-2);
+  --muted-foreground: var(--ds-ink-3);
+  --accent: var(--ds-surface-2);
+  --accent-foreground: var(--ds-ink);
+  --destructive: var(--ds-bad);
+  --border: var(--ds-line);
+  --input: var(--ds-line-strong);
+  --ring: var(--ds-brand-ink);
+  --brand: var(--ds-brand);
+  --brand-ink: var(--ds-brand-ink);
+  --radius: 0.5rem;
+  background: var(--ds-canvas);
+  color: var(--ds-ink);
+  font-feature-settings: "cv11", "ss03";
+  font-optical-sizing: auto;
+}
+.dark .ds,
+.ds.dark {
+  --ds-canvas: #08090a;
+  --ds-surface: #0f1011;
+  --ds-surface-2: #161718;
+  --ds-surface-3: #1d1e20;
+  --ds-line: #1f2023;
+  --ds-line-strong: #2d2e33;
+  --ds-ink: #f7f8f8;
+  --ds-ink-2: #c3c6cc;
+  --ds-ink-3: #8a8f98;
+  --ds-ink-4: #5b5f66;
+  --ds-brand-ink: #3ddc84;
+  --ds-brand-tint: color-mix(in oklch, #3ddc84 12%, transparent);
+  --ds-ok: #4cc77f;
+  --ds-ok-tint: color-mix(in oklch, #4cc77f 13%, transparent);
+  --ds-warn: #e3a646;
+  --ds-warn-tint: color-mix(in oklch, #e3a646 14%, transparent);
+  --ds-bad: #f0705f;
+  --ds-bad-tint: color-mix(in oklch, #f0705f 14%, transparent);
+  --ds-info: #86a6dc;
+  --ds-info-tint: color-mix(in oklch, #86a6dc 14%, transparent);
+  --ds-code-keyword: #ff7eb3;
+  --ds-code-string: #8ec7ff;
+  --ds-code-number: #f5b26b;
+  --ds-code-key: #f7f8f8;
+  --ds-shadow-float: 0 0 0 1px var(--ds-line-strong), 0 12px 32px -8px rgb(0 0 0 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+.ds ::selection {
+  background: color-mix(in oklch, var(--ds-brand-ink) 24%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds *,
+  .ds *::before,
+  .ds *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
   }
 }
