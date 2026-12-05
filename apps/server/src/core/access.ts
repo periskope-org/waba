@@ -20,13 +20,9 @@ export function scopesForRole(role: string): Scope[] {
 
 const normEmail = (e: string) => e.trim().toLowerCase();
 
-/** The App Review sign-in (REVIEW_LOGIN "email:code"): that one address always gets this code. */
-function reviewLogin(ctx: Ctx) {
-  const v = ctx.cfg.REVIEW_LOGIN;
-  if (!v) return undefined;
-  const i = v.lastIndexOf(":");
-  return { email: normEmail(v.slice(0, i)), code: v.slice(i + 1) };
-}
+/** Meta's App Review reviewers can't read our email, so this one address signs in with a fixed code. */
+const REVIEW_EMAIL = "meta-review@waba.cloud";
+const REVIEW_CODE = "123456";
 
 /**
  * Step 1 of signup or login. Emails a 6-digit code to the human. Same response whether or not the
@@ -47,9 +43,8 @@ export async function startEmailChallenge(
     .where(and(eq(loginCodes.email, email), gt(loginCodes.createdAt, new Date(ctx.now().getTime() - CODE_TTL_MS))));
   if (recent.length >= 5) throw new AppError("rate_limited", "Too many codes requested for this email.", "Wait 15 minutes, then try again.", 429);
 
-  const review = reviewLogin(ctx);
-  const fixed = review?.email === email;
-  const code = fixed ? review.code : newOtp();
+  const fixed = email === REVIEW_EMAIL;
+  const code = fixed ? REVIEW_CODE : newOtp();
   const id = newId("code");
   await ctx.db.insert(loginCodes).values({
     id,

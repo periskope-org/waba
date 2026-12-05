@@ -33,7 +33,7 @@ locals {
       max           = 10
       cpu_idle      = true
       extra_env     = { ROLE = "api", RUN_WORKER_IN_PROCESS = "false" }
-      extra_secrets = { ADMIN_TOKEN = "admin-token", REVIEW_LOGIN = "review-login", GOOGLE_OAUTH_CLIENT_ID = "google-oauth-client-id", GOOGLE_OAUTH_CLIENT_SECRET = "google-oauth-client-secret" }
+      extra_secrets = { ADMIN_TOKEN = "admin-token", GOOGLE_OAUTH_CLIENT_ID = "google-oauth-client-id", GOOGLE_OAUTH_CLIENT_SECRET = "google-oauth-client-secret" }
     }
     events = {
       name          = "waba-events"

@@ -49,14 +49,6 @@ const Env = z.object({
 
   /** Who can create workspaces: anyone, only with an invite code (create codes with the admin API), or no one. */
   SIGNUP_MODE: z.enum(["open", "invite", "closed"]).default("open"),
-  /**
-   * A fixed sign-in code for one address, "email:123456", for Meta's App Review reviewers (they can't read our email).
-   * Only that address gets it, no email is sent for it, and the usual rate and attempt limits still apply.
-   */
-  REVIEW_LOGIN: z
-    .string()
-    .regex(/^[^@\s:]+@[^@\s:]+:\d{6}$/, "Use email:123456")
-    .optional(),
   /** Express `trust proxy`: how many proxies sit in front of the app (for the client IP used in rate limits). */
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
   /** Bearer token for the /admin API (kill switches, limits, signupInvites). Admin API is off when unset. */

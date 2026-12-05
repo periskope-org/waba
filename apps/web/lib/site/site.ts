@@ -163,6 +163,7 @@ footer{border-top:1px solid var(--line);margin-top:140px}
 footer .wrap{display:grid;grid-template-columns:1.6fr repeat(3,1fr);gap:32px;padding-top:48px;padding-bottom:48px;font-size:14px}
 footer h4{margin:0 0 14px;font-size:13px;font-weight:500;color:var(--ink)}footer .col a{display:block;color:var(--muted);margin:0 0 10px}footer .col a:hover{color:var(--ink)}
 footer p{color:var(--muted);margin:14px 0 0;font-size:13px;max-width:280px}
+footer .by{display:inline-flex;align-items:center;gap:6px;margin-top:16px;color:var(--muted);font-size:13px}footer .by:hover{color:var(--ink)}footer .by img{border-radius:50%;margin-left:2px}
 footer .legal{grid-column:1/-1;border-top:1px solid var(--line);padding-top:24px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 #ld{width:min(400px,calc(100vw - 32px));padding:28px;border:1px solid var(--line2);border-radius:20px;background:var(--bg);color:var(--ink);box-shadow:0 30px 80px -20px #0008}
 #ld::backdrop{background:#0006;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
@@ -194,11 +195,11 @@ const LOGIN_DIALOG = `<dialog id="ld" aria-labelledby="ldt"><button class="lx" t
 <p class="lagent">Working with an AI agent? Ask it to open the console for you. It can sign you in with a link.</p></dialog>`;
 
 export const footer = () => `${LOGIN_DIALOG}<footer><div class="wrap">
-<div><a class="brand" href="/">${MARK}waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p></div>
+<div><a class="brand" href="/">${MARK}waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p><a class="by" href="https://periskope.app">Built by <img src="/brand/periskope.svg" alt="" width="18" height="18">Periskope</a></div>
 <div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
 <div class="col"><h4>Developers</h4><a href="/docs">Docs</a><a href="/docs/api">API reference</a><a href="/setup">Setup guide</a><a href="/cookbook">Cookbooks</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
 <div class="col"><h4>Company</h4><a href="/status">Status</a><a href="mailto:support@waba.cloud">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
-<div class="legal"><span>© 2026 Hashlabs Holdings Inc. Open source under the AGPL-3.0.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
+<div class="legal"><span>© 2026 Hashlabs Holdings Inc. and Hashlabs India Private Limited.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
 </div></footer>`;
 
 export const NAV_JS = `${THEME_JS}
