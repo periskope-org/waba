@@ -94,7 +94,7 @@ describe("console API reads", () => {
   it("GET /home", async () => {
     await seedNumber(t.ctx, actor.workspaceId);
     const j = await (await get("/home")).json();
-    expect(Object.keys(j).sort()).toEqual(["can_connect", "connect", "notices", "numbers", "restrictions", "setup", "suggestions", "totals_24h", "warnings", "webhooks", "workspace"]);
+    expect(Object.keys(j).sort()).toEqual(["can_connect", "connect", "notices", "number_allowance", "numbers", "restrictions", "setup", "suggestions", "totals_24h", "warnings", "webhooks", "workspace"]);
     expect(j.numbers).toHaveLength(1);
     expect(j.numbers[0]).toMatchObject({ phone_number_id: "222", display_phone_number: "+1 555-010-0000", mode: "cloud_api", sent_24h: 0 });
     expect(j.totals_24h).toEqual({ sent: 0, received: 0, failed: 0 });

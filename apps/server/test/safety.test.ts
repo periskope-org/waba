@@ -114,7 +114,7 @@ describe("sending limits", () => {
     await setup({ LIMIT_NEW_CONVERSATIONS_PER_DAY: "1", LIMIT_NEW_CONVERSATIONS_PER_DAY_TRUSTED: "3" });
     const before = await safety.safetySummary(t.ctx, actor.workspaceId);
     expect(before.limits).toMatchObject({ new_conversations_per_day: 1, trusted: false });
-    await t.ctx.db.update(schema.phoneNumbers).set({ metaMessagingLimit: "TIER_1K" }).where(eq(schema.phoneNumbers.metaPhoneNumberId, "222"));
+    await t.ctx.db.update(schema.phoneNumbers).set({ metaMessagingLimit: "TIER_2K" }).where(eq(schema.phoneNumbers.metaPhoneNumberId, "222"));
     const after = await safety.safetySummary(t.ctx, actor.workspaceId);
     expect(after.limits).toMatchObject({ new_conversations_per_day: 3, trusted: true });
     for (const n of nums(3)) await util(n);

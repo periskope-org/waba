@@ -71,16 +71,21 @@ function WorkspaceMenuItems({ me }: { me: Me }) {
         <p className="truncate text-sm font-medium text-foreground">{me.workspace.name}</p>
         <p className="text-xs font-normal text-muted-foreground">{ROLE_LINE[me.user.role]}</p>
       </DropdownMenuLabel>
-      <DropdownMenuSeparator />
-      <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Switch workspace</DropdownMenuLabel>
-      {me.workspaces.map((w) => (
-        <DropdownMenuItem key={w.id} onSelect={() => w.id !== me.workspace.id && switchTo(w.id)}>
-          <WorkspaceAvatar name={w.name} className="size-5 rounded text-[10px]" />
-          <span className="flex-1 truncate">{w.name}</span>
-          <span className="text-xs text-muted-foreground">{ROLE[w.role]}</span>
-          {w.id === me.workspace.id && <Check className="size-4" />}
-        </DropdownMenuItem>
-      ))}
+      {/* One workspace per person; the list only appears for someone invited into a second one. */}
+      {me.workspaces.length > 1 && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Switch workspace</DropdownMenuLabel>
+          {me.workspaces.map((w) => (
+            <DropdownMenuItem key={w.id} onSelect={() => w.id !== me.workspace.id && switchTo(w.id)}>
+              <WorkspaceAvatar name={w.name} className="size-5 rounded text-[10px]" />
+              <span className="flex-1 truncate">{w.name}</span>
+              <span className="text-xs text-muted-foreground">{ROLE[w.role]}</span>
+              {w.id === me.workspace.id && <Check className="size-4" />}
+            </DropdownMenuItem>
+          ))}
+        </>
+      )}
     </>
   );
 }
@@ -145,7 +150,9 @@ function NavLinks({ path, onNavigate }: { path: string; onNavigate?: () => void 
           aria-current={active ? "page" : undefined}
           className={cn(
             "flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            active ? "bg-background text-foreground shadow-card" : "text-secondary-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.05]",
+            active
+              ? "bg-background text-foreground shadow-card"
+              : "text-secondary-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.05]",
           )}
         >
           <i.icon className={cn("size-[17px] shrink-0", active ? "text-brand-ink" : "text-subtle")} strokeWidth={1.75} />

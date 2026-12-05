@@ -24,7 +24,7 @@ import * as sessions from "../core/sessions.js";
 import * as setup from "../core/setup.js";
 import * as team from "../core/team.js";
 import * as tpl from "../core/templates.js";
-import { cancelOnboardingByToken, completeOnboarding, getOnboarding, listWabas, sessionByToken, startOnboarding } from "../core/waba.js";
+import { cancelOnboardingByToken, completeOnboarding, getOnboarding, listWabas, numberAllowance, sessionByToken, startOnboarding } from "../core/waba.js";
 import * as notices from "../core/notices.js";
 import * as webhooks from "../core/webhooks.js";
 import { schema } from "../db/client.js";
@@ -441,6 +441,8 @@ export function consoleApiRouter(ctx: Ctx) {
       suggestions: suggest(nums, failing, restrictions.length > 0, st),
       notices: [...systemNotices(nums, failing, restrictions.length > 0), ...(await notices.listNotices(ctx, u.workspaceId))],
       can_connect: Boolean(ctx.cfg.META_APP_ID && ctx.cfg.META_ES_CONFIG_ID) && canManage(u.role),
+      /** Numbers this workspace may connect (disconnected ones don't count). More is Enterprise. */
+      number_allowance: await numberAllowance(ctx, u.workspaceId),
       /** For Meta's Embedded Signup, which the console opens itself (Facebook's JS SDK). */
       connect:
         ctx.cfg.META_APP_ID && ctx.cfg.META_ES_CONFIG_ID

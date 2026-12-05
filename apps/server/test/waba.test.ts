@@ -179,6 +179,23 @@ describe("onboarding", () => {
       .on("POST", /^\/666\/smb_app_data$/, (r) => ({ request_id: `req-${r.body.sync_type}` }));
   }
 
+  it("holds a workspace to its numbers (2 by default; disconnected ones don't count)", async () => {
+    const t = await makeCtx();
+    const a = await makeWorkspace(t.ctx);
+    await seedNumber(t.ctx, a.workspaceId, { wabaId: "w1", pnId: "p1" });
+    expect((await waba.startOnboarding(t.ctx, a, { mode: "cloud_api" })).url).toContain("/onboard/");
+    await seedNumber(t.ctx, a.workspaceId, { wabaId: "w2", pnId: "p2" });
+    expect(await waba.numberAllowance(t.ctx, a.workspaceId)).toEqual({ used: 2, limit: 2 });
+    await expect(waba.startOnboarding(t.ctx, a, { mode: "cloud_api" })).rejects.toMatchObject({ code: "number_limit" });
+    const { schema } = await import("../src/db/client.js");
+    const { eq } = await import("drizzle-orm");
+    await t.ctx.db.update(schema.phoneNumbers).set({ status: "disconnected" }).where(eq(schema.phoneNumbers.metaPhoneNumberId, "p2"));
+    expect((await waba.startOnboarding(t.ctx, a, { mode: "cloud_api" })).url).toContain("/onboard/");
+    await t.ctx.db.update(schema.workspaces).set({ policy: { numbers: 1 } }).where(eq(schema.workspaces.id, a.workspaceId));
+    await expect(waba.startOnboarding(t.ctx, a, { mode: "cloud_api" })).rejects.toMatchObject({ code: "number_limit" });
+    await t.close();
+  });
+
   it("says coexistence is coming soon until Meta allows it", async () => {
     const off = await makeCtx({ META_COEX_ENABLED: "false" });
     const a = await makeWorkspace(off.ctx);

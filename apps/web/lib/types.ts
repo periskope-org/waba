@@ -86,6 +86,8 @@ export type Home = {
   notices: Notice[];
   /** Meta signup is set up on this server and this person may connect numbers. */
   can_connect: boolean;
+  /** Numbers this workspace may connect; disconnected ones don't count. More is Enterprise. */
+  number_allowance: { used: number; limit: number };
   connect: ConnectConfig | null;
 };
 

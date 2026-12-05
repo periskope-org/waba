@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import { SALES_URL } from "@/lib/config";
 import { mutate } from "@/lib/mutate";
 import type { ConnectConfig } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -278,7 +279,7 @@ function Busy({ phase }: { phase: Phase }) {
   );
 }
 
-/** The button in the empty numbers table. */
+/** The button in the empty numbers card. */
 export function ConnectFirstNumber() {
   const { choose, phase } = useConnect();
   if (phase !== "idle") return <Busy phase={phase} />;
@@ -290,10 +291,16 @@ export function ConnectFirstNumber() {
   );
 }
 
-/** "Add a number" above the numbers table. */
-export function AddNumber() {
+/** "Add a number" above the numbers. At the workspace's limit it points to Enterprise instead. */
+export function AddNumber({ full }: { full?: boolean }) {
   const { choose, phase } = useConnect();
   if (phase !== "idle") return <Busy phase={phase} />;
+  if (full)
+    return (
+      <Button size="sm" variant="outline" asChild>
+        <a href={SALES_URL}>Need more numbers? Enterprise</a>
+      </Button>
+    );
   return (
     <Button size="sm" variant="outline" onClick={choose}>
       <Plus />

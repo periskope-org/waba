@@ -24,6 +24,8 @@ const Policy = z
     messages_per_minute: z.number().int().positive().nullable(),
     new_conversations_per_day: z.number().int().positive().nullable(),
     templates_per_day: z.number().int().positive().nullable(),
+    /** WhatsApp numbers the workspace may connect (Enterprise). */
+    numbers: z.number().int().positive().nullable(),
     trusted: z.boolean().nullable(),
     require_opt_in_for_marketing: z.boolean().nullable(),
   })

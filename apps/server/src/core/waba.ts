@@ -1,4 +1,4 @@
-import { and, eq, desc, ne } from "drizzle-orm";
+import { and, count, eq, desc, ne } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId, newOtp, newSecret, sha256 } from "../lib/ids.js";
@@ -10,6 +10,30 @@ import { audit, actorLabel } from "./access.js";
 
 const { onboardingSessions, whatsappAccounts, phoneNumbers } = schema;
 const ONBOARDING_TTL_MS = 24 * 3600_000;
+
+/** How many numbers the workspace may connect, and how many it has (disconnected ones don't count). */
+export async function numberAllowance(ctx: Ctx, workspaceId: string) {
+  const acct = await ctx.db.query.workspaces.findFirst({ where: eq(schema.workspaces.id, workspaceId) });
+  const n = Number((acct?.policy as Record<string, unknown> | undefined)?.numbers);
+  const limit = Number.isInteger(n) && n > 0 ? n : ctx.cfg.MAX_NUMBERS_PER_WORKSPACE;
+  const [r] = await ctx.db
+    .select({ n: count() })
+    .from(phoneNumbers)
+    .where(and(eq(phoneNumbers.workspaceId, workspaceId), ne(phoneNumbers.status, "disconnected")));
+  return { used: r?.n ?? 0, limit };
+}
+
+async function checkNumberAllowance(ctx: Ctx, workspaceId: string) {
+  const a = await numberAllowance(ctx, workspaceId);
+  if (a.used >= a.limit) {
+    throw new AppError(
+      "number_limit",
+      `This workspace already has ${a.used} of its ${a.limit} numbers.`,
+      "Disconnect a number first, or contact support@waba.cloud about Enterprise for more.",
+      409,
+    );
+  }
+}
 
 export type Mode = "cloud_api" | "coexistence";
 
@@ -32,6 +56,7 @@ export async function startOnboarding(ctx: Ctx, actor: Actor | { workspaceId: st
       409,
     );
   }
+  await checkNumberAllowance(ctx, actor.workspaceId);
   const token = newSecret("onb");
   const [s] = await ctx.db
     .insert(onboardingSessions)
@@ -138,6 +163,11 @@ export async function completeOnboarding(
   const s = await sessionByToken(ctx, token);
   if (!s) throw new AppError("not_found", "Unknown onboarding link", undefined, 404);
   if (s.status !== "pending") throw new AppError("invalid_state", `This onboarding is already ${s.status}.`);
+  // Two signups started side by side can't take a workspace past its numbers; reconnecting one it has is fine.
+  const known = await ctx.db.query.phoneNumbers.findFirst({
+    where: and(eq(phoneNumbers.workspaceId, s.workspaceId), eq(phoneNumbers.metaPhoneNumberId, input.phoneNumberId)),
+  });
+  if (!known) await checkNumberAllowance(ctx, s.workspaceId);
 
   const steps = [...s.steps];
   const step = async (name: string, ok: boolean, detail?: string) => {
