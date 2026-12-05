@@ -236,9 +236,15 @@ export class Graph {
       { body: { messaging_product: "whatsapp", ...body } },
     );
   }
-  markRead(pnId: string, token: string, wamid: string, typing = false) {
+  markRead(pnId: string, token: string, wamid: string, typing = false, messagingAccountId?: string) {
     return this.call<{ success: boolean }>("POST", `/${pnId}/messages`, token, {
-      body: { messaging_product: "whatsapp", status: "read", message_id: wamid, ...(typing ? { typing_indicator: { type: "text" } } : {}) },
+      body: {
+        messaging_product: "whatsapp",
+        ...(messagingAccountId ? { messaging_account_id: messagingAccountId } : {}),
+        status: "read",
+        message_id: wamid,
+        ...(typing ? { typing_indicator: { type: "text" } } : {}),
+      },
     });
   }
   uploadMedia(pnId: string, token: string, file: Blob, filename: string, mimeType: string) {

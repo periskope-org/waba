@@ -70,6 +70,8 @@ describe("broadcasts", () => {
     const sent = t.meta.called("POST", /messages$/);
     expect(sent).toHaveLength(120);
     expect(sent[0]!.body.template.components[0].parameters[0].text).toBe("Name 0");
+    // Names our Messaging account, so Meta bills it and not another app's account on the same number.
+    expect(sent[0]!.body.messaging_account_id).toMatch(/\S/);
     const types = (await pollEvents(t.ctx, actor.workspaceId, { types: ["broadcast.*"] })).events.map((e) => e.type);
     expect(types).toEqual(["broadcast.started", "broadcast.test_completed", "broadcast.completed"]);
   });
