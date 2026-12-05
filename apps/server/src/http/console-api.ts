@@ -24,7 +24,8 @@ import * as sessions from "../core/sessions.js";
 import * as setup from "../core/setup.js";
 import * as team from "../core/team.js";
 import * as tpl from "../core/templates.js";
-import { cancelOnboardingByToken, completeOnboarding, getOnboarding, listWabas, numberAllowance, sessionByToken, startOnboarding } from "../core/waba.js";
+import { cancelOnboardingByToken, completeOnboarding, getOnboarding, listWabas, numberAllowance, registerPhone, sessionByToken, startOnboarding } from "../core/waba.js";
+import { actorFor } from "../core/agent.js";
 import * as notices from "../core/notices.js";
 import * as webhooks from "../core/webhooks.js";
 import { schema } from "../db/client.js";
@@ -121,6 +122,8 @@ const numberOut = (n: Overview) => ({
   messaging_limit: n.metaMessagingLimit,
   name_status: n.metaNameStatus,
   marketing_paused_reason: n.marketingPausedReason,
+  /** Cloud API numbers we hold the two-step PIN for. False means it still needs registering (often: enter the PIN it already has). */
+  registered: n.mode === "coexistence" || !!n.pinSealed,
   waba: n.waba ? { id: n.waba.metaWabaId, name: n.waba.name } : null,
   sent_24h: n.sent24h,
   received_24h: n.received24h,
@@ -533,6 +536,14 @@ export function consoleApiRouter(ctx: Ctx) {
       },
       recent_messages: recent.map(messageOut),
     });
+  });
+
+  /** Register a Cloud API number with the two-step PIN it already has (switching from another app or provider). */
+  r.post("/numbers/:id/register", async (req, res) => {
+    const u = userOf(res);
+    adminOnly(u);
+    const { pin } = z.object({ pin: z.string().regex(/^\d{6}$/, "The PIN is 6 digits.") }).parse(req.body ?? {});
+    res.json(await registerPhone(ctx, actorFor(u), String(req.params.id), pin));
   });
 
   // ── Chats ──

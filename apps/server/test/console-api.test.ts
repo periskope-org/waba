@@ -79,6 +79,24 @@ describe("console API auth", () => {
   });
 });
 
+describe("registering a number with its existing PIN", () => {
+  it("POST /numbers/:id/register takes a 6-digit PIN and flips registered", async () => {
+    await seedNumber(t.ctx, actor.workspaceId);
+    // As if it came from another app: we don't hold its PIN.
+    const { schema } = await import("../src/db/client.js");
+    await t.ctx.db.update(schema.phoneNumbers).set({ pinSealed: null });
+    t.meta.on("POST", /^\/222\/register$/, (r) => (r.body.pin === "135790" ? { success: true } : { $status: 400, error: { message: "Two step verification PIN Mismatch", code: 133005 } }));
+    const num = async () => (await (await get("/numbers/222")).json()).number;
+    expect(await num()).toMatchObject({ registered: false });
+    expect((await send("POST", "/numbers/222/register", { pin: "12ab" })).status).toBe(400);
+    const wrong = await send("POST", "/numbers/222/register", { pin: "111111" });
+    expect(wrong.status).toBe(400);
+    expect((await wrong.json()).error.code).toBe("pin_mismatch");
+    expect((await send("POST", "/numbers/222/register", { pin: "135790" })).status).toBe(200);
+    expect(await num()).toMatchObject({ registered: true });
+  });
+});
+
 describe("console API reads", () => {
   it("GET /me", async () => {
     const r = await get("/me");

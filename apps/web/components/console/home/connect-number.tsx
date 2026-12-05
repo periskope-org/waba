@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import { RegisterPin } from "@/components/console/register-pin";
 import { SALES_URL } from "@/lib/config";
 import { mutate } from "@/lib/mutate";
 import type { ConnectConfig } from "@/lib/types";
@@ -42,6 +43,7 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
   const [ready, setReady] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [choosing, setChoosing] = useState(false);
+  const [pinFor, setPinFor] = useState<string | null>(null);
   const run = useRef<{ started?: Promise<Started | null>; code?: string; signup?: Signup; done?: boolean }>({});
 
   useEffect(() => {
@@ -61,7 +63,7 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
     r.done = true;
     setPhase("connecting");
     try {
-      await mutate("POST", "/onboarding/complete", {
+      const res = await mutate<{ needs_pin?: boolean; phone_number_id?: string }>("POST", "/onboarding/complete", {
         token: s.token,
         code: r.code,
         event: r.signup.event,
@@ -69,8 +71,10 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
         phone_number_id: r.signup.phone_number_id,
         business_id: r.signup.business_id,
       });
-      toast.success("Your number is connected.");
       router.refresh();
+      // Already on the Cloud API elsewhere: it keeps its PIN, so ask for it before calling it connected.
+      if (res.needs_pin && res.phone_number_id) setPinFor(res.phone_number_id);
+      else toast.success("Your number is connected.");
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -167,6 +171,17 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
       {config && <Script src="https://connect.facebook.net/en_US/sdk.js" strategy="afterInteractive" crossOrigin="anonymous" />}
       {children}
       <ChooseKind open={choosing} onOpenChange={setChoosing} onPick={start} coexistence={config?.coexistence ?? false} />
+      <Dialog open={!!pinFor} onOpenChange={(o) => !o && setPinFor(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>One more step: this number&rsquo;s PIN</DialogTitle>
+            <DialogDescription>
+              It&rsquo;s already on the WhatsApp Cloud API, so it has a two-step verification PIN. Enter it to finish connecting. You can also do this later from the number&rsquo;s page.
+            </DialogDescription>
+          </DialogHeader>
+          {pinFor && <RegisterPin phoneNumberId={pinFor} onDone={() => setPinFor(null)} autoFocus />}
+        </DialogContent>
+      </Dialog>
     </Ctx.Provider>
   );
 }
@@ -181,14 +196,14 @@ const KINDS: { mode: Mode; icon: typeof Cloud; title: string; tag: string; point
   {
     mode: "cloud_api",
     icon: Cloud,
-    title: "A new number",
-    tag: "WhatsApp Cloud API",
+    title: "A Cloud API number",
+    tag: "New, or moving from another provider",
     points: [
-      "A number that isn't on WhatsApp or the WhatsApp Business app",
-      "Runs only through waba.cloud: your AI, API and broadcasts",
+      "A new number that isn't on WhatsApp or the WhatsApp Business app",
+      "Or one already on the Cloud API, from your own app or another provider",
       "Highest sending speed",
     ],
-    youll: "Verify the number with a code by SMS or call.",
+    youll: "New numbers verify with a code by SMS or call. Numbers already on the Cloud API need their two-step PIN.",
   },
   {
     mode: "coexistence",

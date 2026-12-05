@@ -9,6 +9,7 @@ type Tone = "ok" | "warn" | "bad" | "info" | "muted";
 /** One word for how a number is doing: its connection first, then Meta's quality rating, then paused marketing. */
 export function health(n: NumberRow): [Tone, string] {
   if (n.status !== "connected" && n.status !== "active") return numberStatus(n.status);
+  if (n.mode === "cloud_api" && n.registered === false) return ["warn", "Needs PIN"];
   if (n.quality_rating === "RED") return ["bad", "Quality low"];
   if (n.quality_rating === "YELLOW") return ["warn", "Quality medium"];
   if (n.marketing_paused_reason) return ["warn", "Marketing paused"];

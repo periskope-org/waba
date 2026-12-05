@@ -234,6 +234,7 @@ export async function completeOnboarding(
     await step("phone_saved", true, pn.display_phone_number);
 
     const warnings: string[] = [];
+    let needsPin = false;
     if (mode === "cloud_api") {
       const pin = newOtp(6);
       try {
@@ -242,8 +243,15 @@ export async function completeOnboarding(
         await step("phone_registered", true);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        warnings.push(`Number not registered yet: ${msg}. Call phone_request_code / phone_verify_code, then phone_register.`);
-        await step("phone_registered", false, msg);
+        // A number already on the Cloud API elsewhere (the business's own app, another provider) keeps its two-step
+        // PIN. That's expected when switching: the number works, it just needs that PIN to register with us.
+        needsPin = e instanceof MetaApiError && e.meta.code === 133005;
+        warnings.push(
+          needsPin
+            ? "This number already has a two-step verification PIN. Enter it to finish connecting (phone_register with pin)."
+            : `Number not registered yet: ${msg}. Call phone_request_code / phone_verify_code, then phone_register.`,
+        );
+        await step(needsPin ? "phone_needs_pin" : "phone_registered", false, msg);
       }
     } else {
       const sync: Record<string, unknown> = { started_at: ctx.now().toISOString(), deadline: new Date(ctx.now().getTime() + 24 * 3600_000).toISOString() };
@@ -275,7 +283,7 @@ export async function completeOnboarding(
       dedupeKey: `onboarding:${s.id}`,
       data: { onboarding_id: s.id, mode, display_phone_number: pn.display_phone_number, verified_name: pn.verified_name, warnings },
     });
-    return { ok: true, mode, warnings };
+    return { ok: true, mode, warnings, needs_pin: needsPin, phone_number_id: input.phoneNumberId };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     steps.push({ at: ctx.now().toISOString(), step: "failed", ok: false, detail: msg });
@@ -452,7 +460,19 @@ export async function registerPhone(ctx: Ctx, actor: Actor, phoneNumberId: strin
   }
   const usePin = pin ?? (phone.pinSealed ? ctx.sealer.open(phone.pinSealed) : newOtp(6));
   if (!/^\d{6}$/.test(usePin)) throw new AppError("invalid_pin", "PIN must be 6 digits.");
-  await ctx.graph.register(phoneNumberId, token, usePin);
+  try {
+    await ctx.graph.register(phoneNumberId, token, usePin);
+  } catch (e) {
+    if (e instanceof MetaApiError && e.meta.code === 133005) {
+      throw new AppError(
+        "pin_mismatch",
+        "That isn't this number's two-step verification PIN.",
+        "Check the PIN with whoever set it up. If nobody has it, turn off two-step verification for the number in WhatsApp Manager, then try again without a PIN.",
+        400,
+      );
+    }
+    throw e;
+  }
   await ctx.db.update(phoneNumbers).set({ pinSealed: ctx.sealer.seal(usePin), updatedAt: ctx.now() }).where(eq(phoneNumbers.id, phone.id));
   await audit(ctx, actor.workspaceId, actorLabel(actor), "phone.registered", phoneNumberId);
   return { registered: true, two_step_pin_set: true, note: "We store the two-step verification PIN encrypted; you can retrieve it with phone_get_pin if the human needs it." };
