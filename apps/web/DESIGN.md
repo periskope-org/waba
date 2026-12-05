@@ -1,11 +1,18 @@
 # waba.cloud web design rules
 
+> The design system (tokens, type, motion, components, cards) is in **DESIGN-SYSTEM.md** and shown at `/design`.
+> New work follows it; the rules below describe the console and site as they are until they move over.
+
 These rules are for the console (`app/app`). It uses one component library: **shadcn/ui** (`components/ui`, style
 `radix-nova`). Add components with `npx shadcn@latest add <name>`. Don't hand-roll a control that exists there.
 
 The public site (home, docs, status, sign-in: `app/(site)`) keeps the original waba.cloud design. Its CSS, markup and
 scripts live in `lib/site` as they were on the server-rendered site, and `<LegacyPage>` renders them unchanged. Edit
 them there; don't rebuild those pages with shadcn.
+
+The docs (`/docs`, `/setup`, `/cookbook`, `/docs/api`) are on the design system (DESIGN-SYSTEM.md): `app/(docs)`
+with `components/docs` (shell, markdown renderer) and `components/ds`. Content comes from the API server (markdown,
+plus `/docs/reference.json` for the sidebar, cookbook index and API pages), so agents read the same text.
 
 ## Look
 - Ink and paper: neutral shadcn tokens, Geist, light and dark mode via `next-themes`.
