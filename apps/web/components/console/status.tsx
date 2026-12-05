@@ -25,8 +25,8 @@ export function StatusChip({ tone, children, className }: { tone: Tone; children
 /** A dot and a word. Status never relies on colour alone. */
 export function StatusDot({ tone, children, className }: { tone: Tone; children: React.ReactNode; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5", className)}>
-      <span className={cn("size-1.5 shrink-0 rounded-full", DOT[tone])} />
+    <span className={cn("whitespace-nowrap", className)}>
+      <span className={cn("mr-1.5 inline-block size-1.5 rounded-full align-middle", DOT[tone])} />
       {children}
     </span>
   );

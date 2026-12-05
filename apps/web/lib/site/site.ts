@@ -4,7 +4,7 @@
  * resulting document with <LegacyPage>. Markdown content comes from the API server.
  */
 import { LOGOS } from "./logos";
-import { esc, REPO, MARK, headCommon, THEME_CSS, THEME_TOGGLE, THEME_JS, THEME_IS_LIGHT_JS } from "./theme";
+import { esc, REPO, MARK, GOOGLE, SERIF, headCommon, THEME_CSS, THEME_TOGGLE, THEME_JS, THEME_IS_LIGHT_JS } from "./theme";
 import { SITE_URL } from "@/lib/config";
 
 /** The one-prompt setup: people paste it into their AI, which reads /setup.md and walks them through. */
@@ -163,12 +163,13 @@ footer{border-top:1px solid var(--line);margin-top:140px}
 footer .wrap{display:grid;grid-template-columns:1.6fr repeat(3,1fr);gap:32px;padding-top:48px;padding-bottom:48px;font-size:14px}
 footer h4{margin:0 0 14px;font-size:13px;font-weight:500;color:var(--ink)}footer .col a{display:block;color:var(--muted);margin:0 0 10px}footer .col a:hover{color:var(--ink)}
 footer p{color:var(--muted);margin:14px 0 0;font-size:13px;max-width:280px}
+footer .by{display:inline-flex;align-items:center;gap:6px;margin-top:16px;color:var(--muted);font-size:13px}footer .by:hover{color:var(--ink)}footer .by img{border-radius:50%;margin-left:2px}
 footer .legal{grid-column:1/-1;border-top:1px solid var(--line);padding-top:24px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 #ld{width:min(400px,calc(100vw - 32px));padding:28px;border:1px solid var(--line2);border-radius:20px;background:var(--bg);color:var(--ink);box-shadow:0 30px 80px -20px #0008}
 #ld::backdrop{background:#0006;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 #ld .mark{width:36px;height:36px;margin-bottom:14px}#ld h3{margin:0 0 6px;font-size:20px;font-weight:600;letter-spacing:-.02em}.lsub{margin:0 0 20px;color:var(--ink2);font-size:14px}
 #ld form{display:grid;gap:10px}#ld input{height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line2);background:var(--bg1);color:var(--ink);font:inherit;font-size:15px}#ld input:focus{outline:2px solid #25d36666;outline-offset:1px}
-#ld .btn{justify-content:center;width:100%}.lotp{letter-spacing:.4em;font-family:"Geist Mono",monospace;text-align:center}
+#ld .btn{justify-content:center;width:100%}#ld .lgg{gap:10px}#ld .lgg svg{width:18px;height:18px;flex:none}.lotp{letter-spacing:.4em;font-family:"Geist Mono",monospace;text-align:center}
 .lor{display:flex;align-items:center;gap:10px;margin:14px 0;color:var(--muted);font-size:12px}.lor::before,.lor::after{content:"";flex:1;height:1px;background:var(--line)}
 .lerr{margin:0;min-height:1em;color:#dc2626;font-size:13px}.lerr:empty{display:none}
 .lx{position:absolute;top:14px;right:16px;border:0;background:none;font-size:22px;line-height:1;color:var(--muted);cursor:pointer}.lx:hover{color:var(--ink)}
@@ -186,7 +187,7 @@ export const nav = () => `<nav id="nav"><div class="wrap">
 /** Sign-in overlay, opened by the nav's Log in button. /login stays as the no-JavaScript fallback. */
 const LOGIN_DIALOG = `<dialog id="ld" aria-labelledby="ldt"><button class="lx" type="button" aria-label="Close">×</button>
 <div class="ls" id="lse">${MARK}<h3 id="ldt">Log in to waba.cloud</h3><p class="lsub">Use your work email. New here? This sets up your workspace.</p>
-<a class="btn lg lgg" id="lgg" href="/login/google?next=/app" hidden>Continue with Google</a><div class="lor" id="lor" hidden><span>or</span></div>
+<a class="btn lg lgg" id="lgg" href="/login/google?next=/app" hidden>${GOOGLE}Continue with Google</a><div class="lor" id="lor" hidden><span>or</span></div>
 <form id="lfe" novalidate><input name="email" type="email" autocomplete="email" required placeholder="you@company.com" aria-label="Email"><input name="invite" id="linv" autocomplete="off" placeholder="Invite code (new workspaces only)" aria-label="Invite code" hidden><button class="btn light lg">Email me a code</button><p class="lerr" role="alert"></p></form></div>
 <div class="ls" id="lsc" hidden><h3>Check your email</h3><p class="lsub">We sent a 6-digit code to <b id="lem"></b>. It expires in 15 minutes.</p>
 <form id="lfc" novalidate><input class="lotp" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required placeholder="123456" aria-label="Code"><button class="btn light lg">Continue</button><p class="lerr" role="alert"></p></form>
@@ -194,11 +195,11 @@ const LOGIN_DIALOG = `<dialog id="ld" aria-labelledby="ldt"><button class="lx" t
 <p class="lagent">Working with an AI agent? Ask it to open the console for you. It can sign you in with a link.</p></dialog>`;
 
 export const footer = () => `${LOGIN_DIALOG}<footer><div class="wrap">
-<div><a class="brand" href="/">${MARK}waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p></div>
+<div><a class="brand" href="/">${MARK}waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p><a class="by" href="https://periskope.app">Built by <img src="/brand/periskope.svg" alt="" width="18" height="18">Periskope</a></div>
 <div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
 <div class="col"><h4>Developers</h4><a href="/docs">Docs</a><a href="/docs/api">API reference</a><a href="/setup">Setup guide</a><a href="/cookbook">Cookbooks</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
 <div class="col"><h4>Company</h4><a href="/status">Status</a><a href="mailto:support@waba.cloud">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
-<div class="legal"><span>© 2026 Hashlabs Holdings Inc. Open source under the AGPL-3.0.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
+<div class="legal"><span>© 2026 Hashlabs Holdings Inc. and Hashlabs India Private Limited.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
 </div></footer>`;
 
 export const NAV_JS = `${THEME_JS}
@@ -334,13 +335,13 @@ export function homePage() {
     ["Grok", LOGOS.grok, `https://grok.com/?q=${q}`],
   ];
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
-  return `<!doctype html><html lang="en"><head>${headCommon("waba.cloud · WhatsApp Cloud API for developers", "All the tools for your agent to run WhatsApp Business APIs. Fully free to use (you pay Meta directly, with no markup).")}
+  return `<!doctype html><html lang="en"><head>${headCommon("waba.cloud · WhatsApp Cloud API for developers", "All the tools for your agent to run WhatsApp Business APIs. Fully free to use (you pay Meta directly, with no markup).")}${SERIF}
 <link rel="alternate" type="text/markdown" href="/index.md">
 <link rel="preload" href="/globe.json" as="fetch" crossorigin>
 <style>${BASE_CSS}
 .hero{position:relative;display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:16px;min-height:min(680px,calc(100vh - 64px));padding:20px 0 0}
 .hero::before{content:"";position:absolute;inset:-64px -50vw 0;background:radial-gradient(50% 55% at 76% 48%,var(--hero-glow),transparent 70%);pointer-events:none;z-index:-1}
-h1{font-weight:600;font-size:clamp(40px,4.8vw,66px);line-height:1.02;letter-spacing:-.045em;margin:0 0 22px;background:linear-gradient(180deg,var(--hl-grad));-webkit-background-clip:text;background-clip:text;color:transparent}
+h1{font-family:Newsreader,Georgia,serif;font-weight:400;font-size:clamp(44px,5.2vw,72px);line-height:1.04;letter-spacing:-.025em;margin:0 0 22px;background:linear-gradient(180deg,var(--hl-grad));-webkit-background-clip:text;background-clip:text;color:transparent}
 .lede{font-size:18px;color:var(--ink2);max-width:470px;margin:0 0 34px;line-height:1.55}.lede b{color:var(--ink);font-weight:500}
 .cta{display:flex;flex-wrap:wrap;gap:12px}
 .viz{position:relative;aspect-ratio:1/1;max-height:640px;width:100%}

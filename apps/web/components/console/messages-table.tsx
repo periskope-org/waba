@@ -21,8 +21,12 @@ export function MessagesTable({ messages, footer }: { messages: Message[]; foote
           {messages.map((m) => (
             <LinkRow key={m.id} href={`/app/logs/messages/${m.id}`}>
               <TableCell className="pl-4">
-                <span className="inline-flex items-center gap-2 font-mono text-xs">
-                  {m.direction === "in" ? <ArrowDownLeft className="size-3.5 text-muted-foreground" aria-label="Received" /> : <ArrowUpRight className="size-3.5" aria-label="Sent" />}
+                <span className="whitespace-nowrap tabular-nums">
+                  {m.direction === "in" ? (
+                    <ArrowDownLeft className="mr-2 inline-block size-3.5 align-[-2px] text-muted-foreground" aria-label="Received" />
+                  ) : (
+                    <ArrowUpRight className="mr-2 inline-block size-3.5 align-[-2px]" aria-label="Sent" />
+                  )}
                   {m.contact}
                 </span>
               </TableCell>

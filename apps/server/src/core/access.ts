@@ -20,6 +20,10 @@ export function scopesForRole(role: string): Scope[] {
 
 const normEmail = (e: string) => e.trim().toLowerCase();
 
+/** Meta's App Review reviewers can't read our email, so this one address signs in with a fixed code. */
+const REVIEW_EMAIL = "meta-review@waba.cloud";
+const REVIEW_CODE = "123456";
+
 /**
  * Step 1 of signup or login. Emails a 6-digit code to the human. Same response whether or not the
  * email exists, so this can't be used to enumerate workspaces.
@@ -39,7 +43,8 @@ export async function startEmailChallenge(
     .where(and(eq(loginCodes.email, email), gt(loginCodes.createdAt, new Date(ctx.now().getTime() - CODE_TTL_MS))));
   if (recent.length >= 5) throw new AppError("rate_limited", "Too many codes requested for this email.", "Wait 15 minutes, then try again.", 429);
 
-  const code = newOtp();
+  const fixed = email === REVIEW_EMAIL;
+  const code = fixed ? REVIEW_CODE : newOtp();
   const id = newId("code");
   await ctx.db.insert(loginCodes).values({
     id,
@@ -55,7 +60,7 @@ export async function startEmailChallenge(
   const text = isNew
     ? `Your code to create a ${ctx.cfg.SERVICE_NAME} account is ${code}.\n\nAn AI agent or app requested this on your behalf. Only share this code with an agent you trust. It expires in 15 minutes.`
     : `Your ${ctx.cfg.SERVICE_NAME} sign-in code is ${code}.\n\nOnly share this code with an agent you trust. It expires in 15 minutes.`;
-  await ctx.mailer.send(email, subject, text);
+  if (!fixed) await ctx.mailer.send(email, subject, text);
   return { challengeId: id, email, expiresInSeconds: CODE_TTL_MS / 1000 };
 }
 
