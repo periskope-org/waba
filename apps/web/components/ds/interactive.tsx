@@ -1,7 +1,7 @@
 "use client";
 
 /** The design system's interactive parts: segmented control, theme switch, toast demo, motion lab, flow diagram. */
-import { Bot, Moon, Server, Sun } from "lucide-react";
+import { Bot, Moon, Search, Server, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import * as React from "react";
 import { toast } from "sonner";
@@ -152,20 +152,58 @@ export function FlowDiagram() {
   );
 }
 
-/** The sidebar of a long page, with the section you're reading highlighted as you scroll. */
-export function ScrollSpyNav({ sections }: { sections: NavSection[] }) {
-  const [current, setCurrent] = React.useState("");
+/**
+ * A sidebar nav with a filter on top. With `spy`, the item for the section you're reading lights up as you
+ * scroll (for one long page); otherwise `current` is the page's path. Press / to jump to the filter.
+ */
+export function SidebarNav({ sections, current = "", spy }: { sections: NavSection[]; current?: string; spy?: boolean }) {
+  const [active, setActive] = React.useState(current);
+  const [q, setQ] = React.useState("");
+  const input = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => {
-    const ids = sections.flatMap((s) => s.items.map((i) => i.href.slice(1)));
-    const els = ids.map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "/" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault();
+        input.current?.focus();
+      }
+    };
+    addEventListener("keydown", onKey);
+    if (!spy) return () => removeEventListener("keydown", onKey);
+    const els = sections.flatMap((s) => s.items.map((i) => document.getElementById(i.href.slice(1)))).filter((e): e is HTMLElement => !!e);
     const onScroll = () => {
       let cur = "";
       for (const e of els) if (e.getBoundingClientRect().top < 140) cur = e.id;
-      setCurrent(cur ? `#${cur}` : "");
+      setActive(cur ? `#${cur}` : "");
     };
     addEventListener("scroll", onScroll, { passive: true });
     onScroll();
-    return () => removeEventListener("scroll", onScroll);
-  }, [sections]);
-  return <SideNav sections={sections} current={current} />;
+    return () => {
+      removeEventListener("keydown", onKey);
+      removeEventListener("scroll", onScroll);
+    };
+  }, [sections, spy]);
+  const needle = q.trim().toLowerCase();
+  const shown = needle
+    ? sections.map((s) => ({ ...s, items: s.items.filter((i) => i.label.toLowerCase().includes(needle) || s.title?.toLowerCase().includes(needle)) })).filter((s) => s.items.length)
+    : sections;
+  return (
+    <>
+      <div className="sticky top-0 z-10 bg-background px-0.5 pt-1 pb-4">
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-4" />
+          <input
+            ref={input}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && (setQ(""), e.currentTarget.blur())}
+            placeholder="Filter"
+            aria-label="Filter the navigation"
+            className="h-8 w-full rounded-control bg-surface-2 pr-8 pl-8 text-ui text-ink outline-none transition-[box-shadow,background-color] duration-120 placeholder:text-ink-4 focus:bg-background focus:ring-1 focus:ring-line-strong"
+          />
+          <kbd className="pointer-events-none absolute top-1/2 right-2 flex h-4.5 min-w-4.5 -translate-y-1/2 items-center justify-center rounded-[4px] border border-line-strong px-1 text-[10.5px] text-ink-3">/</kbd>
+        </div>
+      </div>
+      {shown.length ? <SideNav sections={shown} current={spy ? active : current} /> : <p className="px-2 text-small text-ink-4">Nothing matches “{q}”.</p>}
+    </>
+  );
 }

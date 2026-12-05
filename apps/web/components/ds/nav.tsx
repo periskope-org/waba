@@ -11,11 +11,11 @@ export type NavSection = { title?: string; items: NavItem[] };
 
 export function SideNav({ sections, current, className }: { sections: NavSection[]; current: string; className?: string }) {
   return (
-    <nav className={cn("space-y-5 text-ui", className)}>
+    <nav className={cn("space-y-6 text-ui", className)}>
       {sections.map((s, i) => (
         <div key={s.title ?? i}>
-          {s.title && <p className="mb-1 px-2 text-eyebrow text-ink-3">{s.title}</p>}
-          <ul className="space-y-px">
+          {s.title && <p className="mb-1.5 px-2 text-caption font-medium text-ink-3">{s.title}</p>}
+          <ul className="space-y-0.5">
             {s.items.map((it) => (
               <SideNavItem key={it.href} item={it} current={current} />
             ))}
@@ -35,15 +35,15 @@ function SideNavItem({ item, current }: { item: NavItem; current: string }) {
         href={item.href}
         aria-current={on ? "page" : undefined}
         className={cn(
-          "flex h-7.5 items-center gap-2 rounded-[7px] px-2 transition-colors duration-120 ease-snappy [&_svg]:size-4 [&_svg]:shrink-0",
-          on ? "bg-surface-3 font-medium text-ink [&_svg]:text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink [&_svg]:text-ink-3",
+          "flex h-7 items-center gap-2.5 rounded-[7px] px-2 transition-colors duration-120 ease-snappy [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:transition-colors",
+          on ? "bg-surface-3 font-medium text-ink [&_svg]:text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink [&_svg]:text-ink-3 hover:[&_svg]:text-ink-2",
         )}
       >
         {item.icon}
         <span className="truncate">{item.label}</span>
       </Link>
       {open && item.children && (
-        <ul className="my-1 ml-4 space-y-px border-l border-line pl-2">
+        <ul className="my-1 ml-[15px] space-y-0.5 border-l border-line pl-2.5">
           {item.children.map((c) => (
             <li key={c.href}>
               <Link href={c.href} className={cn("block rounded-[6px] px-2 py-1 text-small transition-colors duration-120", c.href === current ? "font-medium text-ink" : "text-ink-3 hover:text-ink")}>
@@ -90,19 +90,44 @@ export function Toc({ items, current }: { items: { id: string; label: string; de
 
 export function Crumbs({ items }: { items: { href?: string; label: string }[] }) {
   return (
-    <nav className="flex flex-wrap items-center gap-1.5 text-small text-ink-3">
+    <nav className="flex min-w-0 items-center gap-1.5 overflow-hidden text-small whitespace-nowrap text-ink-3">
       {items.map((c, i) => (
         <React.Fragment key={c.label}>
           {i > 0 && <span className="text-ink-4">/</span>}
           {c.href ? (
-            <Link href={c.href} className="hover:text-ink">
+            <Link href={c.href} className="shrink-0 hover:text-ink max-sm:[&:not(:last-of-type)]:hidden">
               {c.label}
             </Link>
           ) : (
-            <span className="text-ink">{c.label}</span>
+            <span className="truncate text-ink">{c.label}</span>
           )}
         </React.Fragment>
       ))}
     </nav>
+  );
+}
+
+/**
+ * The left column (Linear docs): brand row on top, the nav in a scrolling middle that fades at its edges, and a
+ * few links pinned at the bottom. `nav` is usually a SidebarNav (filterable, follows the page).
+ */
+export function SidebarShell({ brand, nav, footer, className }: { brand: React.ReactNode; nav: React.ReactNode; footer?: { href: string; label: string; icon: React.ReactNode }[]; className?: string }) {
+  return (
+    <div className={cn("flex h-full flex-col", className)}>
+      <div className="flex h-14 shrink-0 items-center px-4">{brand}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6 [mask-image:linear-gradient(to_bottom,transparent,black_12px,black_calc(100%-24px),transparent)]">{nav}</div>
+      {footer && (
+        <ul className="shrink-0 space-y-0.5 border-t border-line p-2 text-ui">
+          {footer.map((f) => (
+            <li key={f.href}>
+              <a href={f.href} className="flex h-7 items-center gap-2.5 rounded-[7px] px-2 text-ink-2 transition-colors duration-120 hover:bg-surface-2 hover:text-ink [&_svg]:size-4 [&_svg]:text-ink-3">
+                {f.icon}
+                {f.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

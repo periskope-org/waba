@@ -1,10 +1,10 @@
-import { BookOpen, Bot, Boxes, Braces, Cable, FileText, KeyRound, MessageSquareText, Phone, Plug, Rocket, Search, ShieldCheck, Webhook } from "lucide-react";
+import { Activity, BookOpen, Bot, Boxes, Braces, Cable, CircleDot, CodeXml, Compass, FileCode2, FileText, GitBranch, Hand, Layers, LayoutGrid, MousePointerClick, Palette, PanelLeft, Ruler, Sparkles, TextCursorInput, Type, KeyRound, MessageSquareText, Phone, Plug, Rocket, Search, ShieldCheck, Webhook } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 import { ActionCard, Callout, Card, EmptyCard, FeatureCard, LinkCard, LiveCard, PathCard, PricingCard, QuickstartCard, RowCard, StatCard, TimelineRow } from "@/components/ds/cards";
 import { CodeBlock } from "@/components/ds/code";
-import { FlowDiagram, MotionLab, PressDemo, ScrollSpyNav, SegmentedDemo, ThemeSwitch, ToastDemo } from "@/components/ds/interactive";
-import { Crumbs, SideNav, Toc, TopTabs, type NavSection } from "@/components/ds/nav";
+import { FlowDiagram, MotionLab, PressDemo, SidebarNav, SegmentedDemo, ThemeSwitch, ToastDemo } from "@/components/ds/interactive";
+import { Crumbs, SideNav, SidebarShell, Toc, TopTabs, type NavSection } from "@/components/ds/nav";
 import { Badge, Button, Input, Kbd, StatusBadge } from "@/components/ds/primitives";
 import { AnimatedShinyText } from "@/components/ui/animated-shiny-text";
 import { BorderBeam } from "@/components/ui/border-beam";
@@ -17,26 +17,26 @@ export const metadata = { title: "Design system" };
 
 const SECTIONS: NavSection[] = [
   { title: "Foundations", items: [
-    { href: "#principles", label: "Principles" },
-    { href: "#color", label: "Color" },
-    { href: "#type", label: "Typography" },
-    { href: "#space", label: "Spacing and radius" },
-    { href: "#surfaces", label: "Surfaces and depth" },
-    { href: "#motion", label: "Motion" },
-    { href: "#feel", label: "Feel" },
+    { href: "#principles", icon: <Compass />, label: "Principles" },
+    { href: "#color", icon: <Palette />, label: "Color" },
+    { href: "#type", icon: <Type />, label: "Typography" },
+    { href: "#space", icon: <Ruler />, label: "Spacing and radius" },
+    { href: "#surfaces", icon: <Layers />, label: "Surfaces and depth" },
+    { href: "#motion", icon: <Activity />, label: "Motion" },
+    { href: "#feel", icon: <Hand />, label: "Feel" },
   ] },
   { title: "Components", items: [
-    { href: "#buttons", label: "Buttons" },
-    { href: "#controls", label: "Inputs and controls" },
-    { href: "#status", label: "Status and badges" },
-    { href: "#code", label: "Code" },
-    { href: "#navigation", label: "Navigation" },
+    { href: "#buttons", icon: <MousePointerClick />, label: "Buttons" },
+    { href: "#controls", icon: <TextCursorInput />, label: "Inputs and controls" },
+    { href: "#status", icon: <CircleDot />, label: "Status and badges" },
+    { href: "#code", icon: <CodeXml />, label: "Code" },
+    { href: "#navigation", icon: <PanelLeft />, label: "Navigation" },
   ] },
   { title: "Cards", items: [
-    { href: "#cards", label: "Card patterns" },
-    { href: "#magic", label: "Magic UI" },
+    { href: "#cards", icon: <LayoutGrid />, label: "Card patterns" },
+    { href: "#magic", icon: <Sparkles />, label: "Magic UI" },
   ] },
-  { title: "Patterns", items: [{ href: "#page", label: "A docs page" }] },
+  { title: "Patterns", items: [{ href: "#page", icon: <FileText />, label: "A docs page" }] },
 ];
 
 const CURL = `curl https://mcp.waba.cloud/v1/message_send \\
@@ -47,13 +47,11 @@ const CURL = `curl https://mcp.waba.cloud/v1/message_send \\
   "message": { "type": "text", "text": "Your order has shipped." },
   "idempotency_key": "order-1042-shipped"
 }'`;
-const NODE = `import { Waba } from "@waba/sdk";
-const waba = new Waba(process.env.WABA_API_KEY);
-
-// Replies are free inside the 24-hour window.
-await waba.message_send({
-  to: "+14155550123",
-  message: { type: "text", text: "Your order has shipped." },
+const NODE = `const res = await fetch("https://mcp.waba.cloud/v1/message_send", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.WABA_API_KEY}\`, "Content-Type": "application/json" },
+  // Replies are free inside the 24-hour window.
+  body: JSON.stringify({ to: "+14155550123", message: { type: "text", text: "Your order has shipped." } }),
 });`;
 
 // ───────────────────────── page building blocks ─────────────────────────
@@ -172,8 +170,16 @@ export default function DesignSystemPage() {
       </header>
 
       <div className="grid lg:grid-cols-[248px_minmax(0,1fr)]">
-        <aside className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] overflow-auto border-r border-line px-3 py-6 lg:block">
-          <ScrollSpyNav sections={SECTIONS} />
+        <aside className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] border-r border-line lg:block">
+          <SidebarShell
+            brand={<span className="text-small text-ink-3">Version 1 · Dec 2026</span>}
+            nav={<SidebarNav sections={SECTIONS} spy />}
+            footer={[
+              { href: "https://github.com/periskope-org/waba/blob/main/apps/web/DESIGN-SYSTEM.md", label: "DESIGN-SYSTEM.md", icon: <FileCode2 /> },
+              { href: "/docs", label: "Docs", icon: <BookOpen /> },
+              { href: "https://github.com/periskope-org/waba", label: "GitHub", icon: <GitBranch /> },
+            ]}
+          />
         </aside>
 
         <main className="min-w-0 px-4 py-10 sm:px-8 lg:px-14 lg:py-14">
@@ -485,7 +491,7 @@ export default function DesignSystemPage() {
 
             {/* ── Code ── */}
             <Section id="code" eyebrow="Components" title="Code" lead="Code sits on surface with a hairline, a header for language tabs and copy, and line numbers in ink-4. Four quiet syntax colours.">
-              <CodeBlock tabs={[{ label: "cURL", code: CURL }, { label: "Node", code: NODE }]} />
+              <CodeBlock tabs={[{ label: "cURL", code: CURL }, { label: "JavaScript", code: NODE }]} />
               <p className="text-body text-ink-2">
                 Inline code looks like <code className="rounded-tag bg-surface-2 px-1.5 py-0.5 font-mono text-[0.86em] text-ink">message_send</code>: surface-2, no border.
               </p>
@@ -549,7 +555,7 @@ export default function DesignSystemPage() {
                         </Button>
                       </>
                     }
-                    code={<CodeBlock tabs={[{ label: "cURL", code: CURL }, { label: "Node", code: NODE }]} />}
+                    code={<CodeBlock tabs={[{ label: "cURL", code: CURL }, { label: "JavaScript", code: NODE }]} />}
                   >
                     Send your first WhatsApp message in minutes. One API key, one request.
                   </QuickstartCard>

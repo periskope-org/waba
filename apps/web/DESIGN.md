@@ -10,11 +10,9 @@ The public site (home, docs, status, sign-in: `app/(site)`) keeps the original w
 scripts live in `lib/site` as they were on the server-rendered site, and `<LegacyPage>` renders them unchanged. Edit
 them there; don't rebuild those pages with shadcn.
 
-The docs (`/docs`, `/setup`, `/cookbook`, `/docs/api`) follow OpenAI's developer docs, built in `lib/site/docs.ts`:
-a sidebar (Get started, Cookbook, API reference, More), the page with "Copy page" and "Markdown", and "On this page"
-on the right. The API reference is one page per tool group (`/docs/api/<group>`): each tool's text and parameters
-on the left, its request on the right. Content and the sidebar come from the API server (markdown, plus
-`/docs/reference.json`), so agents read the same text.
+The docs (`/docs`, `/setup`, `/cookbook`, `/docs/api`) are on the design system (DESIGN-SYSTEM.md): `app/(docs)`
+with `components/docs` (shell, markdown renderer) and `components/ds`. Content comes from the API server (markdown,
+plus `/docs/reference.json` for the sidebar, cookbook index and API pages), so agents read the same text.
 
 ## Look
 - Ink and paper: neutral shadcn tokens, Geist, light and dark mode via `next-themes`.

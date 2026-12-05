@@ -185,5 +185,6 @@ Tables are for many rows of the same shape (logs, messages, deliveries). A works
 ## Surfaces using it
 
 - **/design**: fully on the system (the `.ds` root on `<body>`).
-- **Docs, site, console**: moving over next. Until then they keep their current styles (`lib/site`, `.console`).
+- **Docs** (`/docs`, `/docs/api/*`, `/setup`, `/cookbook/*`): on the system, in `app/(docs)` with `components/docs`.
+- **Site, console**: moving over next. Until then they keep their current styles (`lib/site`, `.console`).
   New work uses `components/ds` inside a `.ds` root.
