@@ -43,7 +43,7 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
             const m = c.last_message;
             const title = c.name ?? c.username ?? c.contact ?? "Unknown";
             return (
-              <LinkRow key={c.id} href={c.wa_id ? `/app/logs?contact=${encodeURIComponent(c.wa_id)}` : m ? `/app/logs/messages/${m.id}` : "/app/logs"}>
+              <LinkRow key={c.id} className="[&>td]:align-middle" href={c.wa_id ? `/app/logs?contact=${encodeURIComponent(c.wa_id)}` : m ? `/app/logs/messages/${m.id}` : "/app/logs"}>
                 <TableCell className="pl-4 max-sm:w-full">
                   <div className="flex items-center gap-2.5">
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-secondary-foreground">
@@ -51,7 +51,7 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
                     </span>
                     <span className="min-w-0">
                       <span className="block max-w-[14rem] truncate font-medium max-sm:max-w-[11rem]">{title}</span>
-                      {title !== c.contact && c.contact && <span className="block font-mono text-xs text-muted-foreground max-sm:hidden">{c.contact}</span>}
+                      {title !== c.contact && c.contact && <span className="block text-xs text-muted-foreground tabular-nums max-sm:hidden">{c.contact}</span>}
                       {m && <span className="block max-w-[11rem] truncate text-xs text-muted-foreground sm:hidden">{m.preview}</span>}
                     </span>
                   </div>
@@ -78,7 +78,7 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
                   )}
                 </TableCell>
                 {showNumber && (
-                  <TableCell className="font-mono text-xs whitespace-nowrap text-muted-foreground max-lg:hidden">
+                  <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden">
                     {c.number?.display_phone_number ?? c.number?.phone_number_id ?? "—"}
                   </TableCell>
                 )}

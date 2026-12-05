@@ -43,7 +43,7 @@ export function EntriesTable({ entries, canManage }: { entries: Suppression[]; c
             {entries.map((e) => (
               <TableRow key={`${e.customer_id}-${e.since}`}>
                 <TableCell className="max-w-0 pl-4 sm:max-w-none">
-                  <p className="font-mono text-sm">{display(e)}</p>
+                  <p className="tabular-nums">{display(e)}</p>
                   <p className="max-w-64 truncate text-xs text-muted-foreground" title={e.source}>
                     {e.source}
                   </p>
