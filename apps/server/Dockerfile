@@ -14,6 +14,8 @@ COPY apps/server/package.json apps/server/
 RUN yarn workspaces focus server --production && yarn cache clean --all
 COPY apps/server/drizzle apps/server/drizzle
 COPY apps/server/public apps/server/public
+# The blog and changelog (read at startup, served as markdown, feeds and JSON). Checked by the build above.
+COPY apps/web/content apps/web/content
 COPY --from=build /repo/apps/server/dist apps/server/dist
 WORKDIR /repo/apps/server
 USER node

@@ -20,8 +20,11 @@ const toApi = [
   "/robots.txt",
 ];
 
-/** Markdown versions of pages (/index.md, /docs/api.md, /cookbook/campaigns.md): before the pages, so /cookbook/[name] doesn't take them. */
-const markdown = ["/:page.md", "/docs/:page.md", "/cookbook/:page.md"];
+/**
+ * Markdown versions of pages (/index.md, /docs/api.md, /cookbook/campaigns.md, /changelog.md, /blog/<slug>.md) and
+ * the blog and changelog Atom feeds: before the pages, so /cookbook/[name] and /blog/[slug] don't take them.
+ */
+const markdown = ["/:page.md", "/docs/:page.md", "/cookbook/:page.md", "/blog/:page.md", "/blog/feed.xml", "/changelog/feed.xml"];
 
 const nextConfig: NextConfig = {
   output: "standalone",

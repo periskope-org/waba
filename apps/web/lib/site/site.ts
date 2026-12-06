@@ -180,7 +180,7 @@ footer .legal{grid-column:1/-1;border-top:1px solid var(--line);padding-top:24px
 
 export const nav = () => `<nav id="nav"><div class="wrap">
 <a class="brand" href="/">${MARK}waba.cloud</a>
-<div class="mid"><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="/docs/api">API</a><a href="/status">Status</a></div>
+<div class="mid"><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="/docs/api">API</a><a href="/changelog">Changelog</a><a href="/blog">Blog</a><a href="/status">Status</a></div>
 <div class="right">${THEME_TOGGLE}<a class="btn" href="/login" id="loginbtn">Log in</a></div>
 </div></nav>`;
 
@@ -196,9 +196,9 @@ const LOGIN_DIALOG = `<dialog id="ld" aria-labelledby="ldt"><button class="lx" t
 
 export const footer = () => `${LOGIN_DIALOG}<footer><div class="wrap">
 <div><a class="brand" href="/">${MARK}waba.cloud</a><p>The open-source WhatsApp Cloud API for developers and their AI agents.</p><a class="by" href="https://periskope.app">Built by <img src="/brand/periskope.svg" alt="" width="18" height="18">Periskope</a></div>
-<div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
+<div class="col"><h4>Product</h4><a href="/#start">Get started</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a><a href="/changelog">Changelog</a></div>
 <div class="col"><h4>Developers</h4><a href="/docs">Docs</a><a href="/docs/api">API reference</a><a href="/setup">Setup guide</a><a href="/cookbook">Cookbooks</a><a href="${REPO}">GitHub</a><a href="/llms.txt">llms.txt</a><a href="${REPO}/blob/main/SECURITY.md">Security</a></div>
-<div class="col"><h4>Company</h4><a href="/status">Status</a><a href="mailto:support@waba.cloud">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
+<div class="col"><h4>Company</h4><a href="/blog">Blog</a><a href="/status">Status</a><a href="mailto:support@waba.cloud">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
 <div class="legal"><span>© 2026 Hashlabs Holdings Inc. and Hashlabs India Private Limited.</span><span>WhatsApp and Meta are trademarks of Meta Platforms, Inc. waba.cloud is not affiliated with Meta.</span></div>
 </div></footer>`;
 
@@ -496,6 +496,15 @@ ${GLOBE_JS}
 </script></body></html>`;
 }
 
+/** Prose from renderMarkdown inside <article>: privacy, terms, blog posts and changelog entries. */
+export const ARTICLE_CSS = `article p,article li{color:var(--ink2);margin:0 0 12px;line-height:1.7}article ul,article ol{padding-left:20px}article li::marker{color:var(--green)}
+article strong{color:var(--ink);font-weight:500}
+article a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--ul-green);text-underline-offset:3px}
+article code{font-size:.86em;background:var(--bg2);border:1px solid var(--line2);border-radius:6px;padding:1px 6px;color:var(--ink);word-break:break-word}
+article pre{background:var(--bg1);border:1px solid var(--line2);border-radius:12px;padding:16px;overflow-x:auto}
+article blockquote{margin:0 0 16px;padding:12px 16px;border-left:3px solid var(--green);background:var(--bg1);border-radius:0 10px 10px 0;color:var(--ink2);line-height:1.6}
+.tablewrap{overflow-x:auto;margin:0 0 16px}article table{border-collapse:collapse;font-size:14px;width:100%}article th,article td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line2);color:var(--ink2)}article th{color:var(--ink);font-weight:500}`;
+
 export function docPage(title: string, md: string, mdPath: string) {
   return `<!doctype html><html lang="en"><head>${headCommon(title)}
 <link rel="alternate" type="text/markdown" href="${mdPath}">
@@ -504,13 +513,7 @@ article{max-width:700px;margin:0 auto;padding:80px 0 0}
 article h1{font-weight:600;font-size:48px;letter-spacing:-.045em;line-height:1.05;margin:0 0 14px;background:linear-gradient(180deg,var(--hl-grad));-webkit-background-clip:text;background-clip:text;color:transparent}
 article h1+p{color:var(--ink2);font-size:15px;margin-bottom:40px;padding-bottom:28px;border-bottom:1px solid var(--line)}
 article h2{font-size:20px;letter-spacing:-.02em;font-weight:600;margin:44px 0 12px;scroll-margin-top:84px}
-article p,article li{color:var(--ink2);margin:0 0 12px;line-height:1.7}article ul,article ol{padding-left:20px}article li::marker{color:var(--green)}
-article strong{color:var(--ink);font-weight:500}
-article a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--ul-green);text-underline-offset:3px}
-article code{font-size:.86em;background:var(--bg2);border:1px solid var(--line2);border-radius:6px;padding:1px 6px;color:var(--ink);word-break:break-word}
-article pre{background:var(--bg1);border:1px solid var(--line2);border-radius:12px;padding:16px;overflow-x:auto}
-article blockquote{margin:0 0 16px;padding:12px 16px;border-left:3px solid var(--green);background:var(--bg1);border-radius:0 10px 10px 0;color:var(--ink2);line-height:1.6}
-.tablewrap{overflow-x:auto;margin:0 0 16px}article table{border-collapse:collapse;font-size:14px;width:100%}article th,article td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line2);color:var(--ink2)}article th{color:var(--ink);font-weight:500}
+${ARTICLE_CSS}
 .mdlink{display:inline-flex;margin-bottom:28px;font-size:13px;color:var(--muted)}.mdlink:hover{color:var(--ink)}
 </style></head><body>
 ${nav()}
