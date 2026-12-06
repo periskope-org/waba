@@ -105,7 +105,7 @@ const FAQ: [string, string][] = [
   ["How do I log in? Where is the dashboard?", "Log in at <a href=\"/login\">waba.cloud/login</a> with Google or a code sent to your email. The console shows each number's status, your logs, webhooks, API keys and team. Your AI agent does the work: sending messages, managing templates and connecting numbers."],
   ["Will my number get banned?", "Built-in guardrails help prevent it: opt-in records, template checks before you submit, rate limits and quality monitoring that slows sending when your number's quality drops. You still need to follow WhatsApp's Business Messaging Policy."],
   ["Can I host it myself?", `Yes. waba.cloud is open source under the AGPL-3.0. The <a href="${REPO}">GitHub repo</a> has everything you need to run it on your own infrastructure.`],
-  ["What does Enterprise include?", `A dedicated WhatsApp group with our team, custom migration and implementation, on-prem hosting, more than 2 numbers, uptime SLAs and our SOC 2 and ISO 27001 reports. <a href="${SALES}">Contact sales</a>.`],
+  ["What does Enterprise include?", `More than 2 numbers in a workspace, dedicated onboarding, migration from your current provider, custom integrations, uptime SLAs, our SOC 2 and ISO 27001 reports with help for your security review, hosting in your own cloud or on-prem, and a dedicated WhatsApp group with our team. <a href="${SALES}">Contact sales</a>.`],
 ];
 
 /** Site-only tokens, [dark, light]. Emitted with the same selectors theme.ts uses so the toggle overrides the OS. */
@@ -422,7 +422,7 @@ ${[0, 1, 2, 3, 4, 5].map((i) => `.ev:nth-child(${i + 1}){animation-delay:${i * 1
 .plan h3{margin:0;font-size:14px;font-weight:500;color:var(--ink2)}
 .plan .price{font-weight:600;font-size:44px;letter-spacing:-.04em;margin:12px 0 6px}
 .plan > p{color:var(--ink2);margin:0 0 22px;font-size:14px}
-.plan ul{list-style:none;padding:0;margin:0 0 28px;display:grid;gap:10px;font-size:14px;color:var(--ink2);flex:1}
+.plan ul{list-style:none;padding:0;margin:0 0 28px;display:grid;align-content:start;gap:10px;font-size:14px;color:var(--ink2);flex:1}
 .plan li{display:flex;gap:10px}.plan li::before{content:"";flex:none;width:16px;height:16px;margin-top:3px;border-radius:50%;background:var(--check) center/16px no-repeat}
 .fine{text-align:center;color:var(--muted);font-size:13px;margin-top:18px}
 .faq{max-width:760px;margin:40px auto 0;border-top:1px solid var(--line)}
@@ -470,7 +470,7 @@ ${bento()}
 <ul><li>Every feature and API</li><li>Up to 2 WhatsApp numbers</li><li>Signed webhooks with retries</li><li>Community support on GitHub</li></ul>
 <a class="btn light lg" href="/#start">Get started</a></div>
 <div class="plan"><h3>Enterprise</h3><div class="price">Custom</div><p>For companies with security, compliance and support requirements.</p>
-<ul><li>Dedicated WhatsApp group with our team</li><li>Custom migration and implementation</li><li>On-prem hosting</li><li>More than 2 numbers</li><li>Uptime SLAs, SOC 2 and ISO 27001</li></ul>
+<ul><li>More than 2 WhatsApp numbers in a workspace</li><li>Dedicated onboarding</li><li>Migration from your current provider</li><li>Custom integrations</li><li>Uptime SLAs</li><li>SOC 2 and ISO 27001 reports, and help with your security review</li><li>Bring your own cloud, or on-prem</li><li>Dedicated WhatsApp group with our team</li></ul>
 <a class="btn lg" href="${SALES}">Contact sales</a></div>
 </div>
 <p class="fine">Prefer to run it yourself? It's open source under the AGPL-3.0.</p>
