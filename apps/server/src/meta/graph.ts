@@ -41,7 +41,7 @@ const HINTS: Record<number, string> = {
 const MESSAGE_HINTS: [RegExp, string][] = [
   [
     /Paid Message Account/i,
-    "Meta can't bill this WhatsApp account: its payment method belongs to a business our app can't see. The customer should open WhatsApp Manager > Payment settings for this WABA and add a payment method owned by the WABA's own business, then retry. Reconnecting won't fix it.",
+    "This number belongs to more than one WhatsApp Business Account, and Meta tried to bill one our app can't access. Sends name the connected account (messaging_account_id), so retrying should work; if it keeps failing, the other account is still claiming the number. Reconnecting won't fix it.",
   ],
 ];
 

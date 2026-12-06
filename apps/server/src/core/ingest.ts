@@ -76,12 +76,14 @@ export async function processMetaPayload(ctx: Ctx, body: Record<string, any>) {
   for (const entry of body.entry ?? []) {
     const metaWabaId = String(entry.id);
     const waba = await connectedWaba(ctx, metaWabaId);
-    if (!waba) {
-      ctx.log.warn({ metaWabaId }, "webhook for unknown WABA; ignoring");
-      continue;
-    }
     for (const change of (entry.changes ?? []) as Change[]) {
-      await handleChange(ctx, waba, change);
+      // Partner events (MM_LITE_TERMS_SIGNED, PARTNER_APP_INSTALLED, …) arrive under the business id, naming the WABA in waba_info.
+      const target = waba ?? (change.value?.waba_info?.waba_id ? await connectedWaba(ctx, String(change.value.waba_info.waba_id)) : undefined);
+      if (!target) {
+        ctx.log.warn({ metaWabaId, field: change.field }, "webhook for unknown WABA; ignoring");
+        continue;
+      }
+      await handleChange(ctx, target, change);
     }
   }
 }

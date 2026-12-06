@@ -38,7 +38,11 @@ describe("Marketing Messages API", () => {
     t.meta.on("POST", /^\/999\/onboard_partners_to_mm_lite$/, () => ({ request_id: "req_1" }));
     expect(await mm.requestOnboarding(t.ctx, actor, "111")).toMatchObject({ status: "REQUEST_SENT" });
 
-    await processMetaPayload(t.ctx, wrap("account_update", { event: "MM_LITE_TERMS_SIGNED", waba_info: { waba_id: "111", owner_business_id: "999" } }));
+    // As Meta sends it: under the business id (999), not the WABA's.
+    await processMetaPayload(t.ctx, {
+      object: "whatsapp_business_account",
+      entry: [{ id: "999", changes: [{ field: "account_update", value: { event: "MM_LITE_TERMS_SIGNED", waba_info: { waba_id: "111", owner_business_id: "999" } } }] }],
+    });
     expect((await pollEvents(t.ctx, actor.workspaceId, { types: ["whatsapp_account.marketing_messages_onboarded"] })).events.length).toBe(1);
 
     const out = await send("promo", { message_activity_sharing: true });
