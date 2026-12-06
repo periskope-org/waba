@@ -23,6 +23,13 @@ describe("migrations", () => {
     await h.close();
   });
 
+  it("report a database that can't be reached as an error, not as every migration pending", async () => {
+    const h = openDb({ databaseUrl: "postgres://u:p@127.0.0.1:1/none" });
+    const err = await h.pending().then(() => null, (e: { cause?: { code?: string } }) => e);
+    expect(err?.cause?.code).toBe("ECONNREFUSED");
+    await h.close();
+  });
+
   it("production servers refuse to start against a database that is behind", async () => {
     const cfg = loadConfig({ NODE_ENV: "test", ENCRYPTION_KEY: randomBytes(32).toString("base64"), MIGRATE_ON_BOOT: "false" } as NodeJS.ProcessEnv);
     await expect(bootstrap(cfg)).rejects.toThrow(/behind by \d+ migration/);
