@@ -35,8 +35,12 @@ async function pendingFor(db: Db): Promise<string[]> {
     const res = await db.execute<{ n: number }>(sql`select count(*)::int as n from drizzle.__drizzle_migrations`);
     const rows = (res as { rows?: { n: number }[] }).rows ?? (res as unknown as { n: number }[]);
     return tags.slice(Number(rows[0]?.n ?? 0));
-  } catch {
-    return tags; // never migrated
+  } catch (e) {
+    // Only a missing migrations table (or schema) means "never migrated". Anything else, such as the database
+    // restarting, is a real error: report it rather than claiming every migration is pending.
+    const code = (e as { code?: string }).code ?? (e as { cause?: { code?: string } }).cause?.code;
+    if (code === "42P01" || code === "3F000") return tags;
+    throw e;
   }
 }
 
