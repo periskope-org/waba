@@ -93,6 +93,7 @@ variable "web_image" {
 # Notification channels for alerts (projects/<project>/notificationChannels/<id>), created in the console:
 # Monitoring → Alerting → Edit notification channels. Empty: incidents open in Cloud Monitoring but nobody is told.
 variable "alert_channel_ids" {
-  type    = list(string)
-  default = []
+  type = list(string)
+  # Slack #waba-cloud-alerts (hashlabs workspace), connected 2026-12-06.
+  default = ["projects/waba-cloud-prod/notificationChannels/4310461243162826585"]
 }
