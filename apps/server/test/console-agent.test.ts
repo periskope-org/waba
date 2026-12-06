@@ -169,6 +169,7 @@ describe("console assistant: tools", () => {
     const input = { to: "+919537851844", phone_number_id: "222", message: { type: "text", text: "hello there" } };
     expect(changeSummary("message_send", undefined, input, numbers)).toBe("Send a text message to +919537851844 from +91\u00a098107\u00a008044");
     expect(changeSummary("message_send", undefined, { ...input, phone_number_id: "999" }, numbers)).toBe("Send a text message to +919537851844 from 999");
+    expect(changeSummary("message_send", undefined, { to: "+919537851844", message: { type: "image" } })).toBe("Send an image message to +919537851844");
   });
 
   it("pauses a change for approval, runs it on approve, and gives the model the result", async () => {

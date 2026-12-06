@@ -149,6 +149,14 @@ describe("webhook endpoints", () => {
     expect(t.outbound.map((o) => o.url)).toEqual(["https://t.test/"]);
   });
 
+  it("webhook_test and the delivery worker running at once send the event once", async () => {
+    const ep = await hooks.createEndpoint(t.ctx, workspaceId, { url: "https://t.test/" });
+    t.setReceiver(async () => (await new Promise((r) => setTimeout(r, 50)), new Response("", { status: 200 })));
+    const [r] = await Promise.all([hooks.testEndpoint(t.ctx, workspaceId, ep.id), (async () => { for (let i = 0; i < 10; i++) { await hooks.dispatchOnce(t.ctx, { limit: 100 }); await new Promise((r) => setTimeout(r, 5)); } })()]);
+    expect(r).toMatchObject({ ok: true, status_code: 200 });
+    expect(t.outbound.length).toBe(1);
+  });
+
   it("rejects unsafe URLs in production", async () => {
     t.ctx.cfg.NODE_ENV = "production";
     await expect(hooks.createEndpoint(t.ctx, workspaceId, { url: "http://example.com/" })).rejects.toThrow(/https/);
