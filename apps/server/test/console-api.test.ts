@@ -317,6 +317,7 @@ describe("console API templates and analytics", () => {
       language: "en_US",
       category: "UTILITY",
       status: "APPROVED",
+      rejected_reason: "NONE",
       quality_score: { score: "GREEN" },
       components: [{ type: "BODY", text: "Hi {{1}}, your order shipped." }],
     },
@@ -348,6 +349,7 @@ describe("console API templates and analytics", () => {
       numbers: [{ phone_number_id: "222", display_phone_number: "+1 555-010-0000" }],
     });
     expect(j.templates[1].rejected_reason).toBe("PROMOTIONAL");
+    expect(j.templates[0].rejected_reason).toBeNull(); // Meta says "NONE" for approved ones
     expect((await (await get("/templates?status=approved")).json()).templates).toHaveLength(1);
     expect((await (await get("/templates?category=marketing&q=SALE")).json()).templates.map((x: { id: string }) => x.id)).toEqual(["tpl_promo"]);
 

@@ -175,7 +175,7 @@ async function cache(ctx: Ctx, workspaceId: string, whatsappAccountId: string, t
     language: t.language,
     category: t.category,
     metaStatus: t.status,
-    rejectedReason: t.rejected_reason ?? null,
+    rejectedReason: t.rejected_reason && t.rejected_reason !== "NONE" ? t.rejected_reason : null,
     metaQualityScore: t.quality_score?.score ?? null,
     components: t.components ?? [],
     updatedAt: ctx.now(),
