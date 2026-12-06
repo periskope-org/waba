@@ -16,7 +16,7 @@ plus `/docs/reference.json` for the sidebar, cookbook index and API pages), so a
 
 ## Look
 - Ink and paper: neutral shadcn tokens, Geist, light and dark mode via `next-themes`.
-- One accent: WhatsApp green (`bg-brand`, `text-brand`). Use it for the logo, live/healthy dots, checkmarks and the active nav item (`bg-brand-soft` + `text-brand-ink`, which reads on white). Never for buttons.
+- One accent: Periskope green, `#15803d` (`bg-brand`, `text-brand`). Use it for the logo, live/healthy dots, checkmarks and the active nav item (`bg-brand-soft` + `text-brand-ink`, which reads on white). Never for buttons.
 - Status colours are semantic tokens only: `brand` (healthy), `warning`, `destructive`. No raw palette classes in feature code.
 - Icons: `lucide-react`, default stroke.
 

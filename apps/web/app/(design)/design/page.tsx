@@ -118,7 +118,7 @@ const SWATCHES: { group: string; items: [string, string, string, string, string]
     ["ink-4", "--ds-ink-4", "#a5a6ac", "#5b5f66", "Placeholders, line numbers, disabled."],
   ] },
   { group: "Brand", items: [
-    ["brand", "--ds-brand", "#25d366", "#25d366", "The logo only."],
+    ["brand", "--ds-brand", "#15803d", "#15803d", "The logo only."],
     ["brand-ink", "--ds-brand-ink", "#128c4a", "#3ddc84", "Focus ring, live dot, the one hero CTA."],
     ["brand-tint", "--ds-brand-tint", "9%", "12%", "Behind brand-ink: live pill, brand icon tile."],
   ] },

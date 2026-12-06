@@ -25,7 +25,7 @@ colors:
   ink-2: ["#46474c", "#c3c6cc"]         # text-ink-2      body
   ink-3: ["#76777e", "#8a8f98"]         # text-ink-3      secondary, captions, icons
   ink-4: ["#a5a6ac", "#5b5f66"]         # text-ink-4      placeholder, line numbers, disabled
-  brand: ["#25d366", "#25d366"]         # the logo only
+  brand: ["#15803d", "#15803d"]         # the logo only (Periskope green)
   brand-ink: ["#128c4a", "#3ddc84"]     # text-brand-ink  focus ring, live, the one hero CTA
   brand-tint: ["brand-ink 9%", "brand-ink 12%"]  # bg-brand-tint
   ok: ["#1f8f50", "#4cc77f"]            # text-ok / bg-ok-tint
@@ -89,7 +89,7 @@ Open **/design** to see every token, component and card on one page, in light an
   (`text-gray-500`, `bg-green-600`) in feature code.
 - Text on canvas: titles `ink`, body `ink-2`, secondary `ink-3`, placeholders and line numbers `ink-4`.
 - Status pairs a colour with its tint: `text-warn` on `bg-warn-tint`. Never a status colour as a fill for a big area.
-- Brand green (`#25d366`) is the logo. Everywhere else use `brand-ink`, which reads on white and on black.
+- Brand green (`#15803d`, Periskope green) is the logo. Everywhere else use `brand-ink`, which reads on white and on black.
 - Dark mode is not inverted light mode: the canvas is `#08090a` (never `#000`), surfaces step up by ~3% each.
 
 ## Typography

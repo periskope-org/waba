@@ -44,7 +44,7 @@ a{color:inherit;text-decoration:none}button,input,select,textarea{font:inherit;c
 code,pre,.mono{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
 :focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:8px}
 .brand{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:16px;letter-spacing:-.02em}
-.mark{display:block;flex:none;border-radius:26%}.brand .mark{width:28px;height:28px;box-shadow:0 0 18px -4px #25d36655}
+.mark{display:block;flex:none;border-radius:26%}.brand .mark{width:28px;height:28px;box-shadow:0 0 18px -4px #15803d55}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:38px;padding:0 16px;border-radius:10px;font-weight:500;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:var(--btn-bg);color:var(--ink);transition:border-color .15s,background .15s}
 .btn:hover{border-color:var(--line3);background:var(--btn-hover)}
 .btn.light,.btn.solid{background:var(--solid);color:var(--solid-ink);border-color:var(--solid)}.btn.light:hover,.btn.solid:hover{background:var(--solid-hover)}

@@ -201,7 +201,7 @@
 }
 
 :root {
-  --brand: #25d366;
+  --brand: #15803d;
   --brand-foreground: #052e14;
   /* Brand green dark enough to read as text on white, and a light tint for active nav items. */
   --brand-ink: oklch(0.5 0.13 152);
@@ -395,7 +395,7 @@
   --ds-ink-2: #46474c;
   --ds-ink-3: #76777e;
   --ds-ink-4: #a5a6ac;
-  --ds-brand: #25d366;
+  --ds-brand: #15803d;
   --ds-brand-ink: #128c4a;
   --ds-brand-tint: color-mix(in oklch, #128c4a 9%, transparent);
   --ds-ok: #1f8f50;
