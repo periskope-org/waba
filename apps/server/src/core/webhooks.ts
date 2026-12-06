@@ -218,8 +218,23 @@ export async function testEndpoint(ctx: Ctx, workspaceId: string, id: string) {
   const dlv = await ctx.db.query.webhookDeliveries.findFirst({
     where: and(eq(webhookDeliveries.endpointId, id), eq(webhookDeliveries.eventSeq, Number(ev!.cursor))),
   });
-  const result = await attemptDelivery(ctx, dlv!.id);
-  return { event_id: ev!.id, delivery_id: dlv!.id, ...result };
+  // Take the lease first, or the delivery worker may send it too (seen in production: the receiver got it twice).
+  const now = ctx.now();
+  const mine = await ctx.db
+    .update(webhookDeliveries)
+    .set({ lockedUntil: new Date(now.getTime() + 60_000) })
+    .where(and(eq(webhookDeliveries.id, dlv!.id), or(isNull(webhookDeliveries.lockedUntil), lt(webhookDeliveries.lockedUntil, now))))
+    .returning({ id: webhookDeliveries.id });
+  if (mine.length) return { event_id: ev!.id, delivery_id: dlv!.id, ...(await attemptDelivery(ctx, dlv!.id)) };
+  // The worker got there first: report its attempt.
+  for (let i = 0; i < 30; i++) {
+    const d = await ctx.db.query.webhookDeliveries.findFirst({ where: eq(webhookDeliveries.id, dlv!.id) });
+    if (d && (d.status !== "pending" || d.attemptCount > 0)) {
+      return { event_id: ev!.id, delivery_id: dlv!.id, ok: d.status === "succeeded", status_code: d.lastStatusCode, error: d.lastError, duration_ms: 0 };
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return { event_id: ev!.id, delivery_id: dlv!.id, ok: false, status_code: null, error: "still sending; check the delivery log", duration_ms: 0 };
 }
 
 // ───────────────────────────── Delivery log & replay ─────────────────────────────
