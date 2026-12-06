@@ -5,7 +5,7 @@ GCP project `waba-cloud-prod` ("waba cloud"), region `asia-south1`.
 ```
 Cloudflare DNS (grey cloud) ─► global HTTPS load balancer + Cloud Armor
                                 ├─ /webhooks/meta ─► Cloud Run waba-events  (Meta intake, delivery to customer webhooks; 1 instance always on)
-                                └─ everything else ─► Cloud Run waba-api     (MCP, OAuth, onboarding pages, website; scales to zero)
+                                └─ everything else ─► Cloud Run waba-api     (MCP, OAuth, onboarding pages, website; 1 instance always on)
                                                          │
                                           Cloud SQL Postgres 17 (waba-pg), through the Cloud SQL connector
 ```
@@ -52,4 +52,12 @@ After the first deploy, pushes to `main` deploy automatically (`.github/workflow
 
 ## Cost (approximate, per month)
 
-Cloud SQL `db-g1-small` with backups ~$30, load balancer ~$20, Cloud Armor ~$8, `waba-events` always on ~$45, `waba-api` pay per use. About $100–110 to start.
+Cloud SQL `db-custom-2-8192` (2 dedicated vCPUs, 8 GB) with backups ~$130, load balancer ~$20, Cloud Armor ~$8, `waba-events` always on ~$45, `waba-api` one idle instance always on ~$15 plus use, uptime checks and alerts free at this volume. About $220–240.
+
+## Alerts
+
+`monitoring.tf` sets up uptime checks (website, API `/healthz`, and `/status.json`, which turns "down" when the
+events role's own probes fail or webhook deliveries fall 15+ minutes behind, and "unknown" when it stops probing)
+and alerts for failing checks, 5xx bursts, logged errors and database pressure. Alerts go to `alert_channel_ids`:
+create the channel once in the console (Monitoring → Alerting → Edit notification channels), then add its id to
+`terraform.tfvars` and apply.

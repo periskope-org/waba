@@ -29,7 +29,7 @@ locals {
   services = {
     api = {
       name          = "waba-api"
-      min           = 0
+      min           = 1 # always on: no cold start for MCP clients
       max           = 10
       cpu_idle      = true
       extra_env     = { ROLE = "api", RUN_WORKER_IN_PROCESS = "false" }

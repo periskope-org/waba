@@ -23,9 +23,10 @@ variable "image" {
   description = "Container image for the first deploy; CI deploys later images."
 }
 
+# 2 dedicated vCPUs, 8 GB: headroom over the shared-core db-g1-small we started on.
 variable "db_tier" {
   type    = string
-  default = "db-g1-small"
+  default = "db-custom-2-8192"
 }
 
 variable "support_email" {
@@ -88,3 +89,10 @@ variable "web_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+
+# Notification channels for alerts (projects/<project>/notificationChannels/<id>), created in the console:
+# Monitoring → Alerting → Edit notification channels. Empty: incidents open in Cloud Monitoring but nobody is told.
+variable "alert_channel_ids" {
+  type    = list(string)
+  default = []
+}
