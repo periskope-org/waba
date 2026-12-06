@@ -17,7 +17,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node dist/site/check-content.js",
+    "check-content": "tsx src/site/check-content.ts",
     "start:dev": "node --import tsx src/index.ts",
     "check-types": "tsc --noEmit",
     "eval": "tsx --env-file-if-exists=.env.local evals/run.ts"

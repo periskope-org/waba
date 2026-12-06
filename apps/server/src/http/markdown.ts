@@ -1,6 +1,7 @@
 /**
  * The agent-readable site: the same content the website (apps/web) shows people,
- * as markdown (Accept: text/markdown, /index.md, /llms.txt, /setup.md, /cookbook/<name>.md, ...).
+ * as markdown (Accept: text/markdown, /index.md, /llms.txt, /setup.md, /cookbook/<name>.md, /blog/<slug>.md,
+ * /changelog.md, ...), plus the blog and changelog Atom feeds.
  * People who open one of these paths in a browser are redirected to the same page on the website.
  */
 import type { Express, Request, Response } from "express";
@@ -10,6 +11,12 @@ import { mcpUrl, siteOrigin } from "../config.js";
 import { REPO } from "./theme.js";
 import type { ToolDef } from "../mcp/kit.js";
 import { apiReferenceData, apiReferenceMarkdown } from "../mcp/catalog.js";
+import { loadContent, type Content } from "../site/content.js";
+import { blogFeed, blogIndexMarkdown, changelogFeed, changelogMarkdown, postMarkdown, toolDocPath, TYPE_LABEL } from "../site/render.js";
+
+/** The blog and changelog (apps/web/content), read once. A malformed file throws here, so the server won't start with it. */
+let content: Content | undefined;
+export const siteContent = () => (content ??= loadContent());
 
 type Client = {
   id: string;
@@ -142,7 +149,7 @@ Either poll \`events_poll\` with its cursor, or register an HTTPS endpoint with 
 `;
 }
 
-export function homeMarkdown(cfg: Config) {
+export function homeMarkdown(cfg: Config, c: Content = siteContent()) {
   const mcp = mcpUrl(cfg);
   const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
   return `# waba.cloud
@@ -166,6 +173,18 @@ Step-by-step instructions for an AI assistant: ${siteUrl(cfg, "/setup.md")}
 ## Cookbooks
 
 ${COOKBOOKS.map((c) => `- [${c.title}](${siteUrl(cfg, `/cookbook/${c.name}.md`)})`).join("\n")}
+
+## Changelog
+
+What changed in waba.cloud, newest first: ${siteUrl(cfg, "/changelog.md")} (Atom: ${siteUrl(cfg, "/changelog/feed.xml")}). Latest:
+
+${c.changelog.slice(0, 8).map((e) => `- ${e.date} ${TYPE_LABEL[e.type]}: [${e.title}](${siteUrl(cfg, `/changelog#${e.slug}`)})`).join("\n")}
+
+## Blog
+
+All posts: ${siteUrl(cfg, "/blog.md")} (Atom: ${siteUrl(cfg, "/blog/feed.xml")}).
+
+${c.posts.map((p) => `- [${p.title}](${siteUrl(cfg, `/blog/${p.slug}.md`)}): ${p.summary}`).join("\n")}
 
 ## Links
 
@@ -314,12 +333,15 @@ export const queryOf = (req: Request) => {
   return i < 0 ? "" : req.originalUrl.slice(i);
 };
 
-export function mountMarkdown(app: Express, cfg: Config, tools: Map<string, ToolDef<any>>) {
+export function mountMarkdown(app: Express, cfg: Config, tools: Map<string, ToolDef<any>>, c: Content = siteContent()) {
   const apiMd = apiReferenceMarkdown(tools, new URL(cfg.PUBLIC_URL).origin, mcpUrl(cfg));
   const site = (path: string) => () => siteUrl(cfg, path);
+  const url = (path: string) => siteUrl(cfg, path);
+  const blogMd = blogIndexMarkdown(c.posts, url);
+  const changelogMd = changelogMarkdown(c.changelog, url);
   /** Path → its markdown, and where a browser goes instead. */
   const pages: Record<string, { md: () => string; html: () => string }> = {
-    "/": { md: () => homeMarkdown(cfg), html: site("/") },
+    "/": { md: () => homeMarkdown(cfg, c), html: site("/") },
     "/privacy": { md: privacyMarkdown, html: site("/privacy") },
     "/terms": { md: termsMarkdown, html: site("/terms") },
     "/docs": { md: () => docsMarkdown(cfg), html: site("/docs") },
@@ -327,6 +349,9 @@ export function mountMarkdown(app: Express, cfg: Config, tools: Map<string, Tool
     "/setup": { md: () => setupMarkdown(cfg), html: site("/setup") },
     "/cookbook": { md: () => cookbookIndexMarkdown((p) => siteUrl(cfg, p)), html: site("/cookbook") },
     ...Object.fromEntries(COOKBOOKS.map((c) => [`/cookbook/${c.name}`, { md: () => c.body, html: site(`/cookbook/${c.name}`) }])),
+    "/blog": { md: () => blogMd, html: site("/blog") },
+    ...Object.fromEntries(c.posts.map((p) => [`/blog/${p.slug}`, { md: () => postMarkdown(p, url), html: site(`/blog/${p.slug}`) }])),
+    "/changelog": { md: () => changelogMd, html: site("/changelog") },
   };
   const sendMd = (res: Response, md: string) => {
     res.type("text/markdown; charset=utf-8").set("cache-control", "public, max-age=300").send(md);
@@ -348,7 +373,20 @@ export function mountMarkdown(app: Express, cfg: Config, tools: Map<string, Tool
   app.get("/docs/reference.json", (_req, res) => {
     res.set("cache-control", "public, max-age=300").json(reference);
   });
-  app.get("/llms.txt", (_req, res) => sendMd(res, homeMarkdown(cfg)));
+  // Atom feeds, and the blog and changelog as data for the website's pages.
+  const feeds = { "/blog/feed.xml": blogFeed(c.posts, url), "/changelog/feed.xml": changelogFeed(c.changelog, url) };
+  for (const [path, body] of Object.entries(feeds)) {
+    app.get(path, (_req, res) => {
+      res.type("application/atom+xml; charset=utf-8").set("cache-control", "public, max-age=300").send(body);
+    });
+  }
+  app.get("/blog.json", (_req, res) => {
+    res.set("cache-control", "public, max-age=300").json({ posts: c.posts });
+  });
+  app.get("/changelog.json", (_req, res) => {
+    res.set("cache-control", "public, max-age=300").json({ entries: c.changelog.map((e) => ({ ...e, tool_links: e.tools.map((name) => ({ name, href: toolDocPath(name) })) })) });
+  });
+  app.get("/llms.txt", (_req, res) => sendMd(res, homeMarkdown(cfg, c)));
   app.get("/robots.txt", (_req, res) => {
     res.type("text/plain").send("User-agent: *\nAllow: /\n");
   });

@@ -3,7 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 /** Public pages that have a markdown version on the API server. */
 const mdPath = (p: string) => {
   if (p === "/") return "/index.md";
-  if (["/privacy", "/terms", "/status", "/docs", "/docs/api", "/setup", "/cookbook"].includes(p) || /^\/cookbook\/[a-z0-9-]+$/.test(p)) return `${p}.md`;
+  if (["/privacy", "/terms", "/status", "/docs", "/docs/api", "/setup", "/cookbook", "/blog", "/changelog"].includes(p) || /^\/(cookbook|blog)\/[a-z0-9-]+$/.test(p)) return `${p}.md`;
   return null;
 };
 
@@ -29,4 +29,4 @@ export function proxy(req: NextRequest) {
   return res;
 }
 
-export const config = { matcher: ["/", "/privacy", "/terms", "/status", "/docs", "/docs/api", "/setup", "/cookbook", "/cookbook/:name", "/app", "/app/:path*"] };
+export const config = { matcher: ["/", "/privacy", "/terms", "/status", "/docs", "/docs/api", "/setup", "/cookbook", "/cookbook/:name", "/blog", "/blog/:slug", "/changelog", "/app", "/app/:path*"] };

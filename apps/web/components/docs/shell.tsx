@@ -13,6 +13,7 @@ import {
   Gauge,
   GitBranch,
   HeartPulse,
+  History,
   House,
   LayoutDashboard,
   LifeBuoy,
@@ -87,6 +88,7 @@ function sections(ref: Reference, path: string): NavSection[] {
 }
 
 const FOOTER = [
+  { href: "/changelog", label: "Changelog", icon: <History /> },
   { href: "/status", label: "Status", icon: <Activity /> },
   { href: "/app", label: "Console", icon: <LayoutDashboard /> },
   { href: "https://github.com/periskope-org/waba", label: "GitHub", icon: <GitBranch /> },
