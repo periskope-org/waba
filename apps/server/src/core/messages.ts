@@ -274,7 +274,7 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
     return { ...(await publicMessage(ctx, upd!)), ...(warning ? { warning } : {}), next: "Delivery updates arrive as message.sent / delivered / read / failed events." };
   } catch (e) {
     const error = e instanceof MetaApiError ? e.toJSON() : { message: (e as Error).message };
-    await ctx.db.update(messages).set({ status: "failed", error, updatedAt: ctx.now() }).where(eq(messages.id, row!.id));
+    await ctx.db.update(messages).set({ status: "failed", error, failedAt: ctx.now(), updatedAt: ctx.now() }).where(eq(messages.id, row!.id));
     throw e;
   }
 }

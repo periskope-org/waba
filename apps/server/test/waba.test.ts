@@ -165,6 +165,8 @@ describe("sending guardrails", () => {
     }
     const [m] = await msg.listMessages(t.ctx, actor.workspaceId, {});
     expect(m!.status).toBe("failed");
+    const row = await t.ctx.db.query.messages.findFirst();
+    expect(row!.failedAt).toBeInstanceOf(Date);
   });
 });
 
