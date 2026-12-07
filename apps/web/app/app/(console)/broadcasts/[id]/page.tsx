@@ -178,9 +178,9 @@ function RecipientsTable({ rows, reasons, footer }: { rows: Recipient[]; reasons
         <TableHeader>
           <TableRow>
             <TableHead className="pl-4">Number</TableHead>
-            <TableHead>Status</TableHead>
-            {reasons ? <TableHead className="pr-4">Reason</TableHead> : <TableHead className="@max-lg:hidden">Batch</TableHead>}
-            {!reasons && <TableHead className="pr-4 text-right">Sent</TableHead>}
+            <TableHead className="text-center">Status</TableHead>
+            {reasons ? <TableHead className="pr-4">Reason</TableHead> : <TableHead className="text-center @max-lg:hidden">Batch</TableHead>}
+            {!reasons && <TableHead className="pr-4 text-center">Sent</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -189,7 +189,7 @@ function RecipientsTable({ rows, reasons, footer }: { rows: Recipient[]; reasons
             return (
               <TableRow key={`${r.wa_id}-${i}`}>
                 <TableCell className="pl-4 font-mono text-xs whitespace-nowrap">{phone(r.wa_id)}</TableCell>
-                <TableCell>
+                <TableCell className="text-center">
                   <StatusDot tone={tone}>{label}</StatusDot>
                 </TableCell>
                 {reasons ? (
@@ -201,8 +201,8 @@ function RecipientsTable({ rows, reasons, footer }: { rows: Recipient[]; reasons
                   </TableCell>
                 ) : (
                   <>
-                    <TableCell className="text-muted-foreground capitalize @max-lg:hidden">{r.batch ?? "—"}</TableCell>
-                    <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground">{ago(r.sent_at)}</TableCell>
+                    <TableCell className="text-center text-muted-foreground capitalize @max-lg:hidden">{r.batch ?? "—"}</TableCell>
+                    <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground">{ago(r.sent_at)}</TableCell>
                   </>
                 )}
               </TableRow>

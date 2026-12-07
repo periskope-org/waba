@@ -35,6 +35,9 @@ The console borrows Periskope admin's and the Perisclaw desktop app's visual lan
   dot plus word.
 - **Pieces:** `IconTile` (a tinted rounded square around an icon), the borderless gray search field, filter
   pills (`bg-foreground` when chosen), list rows with an icon tile, a title and a 13px subline.
+- **Menus** (`components/ui/dropdown-menu.tsx`, `select.tsx`) have room to breathe, like Periskope's: items are
+  36px tall (`min-h-9 py-2`), `px-3`, 10px between icon and label (`gap-2.5`), `rounded-lg`, inside a
+  `rounded-xl` menu with 6px padding (`p-1.5`). Set spacing there, not per menu; a menu only sets its width.
 
 ## Shell and navigation
 The console layout (`app/app/(console)/layout.tsx`) is three columns: **[sidebar][page][agent panel]**.
@@ -106,7 +109,26 @@ The console is for seeing; the agent is for doing anything that takes thought. P
   be about 450px wide). `<main>` is a container (`@container`), so hide secondary columns with container queries,
   not viewport breakpoints: `@max-lg:hidden` (under 512px), `@max-xl:hidden` (576px), `@max-2xl:hidden` (672px),
   `@max-3xl:hidden` (768px). Keep the primary column and the row actions; truncate long text with a `title`.
-- Show what the person checks daily. Details live one click away (a detail page or a sheet), not on the overview.
+- Show what the person checks daily. Details live one click away (a detail page, a centred dialog, or a row
+  that expands in place), not on the overview.
+- **Table columns** (`components/ui/table.tsx` gives every cell 14px on each side, so columns sit 28px apart):
+  the primary column (contact, template, endpoint, email…) and other free text (a message, a reason, a target,
+  a key or URL) are left-aligned. Short values are centred, heading and cells alike: status, window, health,
+  role, category, quality, counts and rates, durations, dates and times ("First contacted", "Last activity",
+  "When"), and short fixed-width values such as a phone number. A row's actions column is right-aligned. Never
+  mix: two date columns side by side get the same alignment.
+- **Contact avatars** use `ContactAvatar` (`components/console/contact-avatar.tsx`) wherever a contact appears:
+  initials, or a person icon when there's no name, on one of 8 muted tints (green, teal, sky, indigo, plum,
+  rose, amber, olive) picked by a hash of the contact's number, so a person has the same colour everywhere.
+  Each tint is a soft fill with a darker ink of the same hue (`--avatar-N-bg` / `--avatar-N-fg` in
+  `globals.css`, light and dark), all at least 5:1 (AA). No grey circles, and no raw palette classes.
+- **Nothing covers the assistant.** No right-hand sheets or slide-overs for details while the assistant is
+  docked: use a centred `Dialog` (template details) or a row that expands in place. Dialogs centre themselves in
+  the space left of the docked panel and their overlay stops at its edge (`--assistant-w`, set by
+  `AgentPanel`), so the assistant stays in view. The only side sheets are the assistant itself below 1100px and
+  the phone menu on the left. A dialog action that hands off to the assistant closes the dialog and either asks
+  (`useAgent().ask`, sends) or prefills (`useAgent().prefill`, puts the prompt in the box, focused, for the
+  person to finish).
 - Empty states use `Empty` with one sentence and, if useful, one action.
 - Tables for lists, `Card` only to group a small form or a summary. No cards inside cards.
 - Feedback goes next to the control that caused it; use a toast only when the result shows up elsewhere.

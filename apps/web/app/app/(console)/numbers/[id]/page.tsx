@@ -150,10 +150,10 @@ export default async function NumberPage({ params }: { params: Promise<{ id: str
                     <TableHeader>
                       <TableRow>
                         <TableHead className="pl-4">Template</TableHead>
-                        <TableHead className="text-right">Sent</TableHead>
-                        <TableHead className="text-right">Read</TableHead>
-                        <TableHead className="text-right @max-lg:hidden">Replied</TableHead>
-                        <TableHead className="pr-4 text-right">Opted out</TableHead>
+                        <TableHead className="text-center">Sent</TableHead>
+                        <TableHead className="text-center">Read</TableHead>
+                        <TableHead className="text-center @max-lg:hidden">Replied</TableHead>
+                        <TableHead className="pr-4 text-center">Opted out</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -169,10 +169,10 @@ export default async function NumberPage({ params }: { params: Promise<{ id: str
                               </Badge>
                             )}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums">{num(x.sent)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{pct(x.rates.read)}</TableCell>
-                          <TableCell className="text-right tabular-nums @max-lg:hidden">{pct(x.rates.reply)}</TableCell>
-                          <TableCell className="pr-4 text-right tabular-nums">{pct(x.rates.opt_out)}</TableCell>
+                          <TableCell className="text-center tabular-nums">{num(x.sent)}</TableCell>
+                          <TableCell className="text-center tabular-nums">{pct(x.rates.read)}</TableCell>
+                          <TableCell className="text-center tabular-nums @max-lg:hidden">{pct(x.rates.reply)}</TableCell>
+                          <TableCell className="pr-4 text-center tabular-nums">{pct(x.rates.opt_out)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

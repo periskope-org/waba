@@ -32,10 +32,10 @@ export function EntriesTable({ entries, canManage }: { entries: Suppression[]; c
           <TableHeader>
             <TableRow>
               <TableHead className="pl-4">Number</TableHead>
-              <TableHead>Reason</TableHead>
-              <TableHead className="@max-lg:hidden">Blocks</TableHead>
+              <TableHead className="text-center">Reason</TableHead>
+              <TableHead className="text-center @max-lg:hidden">Blocks</TableHead>
               <TableHead className="@max-2xl:hidden">Added by</TableHead>
-              <TableHead className={canManage ? "" : "pr-4 text-right"}>Since</TableHead>
+              <TableHead className={canManage ? "text-center" : "pr-4 text-center"}>Since</TableHead>
               {canManage && <TableHead className="w-12 pr-4" />}
             </TableRow>
           </TableHeader>
@@ -48,12 +48,12 @@ export function EntriesTable({ entries, canManage }: { entries: Suppression[]; c
                     {e.source}
                   </p>
                 </TableCell>
-                <TableCell>
+                <TableCell className="text-center">
                   <StatusDot tone={REASON_TONE[e.reason]}>{REASON_LABEL[e.reason]}</StatusDot>
                 </TableCell>
-                <TableCell className="text-muted-foreground @max-lg:hidden">{SCOPE_LABEL[e.scope]}</TableCell>
+                <TableCell className="text-center text-muted-foreground @max-lg:hidden">{SCOPE_LABEL[e.scope]}</TableCell>
                 <TableCell className="max-w-48 truncate text-muted-foreground @max-2xl:hidden">{actorLabel(e.added_by)}</TableCell>
-                <TableCell className={canManage ? "text-muted-foreground" : "pr-4 text-right text-muted-foreground"}>{ago(e.since)}</TableCell>
+                <TableCell className={canManage ? "text-center text-muted-foreground" : "pr-4 text-center text-muted-foreground"}>{ago(e.since)}</TableCell>
                 {canManage && (
                   <TableCell className="pr-4 text-right">
                     <RowMenu label={`Actions for ${display(e)}`}>

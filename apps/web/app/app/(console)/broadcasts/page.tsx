@@ -28,10 +28,10 @@ export default async function BroadcastsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-4">Broadcast</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead className="text-center">Status</TableHead>
                 <TableHead className="@max-2xl:hidden">Template</TableHead>
-                <TableHead className="@max-lg:hidden">Progress</TableHead>
-                <TableHead className="pr-4 text-right">Created</TableHead>
+                <TableHead className="text-center @max-lg:hidden">Progress</TableHead>
+                <TableHead className="pr-4 text-center">Created</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -41,17 +41,17 @@ export default async function BroadcastsPage() {
                 return (
                   <LinkRow key={b.id} href={`/app/broadcasts/${b.id}`}>
                     <TableCell className="max-w-56 truncate pl-4 font-medium">{b.name}</TableCell>
-                    <TableCell>
+                    <TableCell className="text-center">
                       <StatusDot tone={tone}>{label}</StatusDot>
                     </TableCell>
                     <TableCell className="max-w-48 truncate font-mono text-xs text-muted-foreground @max-2xl:hidden">{b.template.name}</TableCell>
-                    <TableCell className="min-w-36 @max-lg:hidden">
+                    <TableCell className="min-w-36 text-center @max-lg:hidden">
                       <p className="text-xs text-muted-foreground tabular-nums">
                         {num(b.sent)} sent / {num(b.recipients)}
                       </p>
                       <Progress value={b.recipients ? Math.round((done / b.recipients) * 100) : 0} className="mt-1.5" aria-label="Progress" />
                     </TableCell>
-                    <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground">{ago(b.created_at)}</TableCell>
+                    <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground">{ago(b.created_at)}</TableCell>
                   </LinkRow>
                 );
               })}

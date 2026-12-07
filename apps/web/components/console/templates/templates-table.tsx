@@ -1,15 +1,16 @@
 "use client";
 
-import { AskButton } from "@/components/console/ask";
+import { useAgent } from "@/components/console/agent/agent-panel";
 import { Detail, Details } from "@/components/console/details";
 import { StatusDot, templateQuality, templateStatus } from "@/components/console/status";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { Template, TemplateComponent } from "@/lib/types";
-import { ExternalLink, Phone, Reply } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ExternalLink, Phone, Reply, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 const CATEGORY: Record<string, string> = { MARKETING: "Marketing", UTILITY: "Utility", AUTHENTICATION: "Authentication" };
 const category = (c: string) => CATEGORY[c] ?? c.charAt(0) + c.slice(1).toLowerCase();
@@ -29,11 +30,11 @@ export function TemplatesTable({ templates }: { templates: Template[] }) {
           <TableHeader>
             <TableRow>
               <TableHead className="pl-4">Template</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="@max-lg:hidden">Category</TableHead>
-              <TableHead className="@max-2xl:hidden">Quality</TableHead>
-              <TableHead className="@max-3xl:hidden">Number</TableHead>
-              <TableHead aria-hidden className="p-0"><div className="w-2" /></TableHead>
+              <TableHead className="text-center">Status</TableHead>
+              <TableHead className="text-center @max-lg:hidden">Category</TableHead>
+              <TableHead className="text-center @max-2xl:hidden">Quality</TableHead>
+              <TableHead className="text-center @max-3xl:hidden">Number</TableHead>
+              <TableHead aria-hidden className="p-0"><div className="w-0.5" /></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -54,36 +55,43 @@ export function TemplatesTable({ templates }: { templates: Template[] }) {
                     <p className="truncate font-mono text-sm" title={t.name}>{t.name}</p>
                     <p className="text-xs text-muted-foreground">{t.language}</p>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="text-center">
                     <StatusDot tone={st}>{stLabel}</StatusDot>
                   </TableCell>
-                  <TableCell className="text-muted-foreground @max-lg:hidden">{category(t.category)}</TableCell>
-                  <TableCell className="@max-2xl:hidden">
+                  <TableCell className="text-center text-muted-foreground @max-lg:hidden">{category(t.category)}</TableCell>
+                  <TableCell className="text-center @max-2xl:hidden">
                     <StatusDot tone={q}>{qLabel}</StatusDot>
                   </TableCell>
                   <TableCell
-                    className="max-w-48 truncate text-muted-foreground @max-3xl:hidden"
+                    className="max-w-48 truncate text-center text-muted-foreground tabular-nums @max-3xl:hidden"
                     title={t.numbers.map((n) => n.display_phone_number).join(", ")}
                   >
                     {numbersLabel(t)}
                   </TableCell>
-                  <TableCell aria-hidden className="p-0"><div className="w-2" /></TableCell>
+                  <TableCell aria-hidden className="p-0"><div className="w-0.5" /></TableCell>
                 </TableRow>
               );
             })}
           </TableBody>
         </Table>
       </div>
-      <TemplateSheet template={open} onClose={() => setOpen(null)} />
+      <TemplateDialog template={open} onClose={() => setOpen(null)} />
     </>
   );
 }
 
-/** Opens with the list's copy at once, then swaps in a fresh read from Meta (status can change any time). */
-function TemplateSheet({ template, onClose }: { template: Template | null; onClose: () => void }) {
+/**
+ * A template's details in a centred dialog, so the assistant stays in view beside the page. Opens with the
+ * list's copy at once, then swaps in a fresh read from Meta (status can change any time).
+ */
+function TemplateDialog({ template, onClose }: { template: Template | null; onClose: () => void }) {
+  const { ask, prefill } = useAgent();
   const [fresh, setFresh] = useState<Template | null>(null);
+  // Set when the dialog hands off to the assistant, so closing leaves focus in the assistant's box.
+  const handedOff = useRef(false);
   useEffect(() => {
     if (!template) return;
+    handedOff.current = false;
     const ctl = new AbortController();
     fetch(`/api/console/templates/${encodeURIComponent(template.id)}`, { credentials: "same-origin", signal: ctl.signal })
       .then((r) => (r.ok ? r.json() : null))
@@ -98,19 +106,23 @@ function TemplateSheet({ template, onClose }: { template: Template | null; onClo
   const t = fresh && template && fresh.id === template.id ? fresh : template;
   const [st, stLabel] = t ? templateStatus(t.status) : ["muted" as const, ""];
   const [q, qLabel] = t ? templateQuality(t.quality_score) : ["muted" as const, ""];
+  const broken = t?.status === "REJECTED" || t?.status === "PAUSED";
 
   return (
-    <Sheet open={!!template} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-md">
+    <Dialog open={!!template} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        className="max-h-[min(44rem,calc(100svh-4rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-xl"
+        onCloseAutoFocus={(e) => handedOff.current && e.preventDefault()}
+      >
         {t && (
           <>
-            <SheetHeader className="border-b">
-              <SheetTitle className="pr-8 font-mono text-base break-all">{t.name}</SheetTitle>
-              <SheetDescription>
+            <DialogHeader className="gap-1 border-b px-5 pt-5 pb-4">
+              <DialogTitle className="pr-8 font-mono text-base break-all">{t.name}</DialogTitle>
+              <DialogDescription>
                 {category(t.category)} · {t.language}
-              </SheetDescription>
-            </SheetHeader>
-            <div className="space-y-6 p-4">
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-5 overflow-y-auto px-5 py-5">
               {t.rejected_reason && (
                 <Alert variant="destructive">
                   <AlertTitle>Meta rejected it</AlertTitle>
@@ -132,25 +144,38 @@ function TemplateSheet({ template, onClose }: { template: Template | null; onClo
                 </Detail>
               </Details>
             </div>
-            <SheetFooter className="border-t sm:flex-row sm:justify-end">
-              {t.status === "REJECTED" || t.status === "PAUSED" ? (
-                <AskButton
-                  prompt={`The template ${t.name} (${t.language}, id ${t.id}) is ${t.status.toLowerCase()}. Tell me why and fix it.`}
-                  variant="outline"
-                  onAsk={onClose}
+            <DialogFooter className="mx-0 mb-0 px-5 py-4">
+              <DialogClose asChild>
+                <Button variant="ghost">Close</Button>
+              </DialogClose>
+              {broken ? (
+                <Button
+                  onClick={() => {
+                    ask(`The template ${t.name} (${t.language}, id ${t.id}) is ${t.status.toLowerCase()}. Tell me why and fix it.`);
+                    onClose();
+                  }}
                 >
+                  <Sparkles />
                   Fix with the assistant
-                </AskButton>
+                </Button>
               ) : (
-                <AskButton prompt={`Edit the template ${t.name} (${t.language}, id ${t.id}).`} variant="outline" onAsk={onClose}>
+                <Button
+                  onClick={() => {
+                    // Prefilled, not sent: the person says what to change.
+                    handedOff.current = true;
+                    prefill(`Edit the template ${t.name} (${t.language}, id ${t.id}): `);
+                    onClose();
+                  }}
+                >
+                  <Sparkles />
                   Edit with the assistant
-                </AskButton>
+                </Button>
               )}
-            </SheetFooter>
+            </DialogFooter>
           </>
         )}
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }
 

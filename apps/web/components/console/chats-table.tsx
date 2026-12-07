@@ -1,7 +1,8 @@
-import { ArrowDownLeft, ArrowUpRight, Users } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ago } from "@/lib/format";
 import type { Chat } from "@/lib/types";
+import { ContactAvatar } from "./contact-avatar";
 import { LinkRow } from "./link-row";
 import { StatusDot } from "./status";
 
@@ -11,14 +12,6 @@ function left(iso: string | null, now = Date.now()) {
   const m = Math.max(0, Math.round((new Date(iso).getTime() - now) / 60_000));
   return m >= 60 ? `${Math.floor(m / 60)}h left` : `${m}m left`;
 }
-
-const initials = (c: Chat) =>
-  (c.name ?? c.username ?? "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("");
 
 /**
  * Conversations, newest activity first. A row opens that contact's messages in Logs. "Window" is the
@@ -32,10 +25,10 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
           <TableRow>
             <TableHead className="pl-4">Contact</TableHead>
             <TableHead className="@max-lg:hidden">Last message</TableHead>
-            <TableHead className="@max-xl:hidden">Window</TableHead>
-            {showNumber && <TableHead className="@max-3xl:hidden">Number</TableHead>}
-            <TableHead className="@max-4xl:hidden">First contacted</TableHead>
-            <TableHead className="pr-4 text-right">Last activity</TableHead>
+            <TableHead className="text-center @max-xl:hidden">Window</TableHead>
+            {showNumber && <TableHead className="text-center @max-3xl:hidden">Number</TableHead>}
+            <TableHead className="text-center @max-4xl:hidden">First contacted</TableHead>
+            <TableHead className="pr-4 text-center">Last activity</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -46,9 +39,7 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
               <LinkRow key={c.id} className="[&>td]:align-middle" href={c.wa_id ? `/app/logs?contact=${encodeURIComponent(c.wa_id)}` : m ? `/app/logs/messages/${m.id}` : "/app/logs"}>
                 <TableCell className="pl-4 max-sm:w-full">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-secondary-foreground">
-                      {c.kind === "group" ? <Users className="size-3.5" /> : initials(c) || "#"}
-                    </span>
+                    <ContactAvatar seed={c.wa_id ?? c.contact ?? c.id} name={c.name ?? c.username} group={c.kind === "group"} />
                     <span className="min-w-0">
                       <span className="block max-w-[14rem] truncate font-medium max-sm:max-w-[11rem]">{title}</span>
                       {title !== c.contact && c.contact && <span className="block text-xs text-muted-foreground tabular-nums @max-lg:hidden">{c.contact}</span>}
@@ -70,7 +61,7 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
                     <span className="text-muted-foreground">No messages</span>
                   )}
                 </TableCell>
-                <TableCell className="whitespace-nowrap @max-xl:hidden">
+                <TableCell className="text-center whitespace-nowrap @max-xl:hidden">
                   {c.window_open ? (
                     <StatusDot tone="ok">Open · {left(c.window_closes_at)}</StatusDot>
                   ) : (
@@ -78,12 +69,12 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
                   )}
                 </TableCell>
                 {showNumber && (
-                  <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums @max-3xl:hidden">
+                  <TableCell className="text-center whitespace-nowrap text-muted-foreground tabular-nums @max-3xl:hidden">
                     {c.number?.display_phone_number ?? c.number?.phone_number_id ?? "—"}
                   </TableCell>
                 )}
-                <TableCell className="whitespace-nowrap text-muted-foreground @max-4xl:hidden">{ago(c.first_contacted_at)}</TableCell>
-                <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground">{ago(c.last_activity_at)}</TableCell>
+                <TableCell className="text-center whitespace-nowrap text-muted-foreground @max-4xl:hidden">{ago(c.first_contacted_at)}</TableCell>
+                <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground">{ago(c.last_activity_at)}</TableCell>
               </LinkRow>
             );
           })}

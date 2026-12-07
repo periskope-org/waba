@@ -25,7 +25,7 @@ export default async function ActivityLogPage({ searchParams }: { searchParams: 
                 <TableHead className="pl-4">What</TableHead>
                 <TableHead>Who</TableHead>
                 <TableHead className="@max-2xl:hidden">Target</TableHead>
-                <TableHead className="pr-4 text-right">When</TableHead>
+                <TableHead className="pr-4 text-center">When</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -43,7 +43,7 @@ export default async function ActivityLogPage({ searchParams }: { searchParams: 
                     </TableCell>
                     <TableCell className="max-w-40 truncate" title={a.actor_label}>{a.actor_label}</TableCell>
                     <TableCell className="max-w-48 truncate font-mono text-xs text-muted-foreground @max-2xl:hidden">{a.target ?? ""}</TableCell>
-                    <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground" title={dateTime(a.created_at)}>
+                    <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground" title={dateTime(a.created_at)}>
                       {ago(a.created_at)}
                     </TableCell>
                   </TableRow>

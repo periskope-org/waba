@@ -53,9 +53,9 @@ export function EndpointsTable({ endpoints, canManage }: { endpoints: Endpoint[]
           <TableHeader>
             <TableRow>
               <TableHead className="pl-4">Endpoint</TableHead>
-              <TableHead>Health</TableHead>
-              <TableHead className="@max-lg:hidden">Events</TableHead>
-              <TableHead className="@max-2xl:hidden">Last success</TableHead>
+              <TableHead className="text-center">Health</TableHead>
+              <TableHead className="text-center @max-lg:hidden">Events</TableHead>
+              <TableHead className="text-center @max-2xl:hidden">Last success</TableHead>
               <TableHead className="w-12 pr-4" />
             </TableRow>
           </TableHeader>
@@ -73,13 +73,13 @@ export function EndpointsTable({ endpoints, canManage }: { endpoints: Endpoint[]
                       {ep.status === "disabled" && ep.disabled_reason ? ep.disabled_reason : (ep.description ?? ep.url)}
                     </p>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="text-center">
                     <StatusDot tone={tone}>{label}</StatusDot>
                   </TableCell>
-                  <TableCell className="@max-lg:hidden" title={ep.event_types.join(", ")}>
+                  <TableCell className="text-center @max-lg:hidden" title={ep.event_types.join(", ")}>
                     {ep.event_types.length ? `${ep.event_types.length} type${ep.event_types.length === 1 ? "" : "s"}` : "All"}
                   </TableCell>
-                  <TableCell className="text-muted-foreground @max-2xl:hidden">{ep.last_success_at ? ago(ep.last_success_at) : "None yet"}</TableCell>
+                  <TableCell className="text-center text-muted-foreground @max-2xl:hidden">{ep.last_success_at ? ago(ep.last_success_at) : "None yet"}</TableCell>
                   <TableCell className="pr-4 text-right">
                     <RowMenu label={`Actions for ${ep.host}`}>
                       <DropdownMenuItem asChild>

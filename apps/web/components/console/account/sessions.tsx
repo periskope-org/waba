@@ -47,7 +47,7 @@ export function SessionsTable({ sessions }: { sessions: Session[] }) {
             <TableRow>
               <TableHead className="pl-4">Device</TableHead>
               <TableHead className="@max-lg:hidden">IP address</TableHead>
-              <TableHead>Last seen</TableHead>
+              <TableHead className="text-center">Last seen</TableHead>
               <TableHead className="w-12 pr-4" />
             </TableRow>
           </TableHeader>
@@ -64,7 +64,7 @@ export function SessionsTable({ sessions }: { sessions: Session[] }) {
                   <p className="text-xs text-muted-foreground">Signed in {dateTime(s.created_at)}</p>
                 </TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground @max-lg:hidden">{s.ip ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{s.current ? "Now" : ago(s.last_seen_at)}</TableCell>
+                <TableCell className="text-center text-muted-foreground">{s.current ? "Now" : ago(s.last_seen_at)}</TableCell>
                 <TableCell className="pr-4 text-right">
                   {!s.current && (
                     <Button variant="ghost" size="sm" onClick={() => setEnding(s)}>

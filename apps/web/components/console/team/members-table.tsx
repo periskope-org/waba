@@ -47,8 +47,8 @@ export function MembersTable({ members }: { members: Member[] }) {
           <TableHeader>
             <TableRow>
               <TableHead className="pl-4">Email</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead className="@max-lg:hidden">Joined</TableHead>
+              <TableHead className="text-center">Role</TableHead>
+              <TableHead className="text-center @max-lg:hidden">Joined</TableHead>
               <TableHead className="w-12 pr-4" />
             </TableRow>
           </TableHeader>
@@ -65,8 +65,8 @@ export function MembersTable({ members }: { members: Member[] }) {
                       {m.you && <Badge variant="secondary">You</Badge>}
                     </div>
                   </TableCell>
-                  <TableCell>{ROLE[m.role]}</TableCell>
-                  <TableCell className="text-muted-foreground @max-lg:hidden">
+                  <TableCell className="text-center">{ROLE[m.role]}</TableCell>
+                  <TableCell className="text-center text-muted-foreground @max-lg:hidden">
                     {m.pending ? <StatusDot tone="info">Invite pending</StatusDot> : ago(m.joined_at)}
                   </TableCell>
                   <TableCell className="pr-4 text-right">
