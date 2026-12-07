@@ -69,6 +69,7 @@ Check \`broadcast_get\` after the test batch and report back in plain words: del
 Tell the human the reason from \`pause_reason\` and what it means. Don't resume without a yes. Usual fixes:
 - Failures (131026): bad or old numbers. Remove them; check where the list came from.
 - Meta holding back marketing (131049): people get too many marketing messages. Wait a day, retry later, target more engaged people.
+- Meta withholding marketing over template quality or max price (131066, from March 2027): rewrite the template or use another; don't resend it unchanged.
 - Opt-outs: the message or audience is off. Stop, narrow the audience, rewrite.
 
 \`broadcast_resume\` restarts at half the previous rate.
@@ -221,6 +222,7 @@ Replies to people who wrote first never count against the limit and rarely hurt 
 - Opt-outs above 1% of people messaged.
 - Undeliverable numbers (error 131026) above 10%: a stale or bought list.
 - Meta holding back marketing (131049): people are getting too many marketing messages, or Meta expects them to ignore yours.
+- Meta withholding marketing over template quality or max price (131066, from March 2027).
 - Reads under 25% for marketing.
 - A rating of yellow, or any template with a medium or low score.
 

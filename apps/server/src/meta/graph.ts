@@ -26,6 +26,7 @@ const HINTS: Record<number, string> = {
   131047: "More than 24 hours since the customer last messaged. Send an approved template instead.",
   131048: "Spam rate limit hit; the number's quality is suffering. Slow down and review content.",
   131049: "Meta chose not to deliver this marketing message to protect ecosystem health. Try later or another template.",
+  131066: "Meta didn't deliver this marketing message because of the template's quality or, for a max price template, its price. Improve the template (see quality_score in template_list) or use another one.",
   131050: "The user has stopped marketing messages from this business. Do not retry marketing to them.",
   131056: "Too many messages to the same user in a short time. Wait before retrying.",
   132000: "Template parameter count mismatch. Check the template's variables with template_get.",

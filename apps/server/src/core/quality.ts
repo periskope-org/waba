@@ -31,6 +31,7 @@ export const WARN = {
   optOutRate: 0.01,
   undeliverableRate: 0.1,
   engagementLimitedRate: 0.05,
+  qualityWithheldRate: 0.05,
   lowReadRate: 0.25,
   minDeliveredForRead: 100,
   dailyLimitShare: 0.9,
@@ -52,6 +53,8 @@ async function outcomes(ctx: Ctx, workspaceId: string, since: Date, byTemplate: 
       failed: sql<number>`count(*) filter (where ${messages.status} = 'failed')::int`,
       undeliverable: sql<number>`count(*) filter (where ${messages.error}::text like '%131026%')::int`,
       engagement_limited: sql<number>`count(*) filter (where ${messages.error}::text like '%131049%')::int`,
+      // From March 2027 Meta returns 131066 (not 131049) when it withholds marketing for template quality or max price.
+      quality_withheld: sql<number>`count(*) filter (where ${messages.error}::text like '%131066%')::int`,
       // Outer columns are spelled out: drizzle leaves them unqualified, which would bind them to the subquery's table.
       replied: sql<number>`count(*) filter (where exists (select 1 from messages i where i.chat_id = "messages"."chat_id" and i.direction = 'in' and i.created_at > "messages"."created_at" and i.created_at < "messages"."created_at" + interval '24 hours'))::int`,
       opted_out: sql<number>`count(*) filter (where exists (select 1 from suppressions s where s.customer_id = "messages"."customer_id" and s.reason in (${CUSTOMER}) and s.created_at >= "messages"."created_at" and s.created_at < "messages"."created_at" + interval '24 hours'))::int`,
@@ -158,6 +161,18 @@ export async function qualityWarnings(ctx: Ctx, workspaceId: string): Promise<Wa
         title: `${label}: Meta is holding back marketing messages`,
         detail: `${o.engagement_limited} marketing messages weren't delivered (Meta error 131049): Meta limits how many marketing messages each person gets from all businesses, and skips those it expects them to ignore.`,
         what_to_do: "Don't resend right away. Send to people who engaged recently, make the offer more relevant, and space messages out; retry those people after a day or more.",
+        cookbook: CB("campaigns"),
+      });
+    const withheld = ratio(o.quality_withheld, o.sent);
+    if (withheld >= WARN.qualityWithheldRate)
+      out.push({
+        key: `quality_withheld:${pn}`,
+        severity: "warn",
+        phone_number_id: pn,
+        template: null,
+        title: `${label}: Meta is withholding marketing messages over template quality or price`,
+        detail: `${o.quality_withheld} marketing messages weren't delivered (Meta error 131066): Meta held them back because of the template's quality or, for max price templates, the price.`,
+        what_to_do: "Check quality_score in template_list and rewrite low-scoring templates, and send to fewer, more engaged people. Don't resend the same template unchanged.",
         cookbook: CB("campaigns"),
       });
     if (o.delivered >= WARN.minDeliveredForRead && o.rates.read < WARN.lowReadRate)
