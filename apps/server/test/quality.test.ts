@@ -70,10 +70,11 @@ describe("quality", () => {
     const ok = await sent(40, { status: "delivered" });
     await sent(8, { status: "failed", errorCode: 131026, from: 100 });
     await sent(4, { status: "failed", errorCode: 131049, from: 200 });
+    await sent(4, { status: "failed", errorCode: 131066, from: 300 });
     await compliance.addSuppressions(t.ctx, actor.workspaceId, "customer", { wa_ids: ok.slice(0, 2).map((m) => m.address), scope: "marketing", reason: "opted_out", source: "STOP" });
     const w = await quality.qualityWarnings(t.ctx, actor.workspaceId);
     const keys = w.map((x) => x.key);
-    expect(keys).toEqual(expect.arrayContaining(["opt_outs:222", "undeliverable:222", "engagement_limited:222"]));
+    expect(keys).toEqual(expect.arrayContaining(["opt_outs:222", "undeliverable:222", "engagement_limited:222", "quality_withheld:222"]));
     for (const x of w) expect(x.what_to_do.length).toBeGreaterThan(20);
   });
 
