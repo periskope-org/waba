@@ -13,7 +13,7 @@ This post covers what changes, what waba.cloud already does, and what you need t
 ## What Meta is changing
 
 - **Marketing templates move to a new endpoint.** The Marketing Messages API uses the same templates, phone numbers and billing as the Cloud API, but sends to `/<PHONE_NUMBER_ID>/marketing_messages` instead of `/messages`.
-- **Two dates.** Meta's Marketing Messages docs say WhatsApp Business Accounts created on or after **April 13, 2027** can't send marketing through the Cloud API at all. Accounts created before then can keep doing so until **October 13, 2027**.
+- **Two dates.** Meta's [Marketing Messages overview](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/overview) says new messaging accounts created on or after **April 13, 2027** can't send marketing through the Cloud API at all. Accounts created before then can keep doing so until **October 13, 2027**.
 - **Reclassified templates count too.** If Meta reclassifies one of your utility templates as marketing, it has to go through the Marketing Messages API as well.
 - **Everything else stays where it is.** Utility, authentication and service messages keep using the Cloud API.
 
@@ -35,7 +35,7 @@ Accept Meta's Marketing Messages API terms for each WhatsApp Business Account th
 2. If it isn't onboarded, call `marketing_messages_onboard`. Meta emails the business admins a request to accept the terms. They can also accept them in WhatsApp Manager, under Account tools.
 3. When they accept, you get a `whatsapp_account.marketing_messages_onboarded` event, and marketing templates switch to the new endpoint on their own.
 
-Do this well before April 2027 if you plan to connect new numbers on new accounts.
+Do this well before April 13, 2027 if you plan to set up new messaging accounts.
 
 ## A new error code from March 2027
 
