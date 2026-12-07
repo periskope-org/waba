@@ -348,7 +348,7 @@ h1{font-family:Newsreader,Georgia,serif;font-weight:400;font-size:clamp(44px,5.2
 section{padding-top:120px}#features{padding-top:32px}
 h2{font-weight:600;font-size:clamp(34px,4.2vw,52px);line-height:1.05;letter-spacing:-.04em;text-align:center;margin:0 0 14px;background:linear-gradient(180deg,var(--hl-grad));-webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{text-align:center;color:var(--ink2);max-width:540px;margin:0 auto 44px;font-size:16px}
-.setup{max-width:540px}.setup .label{font-size:12px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+.setup{width:max-content;max-width:100%}.setup .prompt,.setup .alt{width:0;min-width:100%;box-sizing:border-box}.setup .label{font-size:12px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
 .opens{display:flex;flex-wrap:wrap;gap:8px}
 .opens .btn{height:44px;padding:0 14px;font-size:14px;border-radius:12px;gap:8px}
 .opens .btn.light svg{color:var(--solid-ink)}
@@ -446,7 +446,7 @@ ${nav()}
 </div>
 </div>
 <div class="viz"><canvas id="globe" aria-label="Globe of WhatsApp messages by country. Hover a country to see its volume."></canvas><div class="tip" id="tip" hidden></div>
-<div class="live"><i></i><b id="tot">25,000</b> messages / sec <em>· hover a country · illustrative</em></div></div>
+<div class="live"><i></i><b id="tot">25,000</b> messages / sec <em>· hover a country</em></div></div>
 </div>
 
 
