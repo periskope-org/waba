@@ -16,7 +16,7 @@ export default async function NumbersPage() {
         description="Your WhatsApp numbers and how each is doing. Quality and limits come from Meta."
         action={h.numbers.length > 0 && h.can_connect ? <AddNumber {...h.number_allowance} /> : undefined}
       />
-      <div className="max-w-3xl">
+      <div>
         <NumberList
           numbers={h.numbers}
           empty={h.can_connect ? <ConnectFirstNumber /> : <p className="text-[13px] text-muted-foreground">Ask an owner or admin to connect one.</p>}

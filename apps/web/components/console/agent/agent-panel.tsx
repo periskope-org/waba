@@ -50,7 +50,7 @@ const UNCONFIGURED = "The assistant isn't configured on this server.";
 const STORE = "waba.agent";
 
 /** The panel stays beside the page from this width up; narrower screens open it as a sheet when asked. */
-const WIDE = "(min-width: 1280px)";
+const WIDE = "(min-width: 1440px)";
 
 function remember(v: { thread?: string | null; collapsed?: boolean }) {
   try {
@@ -333,7 +333,7 @@ export function AgentPanel() {
   if (wide) {
     if (!open) return null;
     return (
-      <aside aria-label="Assistant" className="sticky top-0 hidden h-svh w-[380px] shrink-0 py-2 pr-2 xl:block 2xl:w-[420px]">
+      <aside aria-label="Assistant" className="sticky top-0 hidden h-svh w-[380px] shrink-0 py-2 pr-2 min-[1440px]:block min-[1600px]:w-[420px]">
         <div className="flex h-full flex-col overflow-hidden rounded-xl bg-background">
           <PanelBody onClose={() => setOpen(false)} collapse />
         </div>

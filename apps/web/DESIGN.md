@@ -49,8 +49,8 @@ The console layout (`app/app/(console)/layout.tsx`) is three columns: **[sidebar
   Webhooks) · Settings (Numbers, Team, Account). Detail pages light up their parent by path prefix (`/app/numbers/…` is
   Settings › Numbers); list anything else under `also`.
 - **Phones** (<768px): the sidebar becomes a menu sheet behind a top bar, plus a row of the section's pages.
-- **Agent panel** (`components/console/agent/agent-panel.tsx`): a right column (380px, 420px from 1536px), open by
-  default from 1280px up; narrower screens get it as a sheet. Its header button hides it, and the choice is
+- **Agent panel** (`components/console/agent/agent-panel.tsx`): a right column (380px, 420px from 1600px), open by
+  default from 1440px up (below that the tables get too narrow); narrower screens get it as a sheet. Its header button hides it, and the choice is
   remembered per browser (localStorage `waba.agent`). That file owns all panel logic and exports `AgentProvider`,
   `AgentPanel`, `AgentToggle`, `AssistantReopen` and `useAgent()`.
 - **Top right of every page** (`PageHeader`): the page's action, then **Set up with your AI**
@@ -100,6 +100,8 @@ The console is for seeing; the agent is for doing anything that takes thought. P
 ## Pages
 - Every console page starts with `PageHeader`: one title, one line of context, **at most one primary action**
   (usually the page's one "ask the agent" button).
+- Page content uses the full width of the page column, like the header, so the header's buttons and the content
+  share one right edge. Don't cap a page's content with `max-w-*`; let long table cells truncate instead.
 - Show what the person checks daily. Details live one click away (a detail page or a sheet), not on the overview.
 - Empty states use `Empty` with one sentence and, if useful, one action.
 - Tables for lists, `Card` only to group a small form or a summary. No cards inside cards.

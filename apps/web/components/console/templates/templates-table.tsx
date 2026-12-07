@@ -49,8 +49,8 @@ export function TemplatesTable({ templates }: { templates: Template[] }) {
                     if (e.key === "Enter") setOpen(t);
                   }}
                 >
-                  <TableCell className="max-w-0 pl-4 sm:max-w-none">
-                    <p className="truncate font-mono text-sm">{t.name}</p>
+                  <TableCell className="w-full max-w-0 pl-4">
+                    <p className="truncate font-mono text-sm" title={t.name}>{t.name}</p>
                     <p className="text-xs text-muted-foreground">{t.language}</p>
                   </TableCell>
                   <TableCell>

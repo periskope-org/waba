@@ -25,7 +25,7 @@ export function PageHeader({
           <h1 className="font-serif text-[28px] leading-[34px] font-normal tracking-[-0.4px]">{title}</h1>
           {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
           {action}
           <SetupWithAI />
           <AssistantReopen className="max-md:hidden" />

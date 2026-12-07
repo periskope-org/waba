@@ -20,7 +20,7 @@ export default async function HomePage() {
   return (
     <ConnectProvider config={h.can_connect ? h.connect : null}>
       <PageHeader title="Home" />
-      <div className="max-w-3xl space-y-8">
+      <div className="space-y-8">
         <Notices notices={h.notices} />
         <Section title="Numbers" action={h.numbers.length > 0 && h.can_connect ? <AddNumber {...a} variant="outline" /> : undefined}>
           <NumberList
