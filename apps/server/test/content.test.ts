@@ -195,8 +195,10 @@ describe("blog and changelog content", () => {
     expect(llms).toContain("## Blog");
     expect(llms).toContain("[Introducing waba.cloud](http://localhost:8080/blog/introducing-waba-cloud.md)");
 
-    const posts = (await (await fetch(base + "/blog.json")).json()) as { posts: { slug: string; body: string }[] };
-    expect(posts.posts[0]).toMatchObject({ slug: "introducing-waba-cloud" });
+    const posts = (await (await fetch(base + "/blog.json")).json()) as { posts: { slug: string; date: string; body: string }[] };
+    expect(posts.posts.map((p) => p.slug)).toContain("introducing-waba-cloud");
+    const postDates = posts.posts.map((p) => p.date);
+    expect([...postDates].sort().reverse()).toEqual(postDates);
     const log = (await (await fetch(base + "/changelog.json")).json()) as { entries: { date: string }[] };
     const dates = log.entries.map((e) => e.date);
     expect([...dates].sort().reverse()).toEqual(dates);
