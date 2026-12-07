@@ -21,9 +21,9 @@ export function KeysTable({ keys, canManage }: { keys: ApiKey[]; canManage: bool
           <TableHeader>
             <TableRow>
               <TableHead className="pl-4">Name</TableHead>
-              <TableHead className="max-sm:hidden">Key</TableHead>
-              <TableHead className="max-sm:hidden">Access</TableHead>
-              <TableHead className="max-md:hidden">Last used</TableHead>
+              <TableHead className="@max-lg:hidden">Key</TableHead>
+              <TableHead className="@max-lg:hidden">Access</TableHead>
+              <TableHead className="@max-2xl:hidden">Last used</TableHead>
               {canManage && <TableHead className="w-px pr-4"><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
           </TableHeader>
@@ -34,11 +34,11 @@ export function KeysTable({ keys, canManage }: { keys: ApiKey[]; canManage: bool
                   <p className="font-medium">{k.name}</p>
                   <p className="text-xs text-muted-foreground">Created {ago(k.created_at)}</p>
                 </TableCell>
-                <TableCell className="font-mono text-[12.5px] max-sm:hidden">{k.prefix}…</TableCell>
-                <TableCell className="max-w-64 truncate text-muted-foreground max-sm:hidden" title={k.scopes.join(", ")}>
+                <TableCell className="font-mono text-[12.5px] @max-lg:hidden">{k.prefix}…</TableCell>
+                <TableCell className="max-w-64 truncate text-muted-foreground @max-lg:hidden" title={k.scopes.join(", ")}>
                   {k.full_access ? "Full access" : k.scopes.join(", ")}
                 </TableCell>
-                <TableCell className="text-muted-foreground max-md:hidden">{k.last_used_at ? ago(k.last_used_at) : "Not used yet"}</TableCell>
+                <TableCell className="text-muted-foreground @max-2xl:hidden">{k.last_used_at ? ago(k.last_used_at) : "Not used yet"}</TableCell>
                 {canManage && (
                   <TableCell className="pr-4 text-right">
                     <Button variant="destructive" size="sm" onClick={() => setRevoking(k)} aria-label={`Revoke the key “${k.name}”`}>
@@ -83,7 +83,7 @@ export function AppsTable({ apps, canManage }: { apps: ConnectedApp[]; canManage
           <TableHeader>
             <TableRow>
               <TableHead className="pl-4">App</TableHead>
-              <TableHead className="max-sm:hidden">Access</TableHead>
+              <TableHead className="@max-lg:hidden">Access</TableHead>
               <TableHead>Approved</TableHead>
               {canManage && <TableHead className="w-px pr-4"><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
@@ -92,7 +92,7 @@ export function AppsTable({ apps, canManage }: { apps: ConnectedApp[]; canManage
             {apps.map((a) => (
               <TableRow key={a.client_id} className="[&>td]:align-middle">
                 <TableCell className="pl-4 font-medium">{a.name}</TableCell>
-                <TableCell className="max-w-64 truncate text-muted-foreground max-sm:hidden" title={a.scopes.join(", ")}>
+                <TableCell className="max-w-64 truncate text-muted-foreground @max-lg:hidden" title={a.scopes.join(", ")}>
                   {a.scopes.join(", ") || "—"}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{ago(a.last_authorized_at)}</TableCell>

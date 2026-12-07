@@ -110,7 +110,7 @@ export function SetupTabs({ url }: { url: string }) {
 
   return (
     <Tabs defaultValue="claude">
-      <TabsList variant="line" className="max-w-full justify-start overflow-x-auto">
+      <TabsList variant="line" className="mb-2 h-auto max-w-full flex-wrap justify-start gap-y-1">
         {apps.map((a) => (
           <TabsTrigger key={a.key} value={a.key} className="flex-none">
             {a.icon}

@@ -13,7 +13,7 @@ export function MessagesTable({ messages, footer }: { messages: Message[]; foote
           <TableRow>
             <TableHead className="pl-4">Contact</TableHead>
             <TableHead>Message</TableHead>
-            <TableHead className="max-sm:hidden">Status</TableHead>
+            <TableHead className="@max-lg:hidden">Status</TableHead>
             <TableHead className="pr-4 text-right">When</TableHead>
           </TableRow>
         </TableHeader>
@@ -34,7 +34,7 @@ export function MessagesTable({ messages, footer }: { messages: Message[]; foote
                 <p className="truncate">{m.preview}</p>
                 {m.error_title && <p className="truncate text-xs text-destructive">{m.error_title}</p>}
               </TableCell>
-              <TableCell className="max-sm:hidden">
+              <TableCell className="@max-lg:hidden">
                 <MessageStatus status={m.status} />
               </TableCell>
               <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground">{ago(m.created_at)}</TableCell>

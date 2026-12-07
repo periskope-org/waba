@@ -152,7 +152,7 @@ export default async function NumberPage({ params }: { params: Promise<{ id: str
                         <TableHead className="pl-4">Template</TableHead>
                         <TableHead className="text-right">Sent</TableHead>
                         <TableHead className="text-right">Read</TableHead>
-                        <TableHead className="text-right max-sm:hidden">Replied</TableHead>
+                        <TableHead className="text-right @max-lg:hidden">Replied</TableHead>
                         <TableHead className="pr-4 text-right">Opted out</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -171,7 +171,7 @@ export default async function NumberPage({ params }: { params: Promise<{ id: str
                           </TableCell>
                           <TableCell className="text-right tabular-nums">{num(x.sent)}</TableCell>
                           <TableCell className="text-right tabular-nums">{pct(x.rates.read)}</TableCell>
-                          <TableCell className="text-right tabular-nums max-sm:hidden">{pct(x.rates.reply)}</TableCell>
+                          <TableCell className="text-right tabular-nums @max-lg:hidden">{pct(x.rates.reply)}</TableCell>
                           <TableCell className="pr-4 text-right tabular-nums">{pct(x.rates.opt_out)}</TableCell>
                         </TableRow>
                       ))}

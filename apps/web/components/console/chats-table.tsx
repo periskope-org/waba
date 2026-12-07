@@ -31,10 +31,10 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
         <TableHeader>
           <TableRow>
             <TableHead className="pl-4">Contact</TableHead>
-            <TableHead className="max-sm:hidden">Last message</TableHead>
-            <TableHead className="max-md:hidden">Window</TableHead>
-            {showNumber && <TableHead className="max-lg:hidden">Number</TableHead>}
-            <TableHead className="max-lg:hidden @max-4xl:hidden">First contacted</TableHead>
+            <TableHead className="@max-lg:hidden">Last message</TableHead>
+            <TableHead className="@max-xl:hidden">Window</TableHead>
+            {showNumber && <TableHead className="@max-3xl:hidden">Number</TableHead>}
+            <TableHead className="@max-4xl:hidden">First contacted</TableHead>
             <TableHead className="pr-4 text-right">Last activity</TableHead>
           </TableRow>
         </TableHeader>
@@ -51,12 +51,12 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
                     </span>
                     <span className="min-w-0">
                       <span className="block max-w-[14rem] truncate font-medium max-sm:max-w-[11rem]">{title}</span>
-                      {title !== c.contact && c.contact && <span className="block text-xs text-muted-foreground tabular-nums max-sm:hidden">{c.contact}</span>}
+                      {title !== c.contact && c.contact && <span className="block text-xs text-muted-foreground tabular-nums @max-lg:hidden">{c.contact}</span>}
                       {m && <span className="block max-w-[11rem] truncate text-xs text-muted-foreground sm:hidden">{m.preview}</span>}
                     </span>
                   </div>
                 </TableCell>
-                <TableCell className="w-full max-w-0 max-sm:hidden">
+                <TableCell className="w-full max-w-0 @max-lg:hidden">
                   {m ? (
                     <span className="flex items-center gap-1.5">
                       {m.direction === "in" ? (
@@ -70,7 +70,7 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
                     <span className="text-muted-foreground">No messages</span>
                   )}
                 </TableCell>
-                <TableCell className="whitespace-nowrap max-md:hidden">
+                <TableCell className="whitespace-nowrap @max-xl:hidden">
                   {c.window_open ? (
                     <StatusDot tone="ok">Open · {left(c.window_closes_at)}</StatusDot>
                   ) : (
@@ -78,11 +78,11 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
                   )}
                 </TableCell>
                 {showNumber && (
-                  <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden">
+                  <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums @max-3xl:hidden">
                     {c.number?.display_phone_number ?? c.number?.phone_number_id ?? "—"}
                   </TableCell>
                 )}
-                <TableCell className="whitespace-nowrap text-muted-foreground max-lg:hidden @max-4xl:hidden">{ago(c.first_contacted_at)}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground @max-4xl:hidden">{ago(c.first_contacted_at)}</TableCell>
                 <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground">{ago(c.last_activity_at)}</TableCell>
               </LinkRow>
             );

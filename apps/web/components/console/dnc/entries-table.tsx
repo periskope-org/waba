@@ -33,8 +33,8 @@ export function EntriesTable({ entries, canManage }: { entries: Suppression[]; c
             <TableRow>
               <TableHead className="pl-4">Number</TableHead>
               <TableHead>Reason</TableHead>
-              <TableHead className="max-sm:hidden">Blocks</TableHead>
-              <TableHead className="max-md:hidden">Added by</TableHead>
+              <TableHead className="@max-lg:hidden">Blocks</TableHead>
+              <TableHead className="@max-2xl:hidden">Added by</TableHead>
               <TableHead className={canManage ? "" : "pr-4 text-right"}>Since</TableHead>
               {canManage && <TableHead className="w-12 pr-4" />}
             </TableRow>
@@ -51,8 +51,8 @@ export function EntriesTable({ entries, canManage }: { entries: Suppression[]; c
                 <TableCell>
                   <StatusDot tone={REASON_TONE[e.reason]}>{REASON_LABEL[e.reason]}</StatusDot>
                 </TableCell>
-                <TableCell className="text-muted-foreground max-sm:hidden">{SCOPE_LABEL[e.scope]}</TableCell>
-                <TableCell className="max-w-48 truncate text-muted-foreground max-md:hidden">{actorLabel(e.added_by)}</TableCell>
+                <TableCell className="text-muted-foreground @max-lg:hidden">{SCOPE_LABEL[e.scope]}</TableCell>
+                <TableCell className="max-w-48 truncate text-muted-foreground @max-2xl:hidden">{actorLabel(e.added_by)}</TableCell>
                 <TableCell className={canManage ? "text-muted-foreground" : "pr-4 text-right text-muted-foreground"}>{ago(e.since)}</TableCell>
                 {canManage && (
                   <TableCell className="pr-4 text-right">
