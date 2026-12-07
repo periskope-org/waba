@@ -38,6 +38,9 @@ const HINTS: Record<number, string> = {
   2593109: "The business declined to share chat history during coexistence onboarding.",
 };
 
+/** What to do about a Meta error code, when we know. */
+export const metaHint = (code: number | undefined) => (code === undefined ? undefined : HINTS[code]);
+
 /** Hints that depend on the message, for codes Meta reuses for different problems. */
 const MESSAGE_HINTS: [RegExp, string][] = [
   [
