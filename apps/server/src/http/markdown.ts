@@ -7,7 +7,7 @@
 import type { Express, Request, Response } from "express";
 import type { Config } from "../config.js";
 import { COOKBOOKS, cookbookIndexMarkdown } from "../mcp/cookbooks.js";
-import { mcpUrl, siteOrigin } from "../config.js";
+import { apiOrigin, apiOrigins, mcpUrl, siteOrigin } from "../config.js";
 import { REPO } from "./theme.js";
 import type { ToolDef } from "../mcp/kit.js";
 import { apiReferenceData, apiReferenceMarkdown } from "../mcp/catalog.js";
@@ -81,7 +81,7 @@ export const setupPrompt = (cfg: Config) => `Read ${siteUrl(cfg, "/setup.md")} a
 
 export function setupMarkdown(cfg: Config) {
   const mcp = mcpUrl(cfg);
-  const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
+  const signup = new URL("/mcp/signup", apiOrigin(cfg)).href;
   return `# Set up waba.cloud
 
 Instructions for an AI assistant helping a person connect WhatsApp Business through waba.cloud. Follow the steps in order, do the work yourself where you can, and ask the person only for what you cannot do (clicks in their app, the email code, the Facebook login).
@@ -151,13 +151,13 @@ Either poll \`events_poll\` with its cursor, or register an HTTPS endpoint with 
 
 export function homeMarkdown(cfg: Config, c: Content = siteContent()) {
   const mcp = mcpUrl(cfg);
-  const signup = new URL("/mcp/signup", cfg.PUBLIC_URL).href;
+  const signup = new URL("/mcp/signup", apiOrigin(cfg)).href;
   return `# waba.cloud
 
 WhatsApp Cloud API for developers and their AI agents, over MCP or HTTP. Free to use, open source. You pay Meta directly, per message. Your agent does the work; you see everything in the console at ${siteUrl(cfg, "/login")}. Your agent signs up, connects a number (new, or keep the WhatsApp Business app), manages templates, sends messages, receives webhooks and invites your team.
 
 MCP server: \`${mcp}\`
-HTTP API: \`POST ${new URL(cfg.PUBLIC_URL).origin}/v1/<tool>\` with an API key. Reference: ${siteUrl(cfg, "/docs/api")}
+HTTP API: \`POST ${apiOrigin(cfg)}/v1/<tool>\` with an API key. Reference: ${siteUrl(cfg, "/docs/api")}
 
 ## Connect
 
@@ -201,7 +201,7 @@ Run by Hashlabs Holdings Inc. WhatsApp and Meta are trademarks of Meta Platforms
 
 export function docsMarkdown(cfg: Config) {
   const mcp = mcpUrl(cfg);
-  const api = new URL(cfg.PUBLIC_URL).origin;
+  const api = apiOrigin(cfg);
   return `# Docs
 
 waba.cloud is the WhatsApp Cloud API as a set of tools. Your AI agent uses them over MCP; your code calls the same tools over HTTP. Same arguments, same results, same limits.
@@ -334,7 +334,7 @@ export const queryOf = (req: Request) => {
 };
 
 export function mountMarkdown(app: Express, cfg: Config, tools: Map<string, ToolDef<any>>, c: Content = siteContent()) {
-  const apiMd = apiReferenceMarkdown(tools, new URL(cfg.PUBLIC_URL).origin, mcpUrl(cfg));
+  const apiMd = apiReferenceMarkdown(tools, apiOrigin(cfg), mcpUrl(cfg), apiOrigins(cfg).slice(1));
   const site = (path: string) => () => siteUrl(cfg, path);
   const url = (path: string) => siteUrl(cfg, path);
   const blogMd = blogIndexMarkdown(c.posts, url);
@@ -367,7 +367,7 @@ export function mountMarkdown(app: Express, cfg: Config, tools: Map<string, Tool
   }
   // The docs site builds its sidebar, cookbook index and per-group API pages from this.
   const reference = {
-    ...apiReferenceData(tools, new URL(cfg.PUBLIC_URL).origin),
+    ...apiReferenceData(tools, apiOrigin(cfg)),
     cookbooks: COOKBOOKS.map(({ name, title, label, topic, summary }) => ({ name, title, label, topic, summary })),
   };
   app.get("/docs/reference.json", (_req, res) => {

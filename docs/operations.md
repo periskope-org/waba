@@ -2,6 +2,13 @@
 
 The hosted service onboards businesses under our Tech Provider app, so abuse by one account hurts every account. These are the controls, and how to use them.
 
+## Hosts
+
+- `https://waba.cloud`: the website and console, and the canonical MCP server (`/mcp`), HTTP API (`/v1/<tool>`) and OAuth. The load balancer sends those paths to `waba-api` (`site_api_paths` in `infra/lb.tf`); the server advertises this host because `PUBLIC_API_URL` is set to it.
+- `https://mcp.waba.cloud` (`PUBLIC_URL`): everything goes to `waba-api`. It serves the same MCP server, OAuth and API as an alias, forever: existing connectors, OAuth clients and API scripts use it. Meta's webhook callback (`/webhooks/meta`) and the Embedded Signup pages (`/onboard/<token>`) stay here, as registered in the Meta app; `/admin` and `/healthz` are only here.
+
+OAuth discovery follows the host a client connects to: each host is its own issuer and resource, and tokens issued on either work on both.
+
 ## What runs automatically
 
 | Control | Default | What the agent sees |
@@ -31,7 +38,7 @@ Each restriction emits an `workspace.restricted` event to the customer, shows in
 Set `ADMIN_TOKEN` (at least 32 characters) to enable it. Every call needs `Authorization: Bearer $ADMIN_TOKEN`; actions are written to the account's audit log.
 
 ```bash
-A="Authorization: Bearer $ADMIN_TOKEN"; H="content-type: application/json"; U=https://mcp.waba.cloud/admin
+A="Authorization: Bearer $ADMIN_TOKEN"; H="content-type: application/json"; U=https://mcp.waba.cloud/admin   # /admin is only on the API host, not waba.cloud
 
 curl -H "$A" $U/health                                   # accounts that need attention, low-quality numbers, flags
 curl -H "$A" "$U/accounts?q=acme"                        # find an account

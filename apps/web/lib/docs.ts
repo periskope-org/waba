@@ -37,8 +37,8 @@ export async function reference(): Promise<Reference> {
   return r.json();
 }
 
-/** The public API origin, as the server writes it in its examples (https://mcp.waba.cloud in production). */
-export const apiBase = (ref: Reference) => /curl (\S+)\/v1\//.exec(ref.groups[0]?.tools[0]?.example ?? "")?.[1] ?? "https://mcp.waba.cloud";
+/** The public API origin, as the server writes it in its examples (https://waba.cloud in production; https://mcp.waba.cloud also works). */
+export const apiBase = (ref: Reference) => /curl (\S+)\/v1\//.exec(ref.groups[0]?.tools[0]?.example ?? "")?.[1] ?? "https://waba.cloud";
 
 /** Anchor for a tool on its group page, matching the server's markdown anchors (message_send → message-send). */
 export const toolAnchor = (name: string) => name.replace(/_/g, "-");

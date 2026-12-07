@@ -4,6 +4,7 @@ locals {
   common_env = {
     NODE_ENV               = "production"
     PUBLIC_URL             = local.public_url
+    PUBLIC_API_URL         = local.public_api_url
     SERVICE_NAME           = "waba.cloud"
     META_APP_ID            = var.meta_app_id
     META_ES_CONFIG_ID      = var.meta_es_config_id

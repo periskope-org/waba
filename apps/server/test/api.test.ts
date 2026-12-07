@@ -84,7 +84,7 @@ describe("API reference", () => {
   });
 
   it("documents every tool on the page, with an anchor", async () => {
-    const md = apiReferenceMarkdown(tools, "https://mcp.waba.cloud", "https://mcp.waba.cloud/mcp");
+    const md = apiReferenceMarkdown(tools, "https://waba.cloud", "https://waba.cloud/mcp", ["https://mcp.waba.cloud"]);
     for (const name of tools.keys()) {
       expect(md).toContain(`### ${name}\n`);
       expect(md).toContain(`(#${anchor(name)})`);

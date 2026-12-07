@@ -6,7 +6,7 @@ import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middlew
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Ctx, Actor } from "../context.js";
-import { mcpUrl, docsOrigin } from "../config.js";
+import { mcpUrl, docsOrigin, apiOrigin, apiOrigins, requestApiOrigin } from "../config.js";
 import { schema } from "../db/client.js";
 import { AppError } from "../lib/errors.js";
 import { OAuthProvider, SUPPORTED_SCOPES, grantScopes } from "../auth/oauth.js";
@@ -31,8 +31,6 @@ export function buildApp(ctx: Ctx) {
   app.set("trust proxy", ctx.cfg.TRUST_PROXY);
   app.disable("x-powered-by");
   const provider = new OAuthProvider(ctx);
-  const issuer = new URL(ctx.cfg.PUBLIC_URL);
-  const resource = new URL(mcpUrl(ctx.cfg));
   const service = ctx.cfg.SERVICE_NAME;
 
   app.get("/healthz", (_req, res) => {
@@ -55,28 +53,54 @@ export function buildApp(ctx: Ctx) {
   mountMetaWebhooks(app, ctx);
 
   // ───────────── OAuth 2.1 authorization server ─────────────
-  // Our own AS metadata (served before the SDK router) to advertise CIMD and RFC 9207 support.
-  const asMetadata = {
-    ...createOAuthMetadata({ provider, issuerUrl: issuer, scopesSupported: SUPPORTED_SCOPES }),
-    client_id_metadata_document_supported: true,
-    authorization_response_iss_parameter_supported: true,
-    token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
-  };
-  app.get("/.well-known/oauth-authorization-server", (_req, res) => {
-    res.json(asMetadata);
+  // MCP, OAuth and the HTTP API answer on every API origin: the canonical one (https://waba.cloud) and PUBLIC_URL
+  // (https://mcp.waba.cloud, which existing clients use). Each origin is its own issuer and resource, picked by the
+  // request's Host, so a client completes discovery, sign-in and token exchange on the host it connected to.
+  // Tokens are good on both: it's one server under two names.
+  const ourResources = new Set(apiOrigins(ctx.cfg).map((o) => mcpUrl(ctx.cfg, o)));
+  const perOrigin = new Map(
+    apiOrigins(ctx.cfg).map((origin) => {
+      const issuer = new URL(origin);
+      const resource = new URL(mcpUrl(ctx.cfg, origin));
+      const verifier = {
+        verifyAccessToken: async (token: string) => {
+          const info = await provider.verifyAccessToken(token);
+          return info.resource && ourResources.has(info.resource.href.replace(/\/$/, "")) ? { ...info, resource } : info;
+        },
+      };
+      return [
+        origin,
+        {
+          // Our own AS metadata (served before the SDK router) to advertise CIMD and RFC 9207 support.
+          asMetadata: {
+            ...createOAuthMetadata({ provider, issuerUrl: issuer, scopesSupported: SUPPORTED_SCOPES }),
+            client_id_metadata_document_supported: true,
+            authorization_response_iss_parameter_supported: true,
+            token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
+          },
+          prm: {
+            resource: resource.href,
+            authorization_servers: [issuer.href.replace(/\/$/, "")],
+            scopes_supported: SUPPORTED_SCOPES,
+            resource_name: service,
+            bearer_methods_supported: ["header"],
+          },
+          bearer: requireBearerAuth({ verifier, resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resource), expectedResource: resource }),
+        },
+      ] as const;
+    }),
+  );
+  const oauthFor = (req: Request) => perOrigin.get(requestApiOrigin(ctx.cfg, req.get("host")))!;
+  app.get("/.well-known/oauth-authorization-server", (req, res) => {
+    res.json(oauthFor(req).asMetadata);
   });
-  const prm = {
-    resource: resource.href,
-    authorization_servers: [issuer.href.replace(/\/$/, "")],
-    scopes_supported: SUPPORTED_SCOPES,
-    resource_name: service,
-    bearer_methods_supported: ["header"],
-  };
   // Path-suffixed (RFC 9728) and root variants; clients differ in which they probe.
-  app.get(["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"], (_req, res) => {
-    res.json(prm);
+  app.get(["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"], (req, res) => {
+    res.json(oauthFor(req).prm);
   });
-  app.use(mcpAuthRouter({ provider, issuerUrl: issuer, resourceServerUrl: resource, scopesSupported: SUPPORTED_SCOPES, resourceName: service }));
+  // /authorize, /token, /register, /revoke. Their handlers don't depend on the host; its metadata routes are shadowed by ours above.
+  const canonical = new URL(apiOrigin(ctx.cfg));
+  app.use(mcpAuthRouter({ provider, issuerUrl: canonical, resourceServerUrl: new URL(mcpUrl(ctx.cfg)), scopesSupported: SUPPORTED_SCOPES, resourceName: service }));
 
   const form = express.urlencoded({ extended: false, limit: "16kb" });
   const html = (res: Response, body: string, status = 200) => {
@@ -175,7 +199,7 @@ export function buildApp(ctx: Ctx) {
   });
 
   // ───────────── MCP (authenticated) ─────────────
-  const bearer = requireBearerAuth({ verifier: provider, resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resource), expectedResource: resource });
+  const bearer = (req: Request, res: Response, next: NextFunction) => oauthFor(req).bearer(req, res, next);
   const serveMcp = (make: (req: Request) => McpServer) => async (req: Request, res: Response) => {
     // Stateless: a fresh server + transport per request, so any replica can serve any call.
     const server = make(req);

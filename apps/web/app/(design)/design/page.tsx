@@ -39,7 +39,7 @@ const SECTIONS: NavSection[] = [
   { title: "Patterns", items: [{ href: "#page", icon: <FileText />, label: "A docs page" }] },
 ];
 
-const CURL = `curl https://mcp.waba.cloud/v1/message_send \\
+const CURL = `curl https://waba.cloud/v1/message_send \\
   -H "Authorization: Bearer $WABA_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -47,7 +47,7 @@ const CURL = `curl https://mcp.waba.cloud/v1/message_send \\
   "message": { "type": "text", "text": "Your order has shipped." },
   "idempotency_key": "order-1042-shipped"
 }'`;
-const NODE = `const res = await fetch("https://mcp.waba.cloud/v1/message_send", {
+const NODE = `const res = await fetch("https://waba.cloud/v1/message_send", {
   method: "POST",
   headers: { Authorization: \`Bearer \${process.env.WABA_API_KEY}\`, "Content-Type": "application/json" },
   // Replies are free inside the 24-hour window.

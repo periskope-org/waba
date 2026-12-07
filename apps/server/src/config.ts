@@ -3,8 +3,17 @@ import { z } from "zod";
 const Env = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(8080),
-  /** Public base URL of this service, e.g. https://mcp.waba.cloud. The MCP endpoint is `${PUBLIC_URL}/mcp`. */
+  /**
+   * This service's own public origin, e.g. https://mcp.waba.cloud. Meta-facing URLs stay here (the webhook callback
+   * and the Embedded Signup pages at /onboard/<token>), and it keeps serving MCP, OAuth and the HTTP API as an alias of
+   * PUBLIC_API_URL.
+   */
   PUBLIC_URL: z.string().url().default("http://localhost:8080"),
+  /**
+   * The origin advertised for MCP (`${PUBLIC_API_URL}/mcp`), the HTTP API (`/v1/<tool>`) and OAuth, e.g. https://waba.cloud.
+   * Defaults to PUBLIC_URL. Requests on PUBLIC_URL's host still work and get OAuth metadata for that host.
+   */
+  PUBLIC_API_URL: z.string().url().optional(),
   /** The website and console origin, when it isn't PUBLIC_URL without "mcp." (e.g. http://localhost:3000 in development). */
   SITE_URL: z.string().url().optional(),
   /** Postgres URL. Leave empty in dev/test to use an embedded PGlite database. */
@@ -109,6 +118,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (cfg.NODE_ENV === "production") {
     if (!cfg.DATABASE_URL) throw new Error("Missing required production config: DATABASE_URL");
     if (!cfg.PUBLIC_URL.startsWith("https://")) throw new Error("PUBLIC_URL must be https in production");
+    if (cfg.PUBLIC_API_URL && !cfg.PUBLIC_API_URL.startsWith("https://")) throw new Error("PUBLIC_API_URL must be https in production");
     if (cfg.EMAIL_PROVIDER === "gmail" && !cfg.GMAIL_SENDER) throw new Error("EMAIL_PROVIDER=gmail needs GMAIL_SENDER");
     if (cfg.EMAIL_PROVIDER === "log") throw new Error("EMAIL_PROVIDER=log is not allowed in production");
     if (cfg.ADMIN_TOKEN && cfg.ADMIN_TOKEN.length < 32) throw new Error("ADMIN_TOKEN must be at least 32 characters");
@@ -120,7 +130,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 export const missingMetaConfig = (cfg: Config) =>
   (["META_APP_ID", "META_APP_SECRET", "META_ES_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"] as const).filter((k) => !cfg[k]);
 
-export const mcpUrl = (cfg: Config) => new URL("/mcp", cfg.PUBLIC_URL).toString();
+/** The canonical origin for MCP, the HTTP API and OAuth (https://waba.cloud in production). */
+export const apiOrigin = (cfg: Config) => new URL(cfg.PUBLIC_API_URL ?? cfg.PUBLIC_URL).origin;
+
+/** Every origin that serves MCP, OAuth and the HTTP API: the canonical one first, then PUBLIC_URL (https://mcp.waba.cloud). */
+export const apiOrigins = (cfg: Config) => [...new Set([apiOrigin(cfg), new URL(cfg.PUBLIC_URL).origin])];
+
+/**
+ * The API origin a request came in on, matched by its Host header against apiOrigins; anything else gets the
+ * canonical origin. OAuth metadata, the issuer and the token audience follow it, so a client that connected to
+ * either host completes sign-in on that host.
+ */
+export const requestApiOrigin = (cfg: Config, host: string | undefined) => apiOrigins(cfg).find((o) => new URL(o).host === host?.toLowerCase()) ?? apiOrigin(cfg);
+
+/** The MCP endpoint on an API origin (the canonical one unless given). */
+export const mcpUrl = (cfg: Config, origin = apiOrigin(cfg)) => new URL("/mcp", origin).toString();
 
 /** The website and console origin: PUBLIC_URL without a leading "mcp." (https://mcp.waba.cloud → https://waba.cloud). */
 export function siteOrigin(cfg: Config) {
