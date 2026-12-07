@@ -32,7 +32,7 @@ export default async function WebhooksPage() {
                 ? "Add a URL and we’ll send it every WhatsApp event: messages, delivery statuses, template reviews and more."
                 : "An admin can add a webhook endpoint."
             }
-            action={w.can_manage ? <AskButton prompt="Add a webhook endpoint. Ask me for the URL and which events it should get." variant="outline">Ask agent to add one</AskButton> : undefined}
+            action={w.can_manage ? <AskButton prompt="Add a webhook endpoint. Ask me for the URL and which events it should get." variant="outline">Add an endpoint</AskButton> : undefined}
           />
         )}
       </div>

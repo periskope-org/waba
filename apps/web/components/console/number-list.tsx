@@ -80,12 +80,3 @@ export function NumberList({ numbers, empty }: { numbers: NumberRow[]; empty?: R
     </ul>
   );
 }
-
-/** "1 / 2 numbers", like Periskope's phones-connected count. */
-export function NumberCount({ used, limit }: { used: number; limit: number }) {
-  return (
-    <span className="text-[13px] text-muted-foreground tabular-nums">
-      {used} / {limit} numbers
-    </span>
-  );
-}

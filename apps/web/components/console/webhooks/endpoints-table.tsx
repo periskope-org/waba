@@ -79,7 +79,7 @@ export function EndpointsTable({ endpoints, canManage }: { endpoints: Endpoint[]
                   <TableCell className="max-sm:hidden" title={ep.event_types.join(", ")}>
                     {ep.event_types.length ? `${ep.event_types.length} type${ep.event_types.length === 1 ? "" : "s"}` : "All"}
                   </TableCell>
-                  <TableCell className="text-muted-foreground max-md:hidden">{ep.last_success_at ? ago(ep.last_success_at) : "Never"}</TableCell>
+                  <TableCell className="text-muted-foreground max-md:hidden">{ep.last_success_at ? ago(ep.last_success_at) : "None yet"}</TableCell>
                   <TableCell className="pr-4 text-right">
                     <RowMenu label={`Actions for ${ep.host}`}>
                       <DropdownMenuItem asChild>

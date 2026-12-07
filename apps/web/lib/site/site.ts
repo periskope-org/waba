@@ -5,10 +5,9 @@
  */
 import { LOGOS } from "./logos";
 import { esc, REPO, MARK, GOOGLE, SERIF, headCommon, THEME_CSS, THEME_TOGGLE, THEME_JS, THEME_IS_LIGHT_JS } from "./theme";
-import { SITE_URL } from "@/lib/config";
+import { AI_APPS, setupPrompt } from "@/lib/ai-apps";
 
-/** The one-prompt setup: people paste it into their AI, which reads /setup.md and walks them through. */
-export const setupPrompt = () => `Read ${SITE_URL}/setup.md and help me set up WhatsApp with waba.cloud.`;
+export { setupPrompt };
 
 function inline(s: string) {
   return esc(s)
@@ -328,12 +327,7 @@ ${card("c7", `<div class="upt"><div class="uhead"><i class="sdot" id="usd"></i><
 
 export function homePage() {
   const prompt = setupPrompt();
-  const q = encodeURIComponent(prompt);
-  const open: [string, string, string][] = [
-    ["ChatGPT", LOGOS.openai, `https://chatgpt.com/?q=${q}`],
-    ["Claude", LOGOS.claude, `https://claude.ai/new?q=${q}`],
-    ["Grok", LOGOS.grok, `https://grok.com/?q=${q}`],
-  ];
+  const open: [string, string, string][] = AI_APPS.map((a) => [a.label, LOGOS[a.logo], a.url(prompt)]);
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
   return `<!doctype html><html lang="en"><head>${headCommon("waba.cloud · WhatsApp Cloud API for developers", "All the tools for your agent to run WhatsApp Business APIs. Fully free to use (you pay Meta directly, with no markup).")}${SERIF}
 <link rel="alternate" type="text/markdown" href="/index.md">

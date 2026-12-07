@@ -20,15 +20,24 @@ import {
 } from "lucide-react";
 
 /** A page in the console. `also` lists other path prefixes that belong to it (detail pages). */
-export type NavItem = { href: string; label: string; icon: LucideIcon; description: string; exact?: boolean; also?: string[] };
+export type NavItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  description: string;
+  /** What "Set up with your AI" asks the person's AI app to help with on this page; finishes "help me …". */
+  task: string;
+  exact?: boolean;
+  also?: string[];
+};
 export type NavGroup = { label: string; icon: LucideIcon; items: NavItem[] };
 /** One icon in the rail. A section with groups gets a second column listing its pages. */
 export type NavSection = { key: string; label: string; icon: LucideIcon; description: string; href: string; groups?: NavGroup[] } & Partial<
-  Pick<NavItem, "exact" | "also">
+  Pick<NavItem, "exact" | "also" | "task">
 >;
 
 export const NAV: NavSection[] = [
-  { key: "home", label: "Home", icon: Home, href: "/app", exact: true, description: "Your numbers, today's traffic and anything that needs a look." },
+  { key: "home", label: "Home", icon: Home, href: "/app", exact: true, task: "set up WhatsApp and check how my numbers are doing", description: "Your numbers, today's traffic and anything that needs a look." },
   {
     key: "messaging",
     label: "Messaging",
@@ -40,12 +49,13 @@ export const NAV: NavSection[] = [
         label: "Messaging",
         icon: MessagesSquare,
         items: [
-          { href: "/app/chats", label: "Chats", icon: MessagesSquare, description: "Every conversation, newest first, with its last message and 24-hour window." },
-          { href: "/app/broadcasts", label: "Broadcasts", icon: Megaphone, description: "One template to many people, sent safely by the server." },
-          { href: "/app/templates", label: "Templates", icon: FileText, description: "Every message template on your WhatsApp accounts, with its review status." },
+          { href: "/app/chats", label: "Chats", task: "go through my WhatsApp chats and reply to the people waiting on us", icon: MessagesSquare, description: "Every conversation, newest first, with its last message and 24-hour window." },
+          { href: "/app/broadcasts", label: "Broadcasts", task: "plan a WhatsApp broadcast and send it safely", icon: Megaphone, description: "One template to many people, sent safely by the server." },
+          { href: "/app/templates", label: "Templates", task: "write a WhatsApp message template and get it approved by Meta", icon: FileText, description: "Every message template on your WhatsApp accounts, with its review status." },
           {
             href: "/app/blocklist",
             label: "Blocklist",
+            task: "manage the people my numbers won't message: opt-outs, blocks and imports",
             icon: ShieldOff,
             description: "People your numbers won't message: opt-outs, blocks and imports.",
             also: ["/app/do-not-contact"],
@@ -65,8 +75,8 @@ export const NAV: NavSection[] = [
         label: "Insights",
         icon: BarChart3,
         items: [
-          { href: "/app/analytics", label: "Analytics", icon: BarChart3, description: "Delivery, reads, replies and opt-outs over time." },
-          { href: "/app/logs", label: "Logs", icon: ScrollText, description: "Messages, webhook deliveries, activity and API requests." },
+          { href: "/app/analytics", label: "Analytics", task: "understand how my WhatsApp messages are doing: delivery, reads, replies and opt-outs", icon: BarChart3, description: "Delivery, reads, replies and opt-outs over time." },
+          { href: "/app/logs", label: "Logs", task: "find out what happened to my recent messages, webhook deliveries and API requests", icon: ScrollText, description: "Messages, webhook deliveries, activity and API requests." },
         ],
       },
     ],
@@ -82,9 +92,9 @@ export const NAV: NavSection[] = [
         label: "Connect",
         icon: Cable,
         items: [
-          { href: "/app/api", label: "API", icon: KeyRound, description: "API keys for servers and scripts." },
-          { href: "/app/mcp", label: "MCP", icon: Sparkles, description: "Add waba.cloud to Claude, ChatGPT, Cursor and other AI apps." },
-          { href: "/app/webhooks", label: "Webhooks", icon: Webhook, description: "WhatsApp events delivered to your server." },
+          { href: "/app/api", label: "API", task: "call the waba.cloud HTTP API from my code with an API key", icon: KeyRound, description: "API keys for servers and scripts." },
+          { href: "/app/mcp", label: "MCP", task: "connect my other AI apps to waba.cloud", icon: Sparkles, description: "Add waba.cloud to Claude, ChatGPT, Cursor and other AI apps." },
+          { href: "/app/webhooks", label: "Webhooks", task: "add a webhook endpoint and verify its signatures", icon: Webhook, description: "WhatsApp events delivered to your server." },
         ],
       },
     ],
@@ -100,9 +110,9 @@ export const NAV: NavSection[] = [
         label: "Settings",
         icon: Settings,
         items: [
-          { href: "/app/numbers", label: "Numbers", icon: Phone, description: "Each number's quality, limit and status." },
-          { href: "/app/team", label: "Team", icon: Users, description: "Who's in this workspace and what they can do." },
-          { href: "/app/account", label: "Account", icon: User, description: "Your name, email and signed-in devices." },
+          { href: "/app/numbers", label: "Numbers", task: "connect a WhatsApp number and keep it in good standing", icon: Phone, description: "Each number's quality, limit and status." },
+          { href: "/app/team", label: "Team", task: "invite my teammates and choose their roles", icon: Users, description: "Who's in this workspace and what they can do." },
+          { href: "/app/account", label: "Account", task: "manage my waba.cloud account", icon: User, description: "Your name, email and signed-in devices." },
         ],
       },
     ],
@@ -121,4 +131,10 @@ export function activeSection(path: string): NavSection {
 
 export function isActive(path: string, item: NavItem) {
   return matches(path, item);
+}
+
+/** The page a path belongs to: its nav item, or the section itself for Home. */
+export function pageFor(path: string): { label: string; task?: string } {
+  const s = activeSection(path);
+  return itemsOf(s).find((i) => matches(path, i)) ?? s;
 }

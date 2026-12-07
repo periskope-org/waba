@@ -1,7 +1,8 @@
 export type Role = "owner" | "admin" | "member";
 export type Me = {
   user: { email: string; name: string | null; role: Role };
-  workspace: { id: string; name: string };
+  /** personal: named automatically after a personal email signup (gmail.com and the like); the console shows "waba.cloud". */
+  workspace: { id: string; name: string; personal?: boolean };
   workspaces: { id: string; name: string; role: Role }[];
   can_manage: boolean;
   site_origin: string;

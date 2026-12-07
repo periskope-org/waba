@@ -53,7 +53,7 @@ export default async function BlocklistPage({ searchParams }: { searchParams: Pr
               icon={ShieldOff}
               title={filtered ? "No matches" : "Nobody on the list yet"}
               description={filtered ? "Try another number or reason." : "People who reply STOP land here automatically. Your agent can import your existing unsubscribe list."}
-              action={filtered || !s.can_manage ? undefined : <AskButton prompt="Import my existing unsubscribe list into the blocklist." variant="outline">Ask agent to import a list</AskButton>}
+              action={filtered || !s.can_manage ? undefined : <AskButton prompt="Import my existing unsubscribe list into the blocklist." variant="outline">Import a list</AskButton>}
             />
           )}
           {(sp.before || s.next_before) && (

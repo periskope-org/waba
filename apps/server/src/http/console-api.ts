@@ -389,10 +389,12 @@ export function consoleApiRouter(ctx: Ctx) {
 
   r.get("/me", async (_req, res) => {
     const u = userOf(res);
-    const row = await ctx.db.query.users.findFirst({ where: eq(schema.users.id, u.userId) });
+    const [row, members] = await Promise.all([ctx.db.query.users.findFirst({ where: eq(schema.users.id, u.userId) }), team.listMembers(ctx, u.workspaceId)]);
+    const owner = members.find((m) => m.role === "owner");
     res.json({
       user: { email: u.email, name: row?.name ?? null, role: u.role },
-      workspace: { id: u.workspaceId, name: u.workspaceName },
+      // personal: still named automatically after a personal email signup, so the console shows "waba.cloud".
+      workspace: { id: u.workspaceId, name: u.workspaceName, personal: team.hasPersonalDefaultName(u.workspaceName, owner?.email) },
       workspaces: await workspacesOf(u.email),
       can_manage: canManage(u.role),
       site_origin: siteOrigin(ctx.cfg),
@@ -804,7 +806,7 @@ export function consoleApiRouter(ctx: Ctx) {
           all.push(...list.templates.map((t) => templateOut(t, w)));
         } catch (e) {
           // One WABA failing (an expired token, Meta down) shouldn't hide the others, or its last-known templates.
-          unavailable.push({ waba_id: w.waba_id, name: w.name, message: e instanceof AppError ? e.message : "Meta didn't answer. Try again in a minute." });
+          unavailable.push({ waba_id: w.waba_id, name: w.name, message: e instanceof AppError ? e.message : "Try again in a minute." });
           const cached = await ctx.db
             .select({ t: schema.templates })
             .from(schema.templates)

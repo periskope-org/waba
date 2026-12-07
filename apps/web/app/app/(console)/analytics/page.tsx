@@ -53,7 +53,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Se
           <Stat label="Delivered" value={rate(t.rates.delivery, t.sent)} hint={`${num(t.delivered)} messages`} />
           <Stat label="Read" value={rate(t.rates.read, t.delivered)} hint="of delivered" />
           <Stat label="Replied" value={rate(t.rates.reply, t.sent)} hint="within 24h" />
-          <Stat label="Opted out" value={rate(t.rates.opt_out, t.sent)} hint={`${num(t.opted_out)} people`} />
+          <Stat label="Opted out" value={rate(t.rates.opt_out, t.sent)} hint={`${num(t.opted_out)} ${t.opted_out === 1 ? "person" : "people"}`} />
         </Stats>
 
         <Section title={`Messages per day · ${num(t.received)} received`}>
@@ -64,7 +64,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Se
               description="Sends, deliveries, reads and replies show up here day by day once your numbers start messaging."
               action={
                 <AskButton prompt="Send a test message to my own WhatsApp number." variant="outline">
-                  Ask agent to send a test message
+                  Send a test message
                 </AskButton>
               }
             />
@@ -119,7 +119,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Se
               description="Each number’s quality rating and sending limit show up here."
               action={
                 <AskButton prompt="Connect a WhatsApp number to this workspace." variant="outline">
-                  Ask agent to connect a number
+                  Connect a number
                 </AskButton>
               }
             />

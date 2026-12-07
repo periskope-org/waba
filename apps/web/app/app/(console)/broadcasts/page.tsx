@@ -62,8 +62,8 @@ export default async function BroadcastsPage() {
         <EmptyState
           icon={Megaphone}
           title="No broadcasts yet"
-          description="Ask your agent to send a template to a list. It drafts the broadcast, shows you who gets it, and starts it when you say so."
-          action={<AskButton prompt="Send a WhatsApp template to a list of my customers as a broadcast." variant="outline">Ask agent to start one</AskButton>}
+          description="Ask the assistant to send a template to a list. It drafts the broadcast, shows you who gets it, and starts it when you say so."
+          action={<AskButton prompt="Send a WhatsApp template to a list of my customers as a broadcast." variant="outline">Start a broadcast</AskButton>}
         />
       )}
     </>

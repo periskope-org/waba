@@ -18,7 +18,7 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
         <div className="flex min-w-0 flex-1 flex-col md:py-2 md:pr-2">
           <MobileBar me={me} />
           <div className="flex-1 md:rounded-xl md:bg-background">
-            <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 md:py-9">{children}</main>
+            <main className="@container mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 md:py-9">{children}</main>
           </div>
         </div>
         <AgentPanel />

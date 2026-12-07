@@ -174,12 +174,29 @@ function NavLinks({ path, onNavigate }: { path: string; onNavigate?: () => void 
   );
 }
 
+/**
+ * Top left: the logo and the workspace's name, or "waba.cloud" while it still has the automatic name from a
+ * personal email signup (gmail.com and the like). One workspace per person, so it's a label, not a menu; the
+ * menu only appears for someone who also belongs to another workspace.
+ */
 function WorkspaceSwitcher({ me }: { me: Me }) {
+  const label = me.workspace.personal ? "waba.cloud" : me.workspace.name;
+  const name = <span className="min-w-0 truncate text-[15px] font-semibold tracking-tight">{label}</span>;
+  if (me.workspaces.length <= 1)
+    return (
+      <Link href="/app" className="flex max-w-full items-center gap-2 rounded-lg p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring" title={label}>
+        <Mark className="size-7" />
+        {name}
+      </Link>
+    );
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex max-w-full items-center gap-2 rounded-lg p-1.5 text-left outline-none hover:bg-black/[0.04] dark:hover:bg-white/[0.05] focus-visible:ring-2 focus-visible:ring-ring">
+      <DropdownMenuTrigger
+        title={label}
+        className="flex max-w-full items-center gap-2 rounded-lg p-1.5 text-left outline-none hover:bg-black/[0.04] dark:hover:bg-white/[0.05] focus-visible:ring-2 focus-visible:ring-ring"
+      >
         <Mark className="size-7" />
-        <span className="min-w-0 truncate text-[15px] font-semibold tracking-tight">{me.workspace.name}</span>
+        {name}
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">

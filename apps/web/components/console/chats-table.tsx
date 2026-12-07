@@ -34,7 +34,7 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
             <TableHead className="max-sm:hidden">Last message</TableHead>
             <TableHead className="max-md:hidden">Window</TableHead>
             {showNumber && <TableHead className="max-lg:hidden">Number</TableHead>}
-            <TableHead className="max-lg:hidden">First contacted</TableHead>
+            <TableHead className="max-lg:hidden @max-4xl:hidden">First contacted</TableHead>
             <TableHead className="pr-4 text-right">Last activity</TableHead>
           </TableRow>
         </TableHeader>
@@ -82,7 +82,7 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
                     {c.number?.display_phone_number ?? c.number?.phone_number_id ?? "—"}
                   </TableCell>
                 )}
-                <TableCell className="whitespace-nowrap text-muted-foreground max-lg:hidden">{ago(c.first_contacted_at)}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground max-lg:hidden @max-4xl:hidden">{ago(c.first_contacted_at)}</TableCell>
                 <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground">{ago(c.last_activity_at)}</TableCell>
               </LinkRow>
             );

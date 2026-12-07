@@ -35,12 +35,12 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Se
 
   return (
     <>
-      <PageHeader title="Templates" description="Messages Meta has approved for starting conversations. Every number on a WhatsApp account shares its templates." action={t.wabas.length ? <AskButton prompt={CREATE}>Ask agent to create a template</AskButton> : undefined} />
+      <PageHeader title="Templates" description="Messages Meta has approved for starting conversations. Every number on a WhatsApp account shares its templates." action={t.wabas.length ? <AskButton prompt={CREATE}>Create a template</AskButton> : undefined} />
       <div className="space-y-4">
         {t.unavailable.map((u) => (
           <Alert key={u.waba_id}>
             <AlertTriangle />
-            <AlertTitle>Meta didn’t answer for {u.name ?? u.waba_id}</AlertTitle>
+            <AlertTitle>Couldn’t refresh templates for {u.name ?? u.waba_id} from Meta</AlertTitle>
             <AlertDescription>Showing the last copy we have, so statuses may be out of date. {u.message}</AlertDescription>
           </Alert>
         ))}
@@ -55,7 +55,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Se
                 <Link href="/app/numbers" className="underline underline-offset-4">
                   number
                 </Link>
-                , your agent can write and submit them.
+                , the assistant can write and submit them.
               </>
             }
           />

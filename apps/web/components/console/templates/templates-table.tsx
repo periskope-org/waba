@@ -137,11 +137,11 @@ function TemplateSheet({ template, onClose }: { template: Template | null; onClo
                   variant="outline"
                   onAsk={onClose}
                 >
-                  Ask agent to fix it
+                  Fix with the assistant
                 </AskButton>
               ) : (
                 <AskButton prompt={`Edit the template ${t.name} (${t.language}, id ${t.id}).`} variant="outline" onAsk={onClose}>
-                  Ask agent to edit
+                  Edit with the assistant
                 </AskButton>
               )}
             </SheetFooter>

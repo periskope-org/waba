@@ -1,14 +1,13 @@
 "use client";
 
-import { AlertTriangle, ChevronDown, Copy, Info, OctagonAlert, Sparkles, X } from "lucide-react";
+import { AlertTriangle, Info, OctagonAlert, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { AppLogo } from "@/components/brand/app-logos";
+import { OpenWithAI } from "@/components/ai/open-with-ai";
 import { useAgent } from "@/components/console/agent/agent-panel";
 import { IconTile } from "@/components/console/icon-tile";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ago } from "@/lib/format";
 import { mutate } from "@/lib/mutate";
 import type { Notice } from "@/lib/types";
@@ -43,14 +42,6 @@ export function Notices({ notices }: { notices: Notice[] }) {
       toast.error((e as Error).message);
     }
   };
-  const copy = async (n: Notice) => {
-    try {
-      await navigator.clipboard.writeText(external(n));
-      toast.success("Copied. Paste it into your AI app.");
-    } catch {
-      toast.error("Couldn't copy. Your browser blocked it.");
-    }
-  };
 
   return (
     <ul className="divide-y overflow-hidden rounded-xl border bg-background shadow-card" aria-label="Notices">
@@ -75,32 +66,7 @@ export function Notices({ notices }: { notices: Notice[] }) {
                 <Sparkles />
                 Open with assistant
               </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size="sm" variant="outline">
-                    Open with your AI
-                    <ChevronDown className="text-subtle" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem asChild>
-                    <a href={`https://claude.ai/new?q=${encodeURIComponent(external(n))}`} target="_blank" rel="noreferrer">
-                      <AppLogo name="claude" />
-                      Claude
-                    </a>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <a href={`https://chatgpt.com/?q=${encodeURIComponent(external(n))}`} target="_blank" rel="noreferrer">
-                      <AppLogo name="openai" />
-                      ChatGPT
-                    </a>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => copy(n)}>
-                    <Copy />
-                    Copy the prompt
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <OpenWithAI id={`notice-${n.id}-ai`} prompt={external(n)} label="Open with your AI" size="sm" />
               {!n.live && (
                 <Button size="icon-sm" variant="ghost" aria-label="Dismiss" title="Dismiss" onClick={() => dismiss(n)}>
                   <X />

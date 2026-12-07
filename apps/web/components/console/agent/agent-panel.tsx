@@ -5,12 +5,12 @@
  * use over MCP. Reads run on their own and show as a muted line; every change waits for Approve.
  *
  *   <AgentProvider>…<AgentPanel /></AgentProvider>   mount once, beside the page
- *   <AgentToggle />                                  opens and closes it
+ *   <AgentToggle /> / <AssistantReopen />           open and close it (the side column is open by default)
  *   useAgent().ask("Invite a teammate")              opens it and sends a prompt
  */
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRightIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon, HistoryIcon, Loader2Icon, ShieldCheckIcon, SparklesIcon, SquareIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { ArrowRightIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon, HistoryIcon, Loader2Icon, ShieldCheckIcon, SparklesIcon, SquareIcon, SquarePenIcon, XIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -49,13 +49,16 @@ const AgentContext = React.createContext<(AgentState & { panel: PanelState }) | 
 const UNCONFIGURED = "The assistant isn't configured on this server.";
 const STORE = "waba.agent";
 
-function remember(v: { thread?: string | null }) {
+/** The panel stays beside the page from this width up; narrower screens open it as a sheet when asked. */
+const WIDE = "(min-width: 1280px)";
+
+function remember(v: { thread?: string | null; collapsed?: boolean }) {
   try {
     const cur = JSON.parse(localStorage.getItem(STORE) ?? "{}");
     localStorage.setItem(STORE, JSON.stringify({ ...cur, ...v }));
   } catch {}
 }
-function recall(): { thread?: string | null } {
+function recall(): { thread?: string | null; collapsed?: boolean } {
   try {
     return JSON.parse(localStorage.getItem(STORE) ?? "{}");
   } catch {
@@ -102,7 +105,17 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     itemsRef.current = items;
   }, [thread, items]);
 
-  const setOpen = React.useCallback((v: boolean) => setOpenState(v), []);
+  // Open beside the page by default on wide screens, unless this browser collapsed it last time. Read after
+  // mounting: the server can't know the screen width or localStorage, and the first render has to match it.
+  React.useEffect(() => {
+    const restore = () => setOpenState(window.matchMedia(WIDE).matches && !recall().collapsed);
+    restore();
+  }, []);
+  const setOpen = React.useCallback((v: boolean) => {
+    setOpenState(v);
+    // Only the side column's state is remembered; the sheet on narrow screens always starts closed.
+    if (window.matchMedia(WIDE).matches) remember({ collapsed: !v });
+  }, []);
 
   const fail = React.useCallback((e: unknown) => {
     if (e instanceof AgentError && e.code === "agent_unavailable") {
@@ -282,12 +295,28 @@ export function AgentToggle({ className }: { className?: string }) {
   );
 }
 
+/** At the top right of a page while the side panel is collapsed: brings it back. Hidden while it's open. */
+export function AssistantReopen({ className }: { className?: string }) {
+  const { open, setOpen } = useAgent();
+  if (open) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="outline" size="icon" className={className} onClick={() => setOpen(true)} aria-label="Show the assistant">
+          <PanelRightOpenIcon />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Show the assistant</TooltipContent>
+    </Tooltip>
+  );
+}
+
 // ───────────────────────────── Panel ─────────────────────────────
 
 function useWide() {
   const [wide, setWide] = React.useState<boolean | null>(null);
   React.useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1024px)");
+    const mq = window.matchMedia(WIDE);
     const on = () => setWide(mq.matches);
     on();
     mq.addEventListener("change", on);
@@ -296,7 +325,7 @@ function useWide() {
   return wide;
 }
 
-/** The panel: a 420px column on wide screens, a sheet on narrow ones. */
+/** The panel: a column beside the page on wide screens (open unless collapsed), a sheet on narrower ones. */
 export function AgentPanel() {
   const { open, setOpen } = useAgentContext();
   const wide = useWide();
@@ -304,9 +333,9 @@ export function AgentPanel() {
   if (wide) {
     if (!open) return null;
     return (
-      <aside aria-label="Assistant" className="sticky top-0 hidden h-svh w-[420px] shrink-0 py-2 pr-2 lg:block">
+      <aside aria-label="Assistant" className="sticky top-0 hidden h-svh w-[380px] shrink-0 py-2 pr-2 xl:block 2xl:w-[420px]">
         <div className="flex h-full flex-col overflow-hidden rounded-xl bg-background">
-          <PanelBody onClose={() => setOpen(false)} />
+          <PanelBody onClose={() => setOpen(false)} collapse />
         </div>
       </aside>
     );
@@ -353,7 +382,7 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
   );
 }
 
-function PanelBody({ onClose }: { onClose: () => void }) {
+function PanelBody({ onClose, collapse }: { onClose: () => void; collapse?: boolean }) {
   const { panel } = useAgentContext();
   const { availability, unavailableMessage, thread, items, busy, recent } = panel;
   const scroller = React.useRef<HTMLDivElement>(null);
@@ -400,8 +429,8 @@ function PanelBody({ onClose }: { onClose: () => void }) {
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <IconButton label="Close" onClick={onClose}>
-          <XIcon />
+        <IconButton label={collapse ? "Hide the assistant" : "Close"} onClick={onClose}>
+          {collapse ? <PanelRightCloseIcon /> : <XIcon />}
         </IconButton>
       </header>
 
