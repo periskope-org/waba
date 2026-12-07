@@ -7,8 +7,9 @@ import { broadcastStatus, StatusDot } from "@/components/console/status";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { ago, num } from "@/lib/format";
+import { num } from "@/lib/format";
 import type { BroadcastRow } from "@/lib/types";
+import { When } from "@/components/console/when";
 
 export const metadata = { title: "Broadcasts" };
 
@@ -51,7 +52,7 @@ export default async function BroadcastsPage() {
                       </p>
                       <Progress value={b.recipients ? Math.round((done / b.recipients) * 100) : 0} className="mt-1.5" aria-label="Progress" />
                     </TableCell>
-                    <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground">{ago(b.created_at)}</TableCell>
+                    <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground"><When at={b.created_at} /></TableCell>
                   </LinkRow>
                 );
               })}

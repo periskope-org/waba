@@ -7,13 +7,13 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { ago } from "@/lib/format";
 import { mutate } from "@/lib/mutate";
 import type { Suppression } from "@/lib/types";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { actorLabel, REASON_LABEL, REASON_TONE, SCOPE_LABEL } from "./labels";
+import { When } from "@/components/console/when";
 
 const display = (e: Suppression) => (/^\d+$/.test(e.wa_id) ? `+${e.wa_id}` : e.wa_id);
 
@@ -53,7 +53,7 @@ export function EntriesTable({ entries, canManage }: { entries: Suppression[]; c
                 </TableCell>
                 <TableCell className="text-center text-muted-foreground @max-lg:hidden">{SCOPE_LABEL[e.scope]}</TableCell>
                 <TableCell className="max-w-48 truncate text-muted-foreground @max-2xl:hidden">{actorLabel(e.added_by)}</TableCell>
-                <TableCell className={canManage ? "text-center text-muted-foreground" : "pr-4 text-center text-muted-foreground"}>{ago(e.since)}</TableCell>
+                <TableCell className={canManage ? "text-center text-muted-foreground" : "pr-4 text-center text-muted-foreground"}><When at={e.since} /></TableCell>
                 {canManage && (
                   <TableCell className="pr-4 text-right">
                     <RowMenu label={`Actions for ${display(e)}`}>

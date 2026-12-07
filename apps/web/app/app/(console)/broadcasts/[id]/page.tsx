@@ -13,9 +13,10 @@ import { broadcastStatus, recipientStatus, StatusDot } from "@/components/consol
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { ago, dateTime, num, pct } from "@/lib/format";
+import { dateTime, num, pct } from "@/lib/format";
 import { one, type SearchParams, withQuery } from "@/lib/params";
 import type { BroadcastDetail, Recipient } from "@/lib/types";
+import { When } from "@/components/console/when";
 
 export const metadata = { title: "Broadcast" };
 
@@ -202,7 +203,7 @@ function RecipientsTable({ rows, reasons, footer }: { rows: Recipient[]; reasons
                 ) : (
                   <>
                     <TableCell className="text-center text-muted-foreground capitalize @max-lg:hidden">{r.batch ?? "—"}</TableCell>
-                    <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground">{ago(r.sent_at)}</TableCell>
+                    <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground"><When at={r.sent_at} /></TableCell>
                   </>
                 )}
               </TableRow>

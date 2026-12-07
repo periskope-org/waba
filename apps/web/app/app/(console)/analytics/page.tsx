@@ -84,9 +84,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Se
                     <TableHead className="pl-4">Number</TableHead>
                     <TableHead className="text-center">Quality</TableHead>
                     <TableHead className="text-center @max-2xl:hidden">Limit</TableHead>
-                    <TableHead className="text-center">Sent</TableHead>
-                    <TableHead className="text-center @max-lg:hidden">Delivered</TableHead>
-                    <TableHead className="text-center @max-lg:hidden">Read</TableHead>
+                    <TableHead className="text-right">Sent</TableHead>
+                    <TableHead className="text-right @max-lg:hidden">Delivered</TableHead>
+                    <TableHead className="text-right @max-lg:hidden">Read</TableHead>
                     <TableHead aria-hidden className="p-0"><div className="w-0.5" /></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -104,9 +104,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Se
                           <StatusDot tone={q}>{qLabel}</StatusDot>
                         </TableCell>
                         <TableCell className="text-center text-muted-foreground @max-2xl:hidden">{tierLabel(n.messaging_limit)}</TableCell>
-                        <TableCell className="text-center tabular-nums">{num(o?.sent)}</TableCell>
-                        <TableCell className="text-center text-muted-foreground tabular-nums @max-lg:hidden">{o?.sent ? pct(o.rates.delivery) : "—"}</TableCell>
-                        <TableCell className="text-center text-muted-foreground tabular-nums @max-lg:hidden">{o?.delivered ? pct(o.rates.read) : "—"}</TableCell>
+                        <TableCell className="text-right tabular-nums">{num(o?.sent)}</TableCell>
+                        <TableCell className="text-right text-muted-foreground tabular-nums @max-lg:hidden">{o?.sent ? pct(o.rates.delivery) : "—"}</TableCell>
+                        <TableCell className="text-right text-muted-foreground tabular-nums @max-lg:hidden">{o?.delivered ? pct(o.rates.read) : "—"}</TableCell>
                         <TableCell aria-hidden className="p-0"><div className="w-0.5" /></TableCell>
                       </LinkRow>
                     );
@@ -135,11 +135,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Se
                 <TableHeader>
                   <TableRow>
                     <TableHead className="pl-4">Template</TableHead>
-                    <TableHead className="text-center">Sent</TableHead>
-                    <TableHead className="text-center @max-lg:hidden">Delivered</TableHead>
-                    <TableHead className="text-center">Read</TableHead>
-                    <TableHead className="text-center @max-2xl:hidden">Replied</TableHead>
-                    <TableHead className="text-center @max-2xl:hidden">Opted out</TableHead>
+                    <TableHead className="text-right">Sent</TableHead>
+                    <TableHead className="text-right @max-lg:hidden">Delivered</TableHead>
+                    <TableHead className="text-right">Read</TableHead>
+                    <TableHead className="text-right @max-2xl:hidden">Replied</TableHead>
+                    <TableHead className="text-right @max-2xl:hidden">Opted out</TableHead>
                     <TableHead aria-hidden className="p-0"><div className="w-0.5" /></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -158,11 +158,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Se
                             </StatusDot>
                           </p>
                         </TableCell>
-                        <TableCell className="text-center tabular-nums">{num(x.sent)}</TableCell>
-                        <TableCell className="text-center text-muted-foreground tabular-nums @max-lg:hidden">{pct(x.rates.delivery)}</TableCell>
-                        <TableCell className="text-center text-muted-foreground tabular-nums">{x.delivered ? pct(x.rates.read) : "—"}</TableCell>
-                        <TableCell className="text-center text-muted-foreground tabular-nums @max-2xl:hidden">{pct(x.rates.reply)}</TableCell>
-                        <TableCell className={x.rates.opt_out >= 0.01 ? "text-center text-destructive tabular-nums @max-2xl:hidden" : "text-center text-muted-foreground tabular-nums @max-2xl:hidden"}>{pct(x.rates.opt_out)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{num(x.sent)}</TableCell>
+                        <TableCell className="text-right text-muted-foreground tabular-nums @max-lg:hidden">{pct(x.rates.delivery)}</TableCell>
+                        <TableCell className="text-right text-muted-foreground tabular-nums">{x.delivered ? pct(x.rates.read) : "—"}</TableCell>
+                        <TableCell className="text-right text-muted-foreground tabular-nums @max-2xl:hidden">{pct(x.rates.reply)}</TableCell>
+                        <TableCell className={x.rates.opt_out >= 0.01 ? "text-right text-destructive tabular-nums @max-2xl:hidden" : "text-right text-muted-foreground tabular-nums @max-2xl:hidden"}>{pct(x.rates.opt_out)}</TableCell>
                         <TableCell aria-hidden className="p-0"><div className="w-0.5" /></TableCell>
                       </TableRow>
                     );

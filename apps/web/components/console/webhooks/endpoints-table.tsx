@@ -7,7 +7,6 @@ import { SecretDialog, type Secret } from "@/components/console/secret-dialog";
 import { endpointHealth, StatusDot } from "@/components/console/status";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ago } from "@/lib/format";
 import { mutate } from "@/lib/mutate";
 import type { Endpoint, WebhookTest } from "@/lib/types";
 import { FileText } from "lucide-react";
@@ -15,6 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { When } from "@/components/console/when";
 
 /**
  * Test, pause, rotate and delete act on the row directly (the webhook_* MCP tools do the same).
@@ -79,7 +79,7 @@ export function EndpointsTable({ endpoints, canManage }: { endpoints: Endpoint[]
                   <TableCell className="text-center @max-lg:hidden" title={ep.event_types.join(", ")}>
                     {ep.event_types.length ? `${ep.event_types.length} type${ep.event_types.length === 1 ? "" : "s"}` : "All"}
                   </TableCell>
-                  <TableCell className="text-center text-muted-foreground @max-2xl:hidden">{ep.last_success_at ? ago(ep.last_success_at) : "None yet"}</TableCell>
+                  <TableCell className="text-center text-muted-foreground @max-2xl:hidden"><When at={ep.last_success_at} fallback="None yet" /></TableCell>
                   <TableCell className="pr-4 text-right">
                     <RowMenu label={`Actions for ${ep.host}`}>
                       <DropdownMenuItem asChild>

@@ -9,9 +9,9 @@ import { deliveryStatus, StatusDot } from "@/components/console/status";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { ago } from "@/lib/format";
 import { one, type SearchParams, withQuery } from "@/lib/params";
 import type { DeliveriesPage } from "@/lib/types";
+import { When } from "@/components/console/when";
 
 export const metadata = { title: "Webhook deliveries" };
 
@@ -75,7 +75,7 @@ export default async function DeliveriesPage({ searchParams }: { searchParams: S
                         </StatusDot>
                       </TableCell>
                       <TableCell className="max-w-48 truncate font-mono text-xs text-muted-foreground @max-lg:hidden">{d.last_status_code ?? d.last_error ?? "—"}</TableCell>
-                      <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground">{ago(d.created_at)}</TableCell>
+                      <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground"><When at={d.created_at} /></TableCell>
                     </LinkRow>
                   );
                 })}

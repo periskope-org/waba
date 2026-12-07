@@ -114,9 +114,17 @@ The console is for seeing; the agent is for doing anything that takes thought. P
 - **Table columns** (`components/ui/table.tsx` gives every cell 14px on each side, so columns sit 28px apart):
   the primary column (contact, template, endpoint, email…) and other free text (a message, a reason, a target,
   a key or URL) are left-aligned. Short values are centred, heading and cells alike: status, window, health,
-  role, category, quality, counts and rates, durations, dates and times ("First contacted", "Last activity",
-  "When"), and short fixed-width values such as a phone number. A row's actions column is right-aligned. Never
-  mix: two date columns side by side get the same alignment.
+  role, category, quality, counts, durations, dates and times ("First contacted", "Last activity", "When"),
+  and short fixed-width values such as a phone number. A row's actions column is right-aligned. Never mix: two
+  date columns side by side get the same alignment.
+  - Exception: tables made for comparing numbers (Analytics, a number's template stats) right-align their
+    count and percentage columns, with `tabular-nums`, so digits line up.
+  - The free-text column that matters most (Chats' last message, a log's message) takes the spare width
+    (`w-full max-w-0`, truncating); the short columns size to their content (`w-px` on the heading).
+  - Times in table cells use `<When at={…}>` (`components/console/when.tsx`): compact ("5m ago", "5h ago",
+    "yesterday", "3d ago", then "12 Mar") with the full date and time in a tooltip. Use `ago()` in sentences.
+  - Keep cells short and put the full wording in a `title`: the Chats window cell is just "18h left" or
+    "Closed" next to its dot.
 - **Contact avatars** use `ContactAvatar` (`components/console/contact-avatar.tsx`) wherever a contact appears:
   initials, or a person icon when there's no name, on one of 8 muted tints (green, teal, sky, indigo, plum,
   rose, amber, olive) picked by a hash of the contact's number, so a person has the same colour everywhere.

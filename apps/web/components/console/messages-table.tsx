@@ -1,9 +1,9 @@
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ago } from "@/lib/format";
 import type { Message } from "@/lib/types";
 import { LinkRow } from "./link-row";
 import { MessageStatus } from "./status";
+import { When } from "@/components/console/when";
 
 export function MessagesTable({ messages, footer }: { messages: Message[]; footer?: React.ReactNode }) {
   return (
@@ -37,7 +37,7 @@ export function MessagesTable({ messages, footer }: { messages: Message[]; foote
               <TableCell className="text-center @max-lg:hidden">
                 <MessageStatus status={m.status} />
               </TableCell>
-              <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground">{ago(m.created_at)}</TableCell>
+              <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground"><When at={m.created_at} /></TableCell>
             </LinkRow>
           ))}
         </TableBody>

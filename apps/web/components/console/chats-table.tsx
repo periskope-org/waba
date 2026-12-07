@@ -1,14 +1,14 @@
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ago } from "@/lib/format";
 import type { Chat } from "@/lib/types";
 import { ContactAvatar } from "./contact-avatar";
 import { LinkRow } from "./link-row";
 import { StatusDot } from "./status";
+import { When } from "./when";
 
 /** "5h left" until the 24-hour window closes. */
 function left(iso: string | null, now = Date.now()) {
-  if (!iso) return "";
+  if (!iso) return "Open";
   const m = Math.max(0, Math.round((new Date(iso).getTime() - now) / 60_000));
   return m >= 60 ? `${Math.floor(m / 60)}h left` : `${m}m left`;
 }
@@ -24,11 +24,12 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
         <TableHeader>
           <TableRow>
             <TableHead className="pl-4">Contact</TableHead>
-            <TableHead className="@max-lg:hidden">Last message</TableHead>
-            <TableHead className="text-center @max-xl:hidden">Window</TableHead>
-            {showNumber && <TableHead className="text-center @max-3xl:hidden">Number</TableHead>}
-            <TableHead className="text-center @max-4xl:hidden">First contacted</TableHead>
-            <TableHead className="pr-4 text-center">Last activity</TableHead>
+            {/* Last message takes the spare width; the short columns after it size to their content. */}
+            <TableHead className="w-full @max-lg:hidden">Last message</TableHead>
+            <TableHead className="w-px text-center @max-xl:hidden">Window</TableHead>
+            {showNumber && <TableHead className="w-px text-center @max-3xl:hidden">Number</TableHead>}
+            <TableHead className="w-px text-center @max-4xl:hidden">First contacted</TableHead>
+            <TableHead className="w-px pr-4 text-center">Last activity</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -62,10 +63,15 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
                   )}
                 </TableCell>
                 <TableCell className="text-center whitespace-nowrap @max-xl:hidden">
+                  {/* The dot says open or closed; the tooltip spells it out. */}
                   {c.window_open ? (
-                    <StatusDot tone="ok">Open · {left(c.window_closes_at)}</StatusDot>
+                    <span title={`24-hour window open: reply with any message${c.window_closes_at ? ` for ${left(c.window_closes_at).replace(" left", "")} more` : ""}`}>
+                      <StatusDot tone="ok">{left(c.window_closes_at)}</StatusDot>
+                    </span>
                   ) : (
-                    <StatusDot tone="muted">Closed</StatusDot>
+                    <span title="24-hour window closed: you can only send a template until they reply">
+                      <StatusDot tone="muted">Closed</StatusDot>
+                    </span>
                   )}
                 </TableCell>
                 {showNumber && (
@@ -73,8 +79,8 @@ export function ChatsTable({ chats, showNumber, footer }: { chats: Chat[]; showN
                     {c.number?.display_phone_number ?? c.number?.phone_number_id ?? "—"}
                   </TableCell>
                 )}
-                <TableCell className="text-center whitespace-nowrap text-muted-foreground @max-4xl:hidden">{ago(c.first_contacted_at)}</TableCell>
-                <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground">{ago(c.last_activity_at)}</TableCell>
+                <TableCell className="text-center whitespace-nowrap text-muted-foreground @max-4xl:hidden"><When at={c.first_contacted_at} /></TableCell>
+                <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground"><When at={c.last_activity_at} /></TableCell>
               </LinkRow>
             );
           })}

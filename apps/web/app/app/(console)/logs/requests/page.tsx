@@ -7,9 +7,10 @@ import { Pager } from "@/components/console/pager";
 import { StatusDot } from "@/components/console/status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { ago, ms } from "@/lib/format";
+import { ms } from "@/lib/format";
 import { one, type SearchParams, withQuery } from "@/lib/params";
 import type { RequestsPage } from "@/lib/types";
+import { When } from "@/components/console/when";
 
 export const metadata = { title: "API requests" };
 
@@ -63,7 +64,7 @@ export default async function RequestsLogPage({ searchParams }: { searchParams: 
                     </TableCell>
                     <TableCell className="max-w-48 truncate text-muted-foreground @max-2xl:hidden">{x.credential_label}</TableCell>
                     <TableCell className="text-center whitespace-nowrap text-muted-foreground tabular-nums @max-lg:hidden">{ms(x.duration_ms)}</TableCell>
-                    <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground">{ago(x.created_at)}</TableCell>
+                    <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground"><When at={x.created_at} /></TableCell>
                   </LinkRow>
                 ))}
               </TableBody>
