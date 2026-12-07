@@ -35,7 +35,7 @@ The server part is `whatsapp`, so a registry search for "whatsapp" matches the n
 
 ### DNS or HTTP proof
 
-Use **DNS**: the zone is on Cloudflare, and the `waba.cloud` apex has no TXT records today, so this is one new record with no code change or deploy. HTTP proof would need a new route on the API server plus a deploy, and the registry's fetch must get past any edge rules. The HTTP details are below in case they're wanted.
+**We use HTTP proof** (2026-12-07): the zone is on Cloudflare, which the operator can't change, so the website serves the public key at `https://waba.cloud/.well-known/mcp-registry-auth` (`apps/web/app/.well-known/mcp-registry-auth/route.ts`). The private key is in Secret Manager as `mcp-registry-key` (hex). Publish with `mcp-publisher login http --domain waba.cloud --private-key $(gcloud secrets versions access latest --secret mcp-registry-key --project waba-cloud-prod)`, then `mcp-publisher publish`. The DNS steps below are kept for reference.
 
 ### `server.json`
 
@@ -97,7 +97,7 @@ If DNS isn't possible, use the same key pair, then:
   v=MCPv1; k=ed25519; p=<PUBLIC_KEY from step 1>
   ```
 
-  The public key is not a secret, so it may be committed. The private key must not be. `waba.cloud/.well-known/*` is served by the API server (`apps/server/src/http/app.ts`, next to `/.well-known/oauth-protected-resource`), so the route would go there. The registry fetches from Google Cloud with `User-Agent: mcp-registry/1.0` and a 15 s budget, so no WAF or bot rules may challenge it.
+  The public key is not a secret, so it may be committed. The private key must not be. Only the OAuth `.well-known` paths go to the API server; other `waba.cloud/.well-known/*` paths are served by the Next.js site, which is where this route lives. The registry fetches from Google Cloud with `User-Agent: mcp-registry/1.0` and a 15 s budget, so no WAF or bot rules may challenge it.
 - Then log in with `mcp-publisher login http --domain waba.cloud` (same `MCP_PRIVATE_KEY` as step 4) and publish as above.
 
 ## 2. Glama
