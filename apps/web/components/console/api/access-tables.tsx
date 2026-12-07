@@ -10,6 +10,7 @@ import type { ApiKey, ConnectedApp } from "@/lib/types";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { When } from "@/components/console/when";
 
 export function KeysTable({ keys, canManage }: { keys: ApiKey[]; canManage: boolean }) {
   const router = useRouter();
@@ -23,7 +24,7 @@ export function KeysTable({ keys, canManage }: { keys: ApiKey[]; canManage: bool
               <TableHead className="pl-4">Name</TableHead>
               <TableHead className="@max-lg:hidden">Key</TableHead>
               <TableHead className="@max-lg:hidden">Access</TableHead>
-              <TableHead className="@max-2xl:hidden">Last used</TableHead>
+              <TableHead className="text-center @max-2xl:hidden">Last used</TableHead>
               {canManage && <TableHead className="w-px pr-4"><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
           </TableHeader>
@@ -38,7 +39,7 @@ export function KeysTable({ keys, canManage }: { keys: ApiKey[]; canManage: bool
                 <TableCell className="max-w-64 truncate text-muted-foreground @max-lg:hidden" title={k.scopes.join(", ")}>
                   {k.full_access ? "Full access" : k.scopes.join(", ")}
                 </TableCell>
-                <TableCell className="text-muted-foreground @max-2xl:hidden">{k.last_used_at ? ago(k.last_used_at) : "Not used yet"}</TableCell>
+                <TableCell className="text-center text-muted-foreground @max-2xl:hidden"><When at={k.last_used_at} fallback="Not used yet" /></TableCell>
                 {canManage && (
                   <TableCell className="pr-4 text-right">
                     <Button variant="destructive" size="sm" onClick={() => setRevoking(k)} aria-label={`Revoke the key “${k.name}”`}>
@@ -84,7 +85,7 @@ export function AppsTable({ apps, canManage }: { apps: ConnectedApp[]; canManage
             <TableRow>
               <TableHead className="pl-4">App</TableHead>
               <TableHead className="@max-lg:hidden">Access</TableHead>
-              <TableHead>Approved</TableHead>
+              <TableHead className="text-center">Approved</TableHead>
               {canManage && <TableHead className="w-px pr-4"><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
           </TableHeader>
@@ -95,7 +96,7 @@ export function AppsTable({ apps, canManage }: { apps: ConnectedApp[]; canManage
                 <TableCell className="max-w-64 truncate text-muted-foreground @max-lg:hidden" title={a.scopes.join(", ")}>
                   {a.scopes.join(", ") || "—"}
                 </TableCell>
-                <TableCell className="text-muted-foreground">{ago(a.last_authorized_at)}</TableCell>
+                <TableCell className="text-center text-muted-foreground"><When at={a.last_authorized_at} /></TableCell>
                 {canManage && (
                   <TableCell className="pr-4 text-right">
                     <Button variant="destructive" size="sm" onClick={() => setRevoking(a)} aria-label={`Disconnect ${a.name}`}>

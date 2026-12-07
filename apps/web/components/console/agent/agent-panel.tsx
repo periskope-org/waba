@@ -7,6 +7,7 @@
  *   <AgentProvider>…<AgentPanel /></AgentProvider>   mount once, beside the page
  *   <AgentToggle /> / <AssistantReopen />           open and close it (the side column is open by default)
  *   useAgent().ask("Invite a teammate")              opens it and sends a prompt
+ *   useAgent().prefill("Edit the template …")         opens it with the prompt in the box, focused, for the person to finish
  */
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -28,6 +29,7 @@ interface AgentState {
   open: boolean;
   setOpen: (open: boolean) => void;
   ask: (prompt: string) => void;
+  prefill: (prompt: string) => void;
 }
 interface PanelState {
   availability: Availability;
@@ -42,6 +44,9 @@ interface PanelState {
   newChat: () => void;
   openThread: (id: string) => Promise<void>;
   loadRecent: () => Promise<void>;
+  /** Text to put in the composer and focus, waiting until the composer takes it. */
+  draft: string | null;
+  takeDraft: () => void;
 }
 
 const AgentContext = React.createContext<(AgentState & { panel: PanelState }) | null>(null);
@@ -254,6 +259,16 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     [setOpen, send],
   );
 
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const prefill = React.useCallback(
+    (prompt: string) => {
+      setOpen(true);
+      setDraft(prompt);
+    },
+    [setOpen],
+  );
+  const takeDraft = React.useCallback(() => setDraft(null), []);
+
   const panel: PanelState = {
     availability,
     unavailableMessage,
@@ -267,8 +282,10 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     newChat,
     openThread,
     loadRecent,
+    draft,
+    takeDraft,
   };
-  return <AgentContext.Provider value={{ open, setOpen, ask, panel }}>{children}</AgentContext.Provider>;
+  return <AgentContext.Provider value={{ open, setOpen, ask, prefill, panel }}>{children}</AgentContext.Provider>;
 }
 
 function useAgentContext() {
@@ -278,9 +295,9 @@ function useAgentContext() {
 }
 
 /** Open, close or prompt the assistant from anywhere in the console. */
-export function useAgent(): { open: boolean; setOpen: (open: boolean) => void; ask: (prompt: string) => void } {
-  const { open, setOpen, ask } = useAgentContext();
-  return { open, setOpen, ask };
+export function useAgent(): Pick<AgentState, "open" | "setOpen" | "ask" | "prefill"> {
+  const { open, setOpen, ask, prefill } = useAgentContext();
+  return { open, setOpen, ask, prefill };
 }
 
 // ───────────────────────────── Toggle ─────────────────────────────
@@ -313,6 +330,27 @@ export function AssistantReopen({ className }: { className?: string }) {
 
 // ───────────────────────────── Panel ─────────────────────────────
 
+/**
+ * While the panel is docked, its width is `--assistant-w` on <html>. Dialogs centre themselves in the space
+ * left of it and their overlay stops at its edge, so nothing covers the assistant.
+ */
+function useDockedWidth() {
+  const ro = React.useRef<ResizeObserver | null>(null);
+  return React.useCallback((el: HTMLElement | null) => {
+    const root = document.documentElement;
+    ro.current?.disconnect();
+    ro.current = null;
+    if (!el) {
+      root.style.removeProperty("--assistant-w");
+      return;
+    }
+    const set = () => root.style.setProperty("--assistant-w", `${el.offsetWidth}px`);
+    set();
+    ro.current = new ResizeObserver(set);
+    ro.current.observe(el);
+  }, []);
+}
+
 function useWide() {
   const [wide, setWide] = React.useState<boolean | null>(null);
   React.useEffect(() => {
@@ -329,11 +367,12 @@ function useWide() {
 export function AgentPanel() {
   const { open, setOpen } = useAgentContext();
   const wide = useWide();
+  const docked = useDockedWidth();
   if (wide === null) return null;
   if (wide) {
     if (!open) return null;
     return (
-      <aside aria-label="Assistant" className="sticky top-0 hidden h-svh w-[340px] shrink-0 py-2 pr-2 min-[1100px]:block min-[1280px]:w-[380px] min-[1600px]:w-[420px]">
+      <aside ref={docked} aria-label="Assistant" className="sticky top-0 hidden h-svh w-[340px] shrink-0 py-2 pr-2 min-[1100px]:block min-[1280px]:w-[380px] min-[1600px]:w-[420px]">
         <div className="flex h-full flex-col overflow-hidden rounded-xl bg-background">
           <PanelBody onClose={() => setOpen(false)} collapse />
         </div>
@@ -421,7 +460,7 @@ function PanelBody({ onClose, collapse }: { onClose: () => void; collapse?: bool
           </Tooltip>
           <DropdownMenuContent align="end" className="w-64">
             <DropdownMenuLabel>Recent chats</DropdownMenuLabel>
-            {recent.length === 0 && <p className="px-2 py-1.5 text-muted-foreground">Nothing yet.</p>}
+            {recent.length === 0 && <p className="px-3 py-2 text-muted-foreground">Nothing yet.</p>}
             {recent.slice(0, 12).map((t) => (
               <DropdownMenuItem key={t.id} onSelect={() => void panel.openThread(t.id)} className={cn(t.id === thread?.id && "bg-accent")}>
                 <span className="truncate">{t.title}</span>
@@ -466,7 +505,7 @@ function PanelBody({ onClose, collapse }: { onClose: () => void; collapse?: bool
               </div>
             )}
           </div>
-          <Composer busy={busy} disabled={availability !== "ready" || !!thread?.full} waiting={waiting} full={!!thread?.full} onSend={panel.send} onStop={panel.stop} />
+          <Composer busy={busy} disabled={availability !== "ready" || !!thread?.full} waiting={waiting} full={!!thread?.full} draft={panel.draft} onDraftTaken={panel.takeDraft} onSend={panel.send} onStop={panel.stop} />
         </>
       )}
     </div>
@@ -663,9 +702,25 @@ function ActionCard({ item, onDecide, busy }: { item: Extract<AgentItem, { kind:
   );
 }
 
-function Composer({ busy, disabled, waiting, full, onSend, onStop }: { busy: boolean; disabled: boolean; waiting: boolean; full: boolean; onSend: (t: string) => Promise<void>; onStop: () => void }) {
+function Composer({ busy, disabled, waiting, full, draft, onDraftTaken, onSend, onStop }: { busy: boolean; disabled: boolean; waiting: boolean; full: boolean; draft: string | null; onDraftTaken: () => void; onSend: (t: string) => Promise<void>; onStop: () => void }) {
   const [text, setText] = React.useState("");
   const ref = React.useRef<HTMLTextAreaElement>(null);
+  // A prefilled prompt: put it in the box and focus it with the caret at the end, ready to finish and send.
+  // A frame later, so a closing dialog has given up focus first. Not cancelled on cleanup: taking the draft
+  // re-runs this effect straight away.
+  React.useEffect(() => {
+    if (draft === null) return;
+    onDraftTaken();
+    requestAnimationFrame(() => {
+      setText(draft);
+      requestAnimationFrame(() => {
+        const el = ref.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      });
+    });
+  }, [draft, onDraftTaken]);
   const submit = () => {
     if (!text.trim() || busy || disabled) return;
     void onSend(text);

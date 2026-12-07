@@ -4,12 +4,13 @@ import { ConfirmDialog } from "@/components/console/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ago, dateTime } from "@/lib/format";
+import { dateTime } from "@/lib/format";
 import { mutate } from "@/lib/mutate";
 import type { Session } from "@/lib/types";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { When } from "@/components/console/when";
 
 /** Signing out is a security action, so it stays a direct button rather than going through the assistant. */
 export function SignOutOthers() {
@@ -47,7 +48,7 @@ export function SessionsTable({ sessions }: { sessions: Session[] }) {
             <TableRow>
               <TableHead className="pl-4">Device</TableHead>
               <TableHead className="@max-lg:hidden">IP address</TableHead>
-              <TableHead>Last seen</TableHead>
+              <TableHead className="text-center">Last seen</TableHead>
               <TableHead className="w-12 pr-4" />
             </TableRow>
           </TableHeader>
@@ -64,7 +65,7 @@ export function SessionsTable({ sessions }: { sessions: Session[] }) {
                   <p className="text-xs text-muted-foreground">Signed in {dateTime(s.created_at)}</p>
                 </TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground @max-lg:hidden">{s.ip ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{s.current ? "Now" : ago(s.last_seen_at)}</TableCell>
+                <TableCell className="text-center text-muted-foreground">{s.current ? "Now" : <When at={s.last_seen_at} />}</TableCell>
                 <TableCell className="pr-4 text-right">
                   {!s.current && (
                     <Button variant="ghost" size="sm" onClick={() => setEnding(s)}>

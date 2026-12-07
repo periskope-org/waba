@@ -57,7 +57,7 @@ export default async function DeliveryPage({ params }: { params: Promise<{ id: s
                   <TableRow>
                     <TableHead className="pl-4">When</TableHead>
                     <TableHead>Response</TableHead>
-                    <TableHead className="pr-4 text-right">Time</TableHead>
+                    <TableHead className="pr-4 text-center">Time</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -68,7 +68,7 @@ export default async function DeliveryPage({ params }: { params: Promise<{ id: s
                         <StatusDot tone={a.status_code && a.status_code < 300 ? "ok" : "bad"}>{a.status_code ?? a.error ?? "Error"}</StatusDot>
                         {a.response_snippet && <p className="truncate font-mono text-xs text-muted-foreground">{a.response_snippet}</p>}
                       </TableCell>
-                      <TableCell className="pr-4 text-right align-top whitespace-nowrap text-muted-foreground">{ms(a.duration_ms)}</TableCell>
+                      <TableCell className="pr-4 text-center align-top whitespace-nowrap text-muted-foreground tabular-nums">{ms(a.duration_ms)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

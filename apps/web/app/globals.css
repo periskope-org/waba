@@ -367,6 +367,47 @@
   --info-foreground: #a9b8c6;
 }
 
+/*
+ * Contact avatar tints (ContactAvatar): a soft fill and a darker ink of the same hue, picked by a hash of the
+ * contact's number. Muted to sit beside the WhatsApp green. Every pair is at least 5:1 in light and 6.7:1 in dark.
+ */
+.console {
+  --avatar-0-bg: #d9eadc; /* green */
+  --avatar-0-fg: #2e6a3e;
+  --avatar-1-bg: #d2e9e6; /* teal */
+  --avatar-1-fg: #1d625c;
+  --avatar-2-bg: #d6e4f2; /* sky */
+  --avatar-2-fg: #2b5a85;
+  --avatar-3-bg: #dddff3; /* indigo */
+  --avatar-3-fg: #454d97;
+  --avatar-4-bg: #e8dbec; /* plum */
+  --avatar-4-fg: #72437d;
+  --avatar-5-bg: #f2d9dc; /* rose */
+  --avatar-5-fg: #963c4a;
+  --avatar-6-bg: #f0e1c4; /* amber */
+  --avatar-6-fg: #7f5512;
+  --avatar-7-bg: #e3e3cc; /* olive */
+  --avatar-7-fg: #58592b;
+}
+.dark .console {
+  --avatar-0-bg: #25402f;
+  --avatar-0-fg: #a3d4af;
+  --avatar-1-bg: #20403d;
+  --avatar-1-fg: #96d3cc;
+  --avatar-2-bg: #22374d;
+  --avatar-2-fg: #a5c6e8;
+  --avatar-3-bg: #2d3050;
+  --avatar-3-fg: #b6baf0;
+  --avatar-4-bg: #3e2c48;
+  --avatar-4-fg: #d7b3e0;
+  --avatar-5-bg: #4a2b31;
+  --avatar-5-fg: #f0b1ba;
+  --avatar-6-bg: #47381e;
+  --avatar-6-fg: #e8c98f;
+  --avatar-7-bg: #3a3a25;
+  --avatar-7-fg: #cfcf9a;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

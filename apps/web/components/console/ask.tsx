@@ -18,7 +18,7 @@ export function AskButton({
   onAsk,
 }: {
   prompt: string;
-  /** Runs after asking, e.g. to close the sheet the button sits in. */
+  /** Runs after asking, e.g. to close the dialog the button sits in. */
   onAsk?: () => void;
   children: React.ReactNode;
   variant?: "default" | "outline" | "ghost" | "secondary";

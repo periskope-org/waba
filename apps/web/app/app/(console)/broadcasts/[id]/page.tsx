@@ -13,9 +13,10 @@ import { broadcastStatus, recipientStatus, StatusDot } from "@/components/consol
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { ago, dateTime, num, pct } from "@/lib/format";
+import { dateTime, num, pct } from "@/lib/format";
 import { one, type SearchParams, withQuery } from "@/lib/params";
 import type { BroadcastDetail, Recipient } from "@/lib/types";
+import { When } from "@/components/console/when";
 
 export const metadata = { title: "Broadcast" };
 
@@ -178,9 +179,9 @@ function RecipientsTable({ rows, reasons, footer }: { rows: Recipient[]; reasons
         <TableHeader>
           <TableRow>
             <TableHead className="pl-4">Number</TableHead>
-            <TableHead>Status</TableHead>
-            {reasons ? <TableHead className="pr-4">Reason</TableHead> : <TableHead className="@max-lg:hidden">Batch</TableHead>}
-            {!reasons && <TableHead className="pr-4 text-right">Sent</TableHead>}
+            <TableHead className="text-center">Status</TableHead>
+            {reasons ? <TableHead className="pr-4">Reason</TableHead> : <TableHead className="text-center @max-lg:hidden">Batch</TableHead>}
+            {!reasons && <TableHead className="pr-4 text-center">Sent</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -189,7 +190,7 @@ function RecipientsTable({ rows, reasons, footer }: { rows: Recipient[]; reasons
             return (
               <TableRow key={`${r.wa_id}-${i}`}>
                 <TableCell className="pl-4 font-mono text-xs whitespace-nowrap">{phone(r.wa_id)}</TableCell>
-                <TableCell>
+                <TableCell className="text-center">
                   <StatusDot tone={tone}>{label}</StatusDot>
                 </TableCell>
                 {reasons ? (
@@ -201,8 +202,8 @@ function RecipientsTable({ rows, reasons, footer }: { rows: Recipient[]; reasons
                   </TableCell>
                 ) : (
                   <>
-                    <TableCell className="text-muted-foreground capitalize @max-lg:hidden">{r.batch ?? "—"}</TableCell>
-                    <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground">{ago(r.sent_at)}</TableCell>
+                    <TableCell className="text-center text-muted-foreground capitalize @max-lg:hidden">{r.batch ?? "—"}</TableCell>
+                    <TableCell className="pr-4 text-center whitespace-nowrap text-muted-foreground"><When at={r.sent_at} /></TableCell>
                   </>
                 )}
               </TableRow>

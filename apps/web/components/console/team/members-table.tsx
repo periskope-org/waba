@@ -6,12 +6,12 @@ import { StatusDot } from "@/components/console/status";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ago } from "@/lib/format";
 import { mutate } from "@/lib/mutate";
 import type { Member } from "@/lib/types";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { When } from "@/components/console/when";
 
 const ROLE = { owner: "Owner", admin: "Admin", member: "Member" } as const;
 
@@ -47,8 +47,8 @@ export function MembersTable({ members }: { members: Member[] }) {
           <TableHeader>
             <TableRow>
               <TableHead className="pl-4">Email</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead className="@max-lg:hidden">Joined</TableHead>
+              <TableHead className="text-center">Role</TableHead>
+              <TableHead className="text-center @max-lg:hidden">Joined</TableHead>
               <TableHead className="w-12 pr-4" />
             </TableRow>
           </TableHeader>
@@ -65,9 +65,9 @@ export function MembersTable({ members }: { members: Member[] }) {
                       {m.you && <Badge variant="secondary">You</Badge>}
                     </div>
                   </TableCell>
-                  <TableCell>{ROLE[m.role]}</TableCell>
-                  <TableCell className="text-muted-foreground @max-lg:hidden">
-                    {m.pending ? <StatusDot tone="info">Invite pending</StatusDot> : ago(m.joined_at)}
+                  <TableCell className="text-center">{ROLE[m.role]}</TableCell>
+                  <TableCell className="text-center text-muted-foreground @max-lg:hidden">
+                    {m.pending ? <StatusDot tone="info">Invite pending</StatusDot> : <When at={m.joined_at} />}
                   </TableCell>
                   <TableCell className="pr-4 text-right">
                     {actions && (
