@@ -72,6 +72,7 @@ export async function startOnboarding(ctx: Ctx, actor: Actor | { workspaceId: st
   return {
     onboarding_id: s!.id,
     mode: s!.mode,
+    // Embedded Signup page: stays on PUBLIC_URL (mcp.waba.cloud), the host registered with Meta for the JS SDK.
     url: new URL(`/onboard/${token}`, ctx.cfg.PUBLIC_URL).toString(),
     expires_at: s!.expiresAt.toISOString(),
     human_steps:

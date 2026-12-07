@@ -1,6 +1,7 @@
 import { and, eq, desc, lt, inArray, isNull } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
+import { apiOrigin } from "../config.js";
 import { newId } from "../lib/ids.js";
 import { checkSend } from "./safety.js";
 import { AppError } from "../lib/errors.js";
@@ -396,7 +397,7 @@ export async function getMediaInfo(ctx: Ctx, actor: Actor, phoneNumberId: string
     mime_type: m.mime_type,
     sha256: m.sha256,
     size_bytes: m.file_size,
-    download_url: new URL(`/v1/media/${mediaId}`, ctx.cfg.PUBLIC_URL).toString(),
+    download_url: new URL(`/v1/media/${mediaId}`, apiOrigin(ctx.cfg)).toString(),
     note: "download_url needs the same bearer credential; it streams the file from Meta.",
   };
 }

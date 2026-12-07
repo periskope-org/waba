@@ -30,7 +30,9 @@ data "google_project" "this" {}
 locals {
   repo_url   = "${var.region}-docker.pkg.dev/${var.project_id}/waba"
   public_url = "https://${var.api_domain}"
-  sql_socket = "/cloudsql/${google_sql_database_instance.pg.connection_name}"
+  # Advertised for MCP, OAuth and the HTTP API; public_url keeps serving them, and Meta's webhook stays there.
+  public_api_url = "https://${var.site_domain}"
+  sql_socket     = "/cloudsql/${google_sql_database_instance.pg.connection_name}"
 }
 
 # ───────────────────────────── Images ─────────────────────────────

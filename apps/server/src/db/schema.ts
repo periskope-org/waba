@@ -199,7 +199,7 @@ export const oauthRequests = pgTable("oauth_requests", {
   id: text("id").primaryKey(),
   clientId: text("client_id").notNull().references(() => oauthClients.clientId),
   params: jsonb("params")
-    .$type<{ redirectUri: string; codeChallenge: string; state?: string; scopes?: string[]; resource?: string }>()
+    .$type<{ redirectUri: string; codeChallenge: string; state?: string; scopes?: string[]; resource?: string; issuer?: string }>()
     .notNull(),
   email: text("email"),
   userId: text("user_id").references(() => users.id),

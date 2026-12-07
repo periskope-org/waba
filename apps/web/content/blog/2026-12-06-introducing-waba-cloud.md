@@ -40,13 +40,13 @@ Read https://waba.cloud/setup.md and help me set up WhatsApp with waba.cloud.
 
 Your AI reads the [setup guide](/setup) and walks you through it: connecting the MCP server, answering a few questions about your business, connecting a number and sending a test message.
 
-To connect the MCP server yourself, add `https://mcp.waba.cloud/mcp` as a custom connector, or in Claude Code run:
+To connect the MCP server yourself, add `https://waba.cloud/mcp` as a custom connector, or in Claude Code run:
 
 ```
-claude mcp add --transport http waba https://mcp.waba.cloud/mcp
+claude mcp add --transport http waba https://waba.cloud/mcp
 ```
 
-From your own code, sign up with `POST https://mcp.waba.cloud/v1/signup`, get an API key and call any tool at `POST https://mcp.waba.cloud/v1/<tool>`. The [docs](/docs) have a quickstart, and the [API reference](/docs/api) lists every tool with its parameters and an example request.
+From your own code, sign up with `POST https://waba.cloud/v1/signup`, get an API key and call any tool at `POST https://waba.cloud/v1/<tool>`. The [docs](/docs) have a quickstart, and the [API reference](/docs/api) lists every tool with its parameters and an example request.
 
 ## Open source
 

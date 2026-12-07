@@ -233,7 +233,9 @@ function curlExample(name: string, def: ToolDef<any>, apiBase: string) {
   return [`curl ${apiBase}/v1/${name} \\`, `  -H "Authorization: Bearer $WABA_API_KEY" \\`, `  -H "Content-Type: application/json" \\`, `  -d '${body.replace(/'/g, "'\\''")}'`].join("\n");
 }
 
-export function apiReferenceMarkdown(tools: Map<string, ToolDef<any>>, apiBase: string, mcp: string) {
+/** `aliases`: other origins that serve the same MCP server and API (https://mcp.waba.cloud). */
+export function apiReferenceMarkdown(tools: Map<string, ToolDef<any>>, apiBase: string, mcp: string, aliases: string[] = []) {
+  const alsoAt = aliases.length ? ` The same MCP server and API also answer at ${aliases.map((a) => `\`${a}\``).join(" and ")} (\`/mcp\`, \`/v1/<tool>\`), so existing setups keep working.` : "";
   const byGroup = new Map<string, [string, ToolDef<any>][]>();
   for (const [name, def] of tools) {
     const g = groupOf(name);
@@ -242,7 +244,7 @@ export function apiReferenceMarkdown(tools: Map<string, ToolDef<any>>, apiBase: 
   const order = [...GROUPS.map(([g]) => g), "Other"].filter((g) => byGroup.has(g));
   return `# API reference
 
-Everything waba.cloud does is a tool. Your AI agent calls tools over MCP at \`${mcp}\`; your code calls the same tools over HTTP at \`${apiBase}/v1/<tool>\`. Both take the same arguments, check the same permissions and limits, and return the same JSON.
+Everything waba.cloud does is a tool. Your AI agent calls tools over MCP at \`${mcp}\`; your code calls the same tools over HTTP at \`${apiBase}/v1/<tool>\`. Both take the same arguments, check the same permissions and limits, and return the same JSON.${alsoAt}
 
 ## Authentication
 

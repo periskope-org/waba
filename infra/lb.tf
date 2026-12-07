@@ -17,6 +17,13 @@ locals {
     "/status.json", "/status.md",
     "/llms.txt", "/index.md", "/setup.md", "/privacy.md", "/terms.md", "/docs.md",
     "/cookbook.md",
+    # The canonical MCP server, HTTP API and OAuth (PUBLIC_API_URL). mcp.waba.cloud serves the same, as an alias.
+    "/mcp", "/mcp/*",
+    "/v1/*",
+    "/authorize", "/token", "/register", "/revoke",
+    "/oauth/*",
+    "/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/*",
+    "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/*",
   ]
 }
 

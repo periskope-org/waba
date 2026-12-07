@@ -1,6 +1,6 @@
 # waba
 
-Open-source, agent-native WhatsApp Business Platform. Hosted free at **[mcp.waba.cloud](https://mcp.waba.cloud/mcp)**, or self-host it with your own Meta app. There is no dashboard: the product is a **remote MCP server** plus a **plugin** for Claude (Claude Code, claude.ai, Cowork) and OpenAI (ChatGPT, Codex). An AI agent can sign up and run the whole WABA lifecycle:
+Open-source, agent-native WhatsApp Business Platform. Hosted free at **[waba.cloud](https://waba.cloud)** (MCP server: `https://waba.cloud/mcp`, HTTP API: `https://waba.cloud/v1/<tool>`; the older `https://mcp.waba.cloud` host keeps working), or self-host it with your own Meta app. There is no dashboard: the product is a **remote MCP server** plus a **plugin** for Claude (Claude Code, claude.ai, Cowork) and OpenAI (ChatGPT, Codex). An AI agent can sign up and run the whole WABA lifecycle:
 
 - **Signup**: email code, by OAuth (connectors) or by the public signup MCP (headless agents get an API key).
 - **Onboarding**: hosted Embedded Signup for **Cloud API** or **Coexistence** (WhatsApp Business app and API on one number).
@@ -36,7 +36,7 @@ npm install
 npm run dev                     # embedded PGlite, codes printed to the log
 npm test                        # set TEST_DATABASE_URL to also run against real Postgres
 ```
-Production: Postgres (`DATABASE_URL`), `EMAIL_PROVIDER=resend`, HTTPS `PUBLIC_URL`. `docker compose up` runs Postgres, the web node and a separate webhook worker (`RUN_WORKER_IN_PROCESS=false` on web nodes; workers scale horizontally with `SKIP LOCKED`).
+Production: Postgres (`DATABASE_URL`), `EMAIL_PROVIDER=resend`, HTTPS `PUBLIC_URL`. Set `PUBLIC_API_URL` to advertise MCP, OAuth and the HTTP API on another host that routes to this server (the hosted service uses `PUBLIC_URL=https://mcp.waba.cloud` for Meta and `PUBLIC_API_URL=https://waba.cloud`); both hosts keep serving them. Below, `${API}` is `PUBLIC_API_URL`, or `PUBLIC_URL` when unset. `docker compose up` runs Postgres, the web node and a separate webhook worker (`RUN_WORKER_IN_PROCESS=false` on web nodes; workers scale horizontally with `SKIP LOCKED`).
 
 ## Guided setup and the do-not-contact list
 
@@ -86,10 +86,10 @@ waba.cloud runs on Google Cloud: Cloud Run (`waba-api` and `waba-events`, one im
 | Surface | How |
 |---|---|
 | Claude Code | `claude plugin marketplace add periskope-org/waba` then `claude plugin install waba@periskope` (OAuth on first use). Set `WABA_MCP_URL` if not using the default host. |
-| claude.ai / Cowork | Settings → Connectors → Add custom connector → `${PUBLIC_URL}/mcp` |
-| ChatGPT / Codex | Plugin from `plugin/` (`.codex-plugin/plugin.json`), or in `~/.codex/config.toml`: `[mcp_servers.whatsapp] url = "${PUBLIC_URL}/mcp"` then `codex mcp login whatsapp` |
-| OpenAI Responses API | `{"type":"mcp","server_label":"whatsapp","server_url":"${PUBLIC_URL}/mcp","authorization":"<api key>"}` |
-| Any headless agent | Call `signup_start` / `signup_verify` on `${PUBLIC_URL}/mcp/signup` (or `POST /v1/signup`, `/v1/signup/verify`) → API key → `Authorization: Bearer wk_live_…` on `/mcp` |
+| claude.ai / Cowork | Settings → Connectors → Add custom connector → `${API}/mcp` |
+| ChatGPT / Codex | Plugin from `plugin/` (`.codex-plugin/plugin.json`), or in `~/.codex/config.toml`: `[mcp_servers.whatsapp] url = "${API}/mcp"` then `codex mcp login whatsapp` |
+| OpenAI Responses API | `{"type":"mcp","server_label":"whatsapp","server_url":"${API}/mcp","authorization":"<api key>"}` |
+| Any headless agent | Call `signup_start` / `signup_verify` on `${API}/mcp/signup` (or `POST /v1/signup`, `/v1/signup/verify`) → API key → `Authorization: Bearer wk_live_…` on `/mcp` |
 
 ## Webhooks for customers
 Payload: `{ id, cursor, type, created_at, account_id, waba_id, phone_number_id, data }`.

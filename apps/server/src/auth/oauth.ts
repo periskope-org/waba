@@ -6,7 +6,7 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { OAuthClientInformationFull, OAuthTokens, OAuthTokenRevocationRequest } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { InvalidGrantError, InvalidTokenError, InvalidClientError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { Ctx } from "../context.js";
-import { mcpUrl } from "../config.js";
+import { mcpUrl, requestApiOrigin } from "../config.js";
 import { schema } from "../db/client.js";
 import { newId, newSecret, sha256 } from "../lib/ids.js";
 import { ALL_SCOPES, scopesForRole, verifyApiKey } from "../core/access.js";
@@ -88,6 +88,8 @@ export class OAuthProvider implements OAuthServerProvider {
         state: params.state,
         scopes: params.scopes,
         resource: params.resource?.toString(),
+        // The host the client discovered us on (waba.cloud or mcp.waba.cloud): the `iss` it expects back, and the default resource.
+        issuer: requestApiOrigin(this.ctx.cfg, res.req.get("host")),
       },
       expiresAt: new Date(this.ctx.now().getTime() + 30 * 60_000),
     });
@@ -108,15 +110,20 @@ export class OAuthProvider implements OAuthServerProvider {
       codeChallenge: req.params.codeChallenge,
       redirectUri: req.params.redirectUri,
       scopes,
-      resource: req.params.resource ?? mcpUrl(this.ctx.cfg),
+      resource: req.params.resource ?? mcpUrl(this.ctx.cfg, this.issuerOf(req.params)),
       expiresAt: new Date(this.ctx.now().getTime() + CODE_TTL_MS),
     });
     await this.ctx.db.delete(oauthRequests).where(eq(oauthRequests.id, requestId));
     const u = new URL(req.params.redirectUri);
     u.searchParams.set("code", code);
     if (req.params.state) u.searchParams.set("state", req.params.state);
-    u.searchParams.set("iss", this.ctx.cfg.PUBLIC_URL.replace(/\/$/, "")); // RFC 9207
+    u.searchParams.set("iss", this.issuerOf(req.params)); // RFC 9207
     return u.toString();
+  }
+
+  /** Requests parked before the issuer was recorded started on PUBLIC_URL. */
+  private issuerOf(params: { issuer?: string }) {
+    return params.issuer ?? new URL(this.ctx.cfg.PUBLIC_URL).origin;
   }
 
   async deny(requestId: string): Promise<string | null> {
@@ -126,7 +133,7 @@ export class OAuthProvider implements OAuthServerProvider {
     const u = new URL(req.params.redirectUri);
     u.searchParams.set("error", "access_denied");
     if (req.params.state) u.searchParams.set("state", req.params.state);
-    u.searchParams.set("iss", this.ctx.cfg.PUBLIC_URL.replace(/\/$/, ""));
+    u.searchParams.set("iss", this.issuerOf(req.params));
     return u.toString();
   }
 

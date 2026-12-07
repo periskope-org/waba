@@ -6,7 +6,7 @@ Install in Claude Code:
 /plugin install waba --marketplace periskope-org/waba
 ```
 
-On claude.ai or ChatGPT, add `https://mcp.waba.cloud/mcp` as a custom connector instead.
+On claude.ai or ChatGPT, add `https://waba.cloud/mcp` as a custom connector instead.
 
 
 This plugin connects your agent to the WhatsApp Business Platform. With it your agent can:
