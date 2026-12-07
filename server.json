@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "cloud.waba/whatsapp",
+  "title": "waba.cloud",
+  "description": "Hosted WhatsApp Cloud API for agents: connect numbers, templates, messages, broadcasts, webhooks.",
+  "version": "0.1.0",
+  "websiteUrl": "https://waba.cloud/docs",
+  "repository": {
+    "url": "https://github.com/periskope-org/waba",
+    "source": "github",
+    "id": "1479153323"
+  },
+  "icons": [
+    {
+      "src": "https://waba.cloud/brand/logo-color-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://waba.cloud/mcp"
+    }
+  ]
+}
