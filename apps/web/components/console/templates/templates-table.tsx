@@ -30,9 +30,10 @@ export function TemplatesTable({ templates }: { templates: Template[] }) {
             <TableRow>
               <TableHead className="pl-4">Template</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="max-sm:hidden">Category</TableHead>
-              <TableHead className="max-md:hidden">Quality</TableHead>
-              <TableHead className="pr-4 max-lg:hidden">Number</TableHead>
+              <TableHead className="@max-lg:hidden">Category</TableHead>
+              <TableHead className="@max-2xl:hidden">Quality</TableHead>
+              <TableHead className="@max-3xl:hidden">Number</TableHead>
+              <TableHead aria-hidden className="p-0"><div className="w-2" /></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -49,23 +50,24 @@ export function TemplatesTable({ templates }: { templates: Template[] }) {
                     if (e.key === "Enter") setOpen(t);
                   }}
                 >
-                  <TableCell className="max-w-0 pl-4 sm:max-w-none">
-                    <p className="truncate font-mono text-sm">{t.name}</p>
+                  <TableCell className="w-full max-w-0 pl-4">
+                    <p className="truncate font-mono text-sm" title={t.name}>{t.name}</p>
                     <p className="text-xs text-muted-foreground">{t.language}</p>
                   </TableCell>
                   <TableCell>
                     <StatusDot tone={st}>{stLabel}</StatusDot>
                   </TableCell>
-                  <TableCell className="text-muted-foreground max-sm:hidden">{category(t.category)}</TableCell>
-                  <TableCell className="max-md:hidden">
+                  <TableCell className="text-muted-foreground @max-lg:hidden">{category(t.category)}</TableCell>
+                  <TableCell className="@max-2xl:hidden">
                     <StatusDot tone={q}>{qLabel}</StatusDot>
                   </TableCell>
                   <TableCell
-                    className="max-w-48 truncate pr-4 text-muted-foreground max-lg:hidden"
+                    className="max-w-48 truncate text-muted-foreground @max-3xl:hidden"
                     title={t.numbers.map((n) => n.display_phone_number).join(", ")}
                   >
                     {numbersLabel(t)}
                   </TableCell>
+                  <TableCell aria-hidden className="p-0"><div className="w-2" /></TableCell>
                 </TableRow>
               );
             })}
@@ -137,11 +139,11 @@ function TemplateSheet({ template, onClose }: { template: Template | null; onClo
                   variant="outline"
                   onAsk={onClose}
                 >
-                  Ask agent to fix it
+                  Fix with the assistant
                 </AskButton>
               ) : (
                 <AskButton prompt={`Edit the template ${t.name} (${t.language}, id ${t.id}).`} variant="outline" onAsk={onClose}>
-                  Ask agent to edit
+                  Edit with the assistant
                 </AskButton>
               )}
             </SheetFooter>

@@ -38,8 +38,10 @@ The console borrows Periskope admin's and the Perisclaw desktop app's visual lan
 
 ## Shell and navigation
 The console layout (`app/app/(console)/layout.tsx`) is three columns: **[sidebar][page][agent panel]**.
-- **Sidebar** (`components/console/shell.tsx`, 240px, always open): the workspace switcher on top (name, your
-  role). Then Home, then each section as a small uppercase heading with its pages under it, every page with a
+- **Sidebar** (`components/console/shell.tsx`, 240px, always open): the logo and workspace name on top, or
+  "waba.cloud" while the workspace still has the automatic name from a personal email signup (`/me` sends
+  `workspace.personal`). It's a label, not a menu; it only becomes a switcher for someone invited into a second
+  workspace. Then Home, then each section as a small uppercase heading with its pages under it, every page with a
   16px line icon and a label. The active page is `text-brand-ink` on
   `bg-brand-soft`. At the bottom: your account menu (account, sign out) and the theme toggle.
 - **Sections** live in `components/console/nav.ts`, the one place to add a page:
@@ -47,9 +49,15 @@ The console layout (`app/app/(console)/layout.tsx`) is three columns: **[sidebar
   Webhooks) · Settings (Numbers, Team, Account). Detail pages light up their parent by path prefix (`/app/numbers/…` is
   Settings › Numbers); list anything else under `also`.
 - **Phones** (<768px): the sidebar becomes a menu sheet behind a top bar, plus a row of the section's pages.
-- **Agent panel** (`components/console/agent/agent-panel.tsx`): a 380px right column, a sheet on phones. That file
-  owns all panel logic and exports `AgentProvider`, `AgentPanel`, `AgentToggle` and `useAgent()`. `PageHeader`
-  puts `AgentToggle` at the top right of every page (the top bar has it on phones).
+- **Agent panel** (`components/console/agent/agent-panel.tsx`): a right column, open by default from 1100px up
+  (340px wide, 380px from 1280px, 420px from 1600px); narrower screens get it as a sheet. Its header button hides it, and the choice is
+  remembered per browser (localStorage `waba.agent`). That file owns all panel logic and exports `AgentProvider`,
+  `AgentPanel`, `AgentToggle`, `AssistantReopen` and `useAgent()`.
+- **Top right of every page** (`PageHeader`): the page's action, then **Set up with your AI**
+  (`components/console/setup-with-ai.tsx`): Open in ChatGPT, Claude or Grok, or Copy prompt, with a prompt that
+  connects waba.cloud's MCP server and asks for help with that page's job (`task` in `nav.ts`). The links and
+  prompts live in `lib/ai-apps.ts`, shared with the site's home page and notices (`components/ai/open-with-ai.tsx`).
+  While the panel is hidden, `AssistantReopen` sits next to it. The top bar has the assistant on phones.
 
 ## Buttons or the agent
 The console is for seeing; the agent is for doing anything that takes thought. Pick by what the action needs:
@@ -77,20 +85,27 @@ The console is for seeing; the agent is for doing anything that takes thought. P
   its name and kind, and one health word with a glowing dot (Healthy, Quality medium/low, Marketing paused, or the
   connection state). No tables for numbers: a workspace has at most a couple (2 by default; more is Enterprise).
   No numbers: one card, "Connect your WhatsApp number", with **Connect a number** (opens Meta's Embedded Signup
-  window straight from the console; Home refreshes when the number is connected). With numbers: "1 / 2 numbers" and
-  **Add a number** sit above the cards; at the limit the button points to Enterprise. The assistant is the right
-  column (it opens by itself once per visit on wide screens). Nothing else.
+  window straight from the console; Home refreshes when the number is connected). With numbers: **Add a number**
+  sits above the cards (and is the primary action on Numbers). At the workspace's limit (`number_allowance`, the
+  same count that makes the API refuse with `number_limit`) it opens a dialog that offers Enterprise instead.
+  The assistant is the right column. Nothing else.
 - **One workspace per person.** There is no way to create a second one; the switcher only lists workspaces for
   someone invited into another.
 - **Notices** (`notices` table, `components/console/home/notices.tsx`) are anything that needs a person's eyes:
   waba.cloud's live checks (failing webhook, low quality, restrictions: they go away once fixed), Meta problems
   (rejected or paused template, disconnect, account alert: cleared when Meta says it's fixed), and anything an AI
-  agent posts with `notice_post`. Each has a `prompt`, so **Open with assistant** and **Open with your AI** (Claude,
-  ChatGPT, or copy) go straight to work. Agents close them with `notice_resolve`; people dismiss them.
+  agent posts with `notice_post`. Each has a `prompt`, so **Open with assistant** and **Open with your AI** (ChatGPT,
+  Claude, Grok, or copy) go straight to work. Agents close them with `notice_resolve`; people dismiss them.
 
 ## Pages
 - Every console page starts with `PageHeader`: one title, one line of context, **at most one primary action**
   (usually the page's one "ask the agent" button).
+- Page content uses the full width of the page column, like the header, so the header's buttons and the content
+  share one right edge. Don't cap a page's content with `max-w-*`; let long table cells truncate instead.
+- Tables must fit the page area without sideways scrolling, whether the assistant is open or not (the page can
+  be about 450px wide). `<main>` is a container (`@container`), so hide secondary columns with container queries,
+  not viewport breakpoints: `@max-lg:hidden` (under 512px), `@max-xl:hidden` (576px), `@max-2xl:hidden` (672px),
+  `@max-3xl:hidden` (768px). Keep the primary column and the row actions; truncate long text with a `title`.
 - Show what the person checks daily. Details live one click away (a detail page or a sheet), not on the overview.
 - Empty states use `Empty` with one sentence and, if useful, one action.
 - Tables for lists, `Card` only to group a small form or a summary. No cards inside cards.

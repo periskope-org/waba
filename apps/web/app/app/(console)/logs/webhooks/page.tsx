@@ -55,9 +55,9 @@ export default async function DeliveriesPage({ searchParams }: { searchParams: S
               <TableHeader>
                 <TableRow>
                   <TableHead className="pl-4">Event</TableHead>
-                  <TableHead className="max-md:hidden">Endpoint</TableHead>
+                  <TableHead className="@max-2xl:hidden">Endpoint</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="max-sm:hidden">Response</TableHead>
+                  <TableHead className="@max-lg:hidden">Response</TableHead>
                   <TableHead className="pr-4 text-right">When</TableHead>
                 </TableRow>
               </TableHeader>
@@ -67,14 +67,14 @@ export default async function DeliveriesPage({ searchParams }: { searchParams: S
                   return (
                     <LinkRow key={d.id} href={`${path}/${d.id}`}>
                       <TableCell className="pl-4 font-mono text-xs">{d.event_type}</TableCell>
-                      <TableCell className="max-w-48 truncate text-muted-foreground max-md:hidden">{host(d.endpoint_url)}</TableCell>
+                      <TableCell className="max-w-48 truncate text-muted-foreground @max-2xl:hidden">{host(d.endpoint_url)}</TableCell>
                       <TableCell>
                         <StatusDot tone={tone}>
                           {label}
                           {d.attempt_count > 1 && <span className="text-muted-foreground"> · {d.attempt_count} tries</span>}
                         </StatusDot>
                       </TableCell>
-                      <TableCell className="max-w-48 truncate font-mono text-xs text-muted-foreground max-sm:hidden">{d.last_status_code ?? d.last_error ?? "—"}</TableCell>
+                      <TableCell className="max-w-48 truncate font-mono text-xs text-muted-foreground @max-lg:hidden">{d.last_status_code ?? d.last_error ?? "—"}</TableCell>
                       <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground">{ago(d.created_at)}</TableCell>
                     </LinkRow>
                   );

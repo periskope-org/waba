@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { RegisterPin } from "@/components/console/register-pin";
 import { SALES_URL } from "@/lib/config";
@@ -270,20 +270,42 @@ export function ConnectFirstNumber() {
   );
 }
 
-/** "Add a number" above the numbers. At the workspace's limit it points to Enterprise instead. */
-export function AddNumber({ full }: { full?: boolean }) {
+/**
+ * "Add a number". `used` and `limit` are the server's number allowance (the same count that refuses a new
+ * signup with number_limit), so at the limit it explains that and offers Enterprise instead of opening Facebook.
+ */
+export function AddNumber({ used, limit, variant = "default" }: { used: number; limit: number; variant?: "default" | "outline" }) {
   const { choose, phase } = useConnect();
+  const [atLimit, setAtLimit] = useState(false);
   if (phase !== "idle") return <Busy phase={phase} />;
-  if (full)
-    return (
-      <Button size="sm" variant="outline" asChild>
-        <a href={SALES_URL}>Need more numbers? Enterprise</a>
-      </Button>
-    );
+  const full = used >= limit;
   return (
-    <Button size="sm" variant="outline" onClick={choose}>
-      <Plus />
-      Add a number
-    </Button>
+    <>
+      <Button variant={variant} onClick={() => (full ? setAtLimit(true) : choose())}>
+        <Plus />
+        Add a number
+      </Button>
+      <Dialog open={atLimit} onOpenChange={setAtLimit}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>You&rsquo;ve reached your number limit</DialogTitle>
+            <DialogDescription>
+              This workspace can connect {limit === 1 ? "1 number" : `${limit} numbers`}, and all of them are in use. To connect more, talk to us about an Enterprise
+              plan. Or disconnect a number you no longer use.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAtLimit(false)}>
+              Close
+            </Button>
+            <Button asChild>
+              <a href={SALES_URL} onClick={() => setAtLimit(false)}>
+                Contact us about Enterprise
+              </a>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

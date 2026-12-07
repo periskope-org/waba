@@ -24,6 +24,7 @@ export const SCOPE_LABEL = { all: "Everything you start", marketing: "Marketing 
 export function actorLabel(a: string | null) {
   if (!a) return "—";
   if (a === "customer") return "The person";
+  if (a === "system") return "waba.cloud";
   const [via, rest] = [a.slice(0, a.indexOf(":")), a.slice(a.indexOf(":") + 1)];
   if (via === "web") return rest;
   if (via === "api_key") return "API key";

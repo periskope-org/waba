@@ -20,7 +20,7 @@ export default async function McpPage() {
       <PageHeader title="MCP" description="Add waba.cloud to your AI app. You sign in once and approve what it can do." />
       <div className="space-y-10">
         <Section title="Server URL">
-          <CopyField value={a.mcp_url} className="max-w-xl" />
+          <CopyField value={a.mcp_url} />
           <p className="text-sm text-muted-foreground">
             Streamable HTTP with OAuth sign-in.{" "}
             <a href={DOCS_URL} target="_blank" rel="noopener" className="text-foreground underline underline-offset-4">

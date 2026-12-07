@@ -29,8 +29,8 @@ export default async function BroadcastsPage() {
               <TableRow>
                 <TableHead className="pl-4">Broadcast</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="max-md:hidden">Template</TableHead>
-                <TableHead className="max-sm:hidden">Progress</TableHead>
+                <TableHead className="@max-2xl:hidden">Template</TableHead>
+                <TableHead className="@max-lg:hidden">Progress</TableHead>
                 <TableHead className="pr-4 text-right">Created</TableHead>
               </TableRow>
             </TableHeader>
@@ -44,8 +44,8 @@ export default async function BroadcastsPage() {
                     <TableCell>
                       <StatusDot tone={tone}>{label}</StatusDot>
                     </TableCell>
-                    <TableCell className="max-w-48 truncate font-mono text-xs text-muted-foreground max-md:hidden">{b.template.name}</TableCell>
-                    <TableCell className="min-w-36 max-sm:hidden">
+                    <TableCell className="max-w-48 truncate font-mono text-xs text-muted-foreground @max-2xl:hidden">{b.template.name}</TableCell>
+                    <TableCell className="min-w-36 @max-lg:hidden">
                       <p className="text-xs text-muted-foreground tabular-nums">
                         {num(b.sent)} sent / {num(b.recipients)}
                       </p>
@@ -62,8 +62,8 @@ export default async function BroadcastsPage() {
         <EmptyState
           icon={Megaphone}
           title="No broadcasts yet"
-          description="Ask your agent to send a template to a list. It drafts the broadcast, shows you who gets it, and starts it when you say so."
-          action={<AskButton prompt="Send a WhatsApp template to a list of my customers as a broadcast." variant="outline">Ask agent to start one</AskButton>}
+          description="Ask the assistant to send a template to a list. It drafts the broadcast, shows you who gets it, and starts it when you say so."
+          action={<AskButton prompt="Send a WhatsApp template to a list of my customers as a broadcast." variant="outline">Start a broadcast</AskButton>}
         />
       )}
     </>

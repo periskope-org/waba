@@ -24,7 +24,7 @@ export default async function ActivityLogPage({ searchParams }: { searchParams: 
               <TableRow>
                 <TableHead className="pl-4">What</TableHead>
                 <TableHead>Who</TableHead>
-                <TableHead className="max-md:hidden">Target</TableHead>
+                <TableHead className="@max-2xl:hidden">Target</TableHead>
                 <TableHead className="pr-4 text-right">When</TableHead>
               </TableRow>
             </TableHeader>
@@ -33,16 +33,16 @@ export default async function ActivityLogPage({ searchParams }: { searchParams: 
                 const detail = a.detail && Object.keys(a.detail).length ? JSON.stringify(a.detail) : null;
                 return (
                   <TableRow key={a.id}>
-                    <TableCell className="max-w-72 pl-4">
-                      <p className="font-mono text-xs">{a.action}</p>
+                    <TableCell className="w-full max-w-0 pl-4">
+                      <p className="truncate font-mono text-xs" title={a.action}>{a.action}</p>
                       {detail && (
                         <p className="truncate text-xs text-muted-foreground" title={detail}>
                           {detail}
                         </p>
                       )}
                     </TableCell>
-                    <TableCell className="max-w-48 truncate">{a.actor_label}</TableCell>
-                    <TableCell className="max-w-48 truncate font-mono text-xs text-muted-foreground max-md:hidden">{a.target ?? ""}</TableCell>
+                    <TableCell className="max-w-40 truncate" title={a.actor_label}>{a.actor_label}</TableCell>
+                    <TableCell className="max-w-48 truncate font-mono text-xs text-muted-foreground @max-2xl:hidden">{a.target ?? ""}</TableCell>
                     <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground" title={dateTime(a.created_at)}>
                       {ago(a.created_at)}
                     </TableCell>

@@ -54,8 +54,8 @@ export function EndpointsTable({ endpoints, canManage }: { endpoints: Endpoint[]
             <TableRow>
               <TableHead className="pl-4">Endpoint</TableHead>
               <TableHead>Health</TableHead>
-              <TableHead className="max-sm:hidden">Events</TableHead>
-              <TableHead className="max-md:hidden">Last success</TableHead>
+              <TableHead className="@max-lg:hidden">Events</TableHead>
+              <TableHead className="@max-2xl:hidden">Last success</TableHead>
               <TableHead className="w-12 pr-4" />
             </TableRow>
           </TableHeader>
@@ -76,10 +76,10 @@ export function EndpointsTable({ endpoints, canManage }: { endpoints: Endpoint[]
                   <TableCell>
                     <StatusDot tone={tone}>{label}</StatusDot>
                   </TableCell>
-                  <TableCell className="max-sm:hidden" title={ep.event_types.join(", ")}>
+                  <TableCell className="@max-lg:hidden" title={ep.event_types.join(", ")}>
                     {ep.event_types.length ? `${ep.event_types.length} type${ep.event_types.length === 1 ? "" : "s"}` : "All"}
                   </TableCell>
-                  <TableCell className="text-muted-foreground max-md:hidden">{ep.last_success_at ? ago(ep.last_success_at) : "Never"}</TableCell>
+                  <TableCell className="text-muted-foreground @max-2xl:hidden">{ep.last_success_at ? ago(ep.last_success_at) : "None yet"}</TableCell>
                   <TableCell className="pr-4 text-right">
                     <RowMenu label={`Actions for ${ep.host}`}>
                       <DropdownMenuItem asChild>

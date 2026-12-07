@@ -179,7 +179,7 @@ function RecipientsTable({ rows, reasons, footer }: { rows: Recipient[]; reasons
           <TableRow>
             <TableHead className="pl-4">Number</TableHead>
             <TableHead>Status</TableHead>
-            {reasons ? <TableHead className="pr-4">Reason</TableHead> : <TableHead className="max-sm:hidden">Batch</TableHead>}
+            {reasons ? <TableHead className="pr-4">Reason</TableHead> : <TableHead className="@max-lg:hidden">Batch</TableHead>}
             {!reasons && <TableHead className="pr-4 text-right">Sent</TableHead>}
           </TableRow>
         </TableHeader>
@@ -201,7 +201,7 @@ function RecipientsTable({ rows, reasons, footer }: { rows: Recipient[]; reasons
                   </TableCell>
                 ) : (
                   <>
-                    <TableCell className="text-muted-foreground capitalize max-sm:hidden">{r.batch ?? "—"}</TableCell>
+                    <TableCell className="text-muted-foreground capitalize @max-lg:hidden">{r.batch ?? "—"}</TableCell>
                     <TableCell className="pr-4 text-right whitespace-nowrap text-muted-foreground">{ago(r.sent_at)}</TableCell>
                   </>
                 )}

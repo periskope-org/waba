@@ -12,6 +12,42 @@ export const ROLES: Role[] = ["owner", "admin", "member"];
 export const normEmail = (e: string) => e.trim().toLowerCase();
 export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
+/**
+ * Free and personal email providers. A signup from one of these says nothing about the business, so the
+ * workspace isn't named after the domain ("gmail.com") and the console shows "waba.cloud" instead.
+ */
+const PERSONAL_EMAIL_DOMAINS = new Set([
+  "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.co.uk", "live.com", "msn.com", "yahoo.com", "yahoo.co.uk", "yahoo.co.in",
+  "ymail.com", "rocketmail.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "protonmail.ch", "pm.me",
+  "zoho.com", "zohomail.com", "gmx.com", "gmx.net", "gmx.de", "web.de", "mail.com", "yandex.com", "yandex.ru", "mail.ru", "qq.com",
+  "163.com", "126.com", "rediffmail.com", "fastmail.com", "hey.com", "tutanota.com", "tuta.io",
+]);
+
+/** True for a free or personal email provider's domain (gmail.com, outlook.com, proton.me, …). */
+export const isPersonalEmailDomain = (domain: string) => PERSONAL_EMAIL_DOMAINS.has(domain.trim().toLowerCase());
+
+/**
+ * The name a new workspace gets when the signup didn't give one: the company's email domain, or for a
+ * personal address (gmail.com and the like) "<local part>'s workspace", so it's never named "gmail.com".
+ */
+export function defaultWorkspaceName(email: string) {
+  const [local = "", domain = ""] = normEmail(email).split("@");
+  if (!domain) return email;
+  if (!isPersonalEmailDomain(domain)) return domain;
+  return `${local.split("+")[0] || local}'s workspace`;
+}
+
+/**
+ * Whether a workspace still has the name it was given automatically for a personal email signup, either
+ * today's ("sam's workspace") or the older one ("gmail.com"). The console shows "waba.cloud" for those.
+ */
+export function hasPersonalDefaultName(name: string, ownerEmail: string | null | undefined) {
+  if (isPersonalEmailDomain(name)) return true;
+  if (!ownerEmail) return false;
+  const domain = normEmail(ownerEmail).split("@")[1] ?? "";
+  return isPersonalEmailDomain(domain) && name === defaultWorkspaceName(ownerEmail);
+}
+
 /** The user with this email, created if needed (invites and first sign-in create users). */
 export async function userFor(ctx: Ctx, rawEmail: string, opts: { create?: boolean; name?: string } = {}) {
   const email = normEmail(rawEmail);
@@ -77,7 +113,7 @@ export async function resolveWorkspace(ctx: Ctx, rawEmail: string, opts: { name?
   if (ctx.cfg.SIGNUP_MODE === "invite" && !opts.invite) {
     throw new AppError("invite_required", "New workspaces need an invite code.", "Start again with the invite code.", 403);
   }
-  const name = opts.name?.trim() || email.split("@")[1] || email;
+  const name = opts.name?.trim() || defaultWorkspaceName(email);
   const account = await ctx.db.transaction(async (tx) => {
     const [a] = await tx.insert(workspaces).values({ id: newId("ws"), name, createdBy: `user:${user.id}` }).returning();
     await tx.insert(workspaceMembers).values({ id: newId("mem"), workspaceId: a!.id, userId: user.id, role: "owner", joinedAt: ctx.now() });

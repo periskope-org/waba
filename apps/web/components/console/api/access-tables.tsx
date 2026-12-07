@@ -2,6 +2,7 @@
 
 import { ConfirmDialog } from "@/components/console/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { Ban, Unplug } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ago } from "@/lib/format";
 import { mutate } from "@/lib/mutate";
@@ -20,27 +21,28 @@ export function KeysTable({ keys, canManage }: { keys: ApiKey[]; canManage: bool
           <TableHeader>
             <TableRow>
               <TableHead className="pl-4">Name</TableHead>
-              <TableHead>Key</TableHead>
-              <TableHead className="max-sm:hidden">Access</TableHead>
-              <TableHead className="max-md:hidden">Last used</TableHead>
-              {canManage && <TableHead className="pr-4" />}
+              <TableHead className="@max-lg:hidden">Key</TableHead>
+              <TableHead className="@max-lg:hidden">Access</TableHead>
+              <TableHead className="@max-2xl:hidden">Last used</TableHead>
+              {canManage && <TableHead className="w-px pr-4"><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {keys.map((k) => (
-              <TableRow key={k.id}>
+              <TableRow key={k.id} className="[&>td]:align-middle">
                 <TableCell className="pl-4">
                   <p className="font-medium">{k.name}</p>
                   <p className="text-xs text-muted-foreground">Created {ago(k.created_at)}</p>
                 </TableCell>
-                <TableCell className="font-mono text-xs">{k.prefix}…</TableCell>
-                <TableCell className="max-w-64 truncate text-muted-foreground max-sm:hidden" title={k.scopes.join(", ")}>
+                <TableCell className="font-mono text-[12.5px] @max-lg:hidden">{k.prefix}…</TableCell>
+                <TableCell className="max-w-64 truncate text-muted-foreground @max-lg:hidden" title={k.scopes.join(", ")}>
                   {k.full_access ? "Full access" : k.scopes.join(", ")}
                 </TableCell>
-                <TableCell className="text-muted-foreground max-md:hidden">{k.last_used_at ? ago(k.last_used_at) : "Never"}</TableCell>
+                <TableCell className="text-muted-foreground @max-2xl:hidden">{k.last_used_at ? ago(k.last_used_at) : "Not used yet"}</TableCell>
                 {canManage && (
                   <TableCell className="pr-4 text-right">
-                    <Button variant="ghost" size="sm" onClick={() => setRevoking(k)}>
+                    <Button variant="destructive" size="sm" onClick={() => setRevoking(k)} aria-label={`Revoke the key “${k.name}”`}>
+                      <Ban />
                       Revoke
                     </Button>
                   </TableCell>
@@ -54,7 +56,12 @@ export function KeysTable({ keys, canManage }: { keys: ApiKey[]; canManage: bool
         open={!!revoking}
         onOpenChange={(o) => !o && setRevoking(null)}
         title={`Revoke “${revoking?.name}”?`}
-        description="Anything using this key stops working right away. This can't be undone."
+        description={
+          <>
+            Anything using <span className="font-mono text-foreground">{revoking?.prefix}…</span> stops working right away. This can&rsquo;t be undone: you&rsquo;d
+            create a new key instead.
+          </>
+        }
         confirmLabel="Revoke key"
         onConfirm={async () => {
           await mutate("POST", `/api-keys/${revoking!.id}/revoke`);
@@ -76,22 +83,23 @@ export function AppsTable({ apps, canManage }: { apps: ConnectedApp[]; canManage
           <TableHeader>
             <TableRow>
               <TableHead className="pl-4">App</TableHead>
-              <TableHead className="max-sm:hidden">Access</TableHead>
+              <TableHead className="@max-lg:hidden">Access</TableHead>
               <TableHead>Approved</TableHead>
-              {canManage && <TableHead className="w-12 pr-4" />}
+              {canManage && <TableHead className="w-px pr-4"><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {apps.map((a) => (
-              <TableRow key={a.client_id}>
+              <TableRow key={a.client_id} className="[&>td]:align-middle">
                 <TableCell className="pl-4 font-medium">{a.name}</TableCell>
-                <TableCell className="max-w-64 truncate text-muted-foreground max-sm:hidden" title={a.scopes.join(", ")}>
+                <TableCell className="max-w-64 truncate text-muted-foreground @max-lg:hidden" title={a.scopes.join(", ")}>
                   {a.scopes.join(", ") || "—"}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{ago(a.last_authorized_at)}</TableCell>
                 {canManage && (
                   <TableCell className="pr-4 text-right">
-                    <Button variant="ghost" size="sm" onClick={() => setRevoking(a)}>
+                    <Button variant="destructive" size="sm" onClick={() => setRevoking(a)} aria-label={`Disconnect ${a.name}`}>
+                      <Unplug />
                       Disconnect
                     </Button>
                   </TableCell>

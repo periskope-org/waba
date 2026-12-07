@@ -5,7 +5,7 @@ import { buildApp } from "../src/http/app.js";
 import { schema } from "../src/db/client.js";
 import { logRequest, maskBody } from "../src/core/requestlog.js";
 import { runRetention } from "../src/core/retention.js";
-import { membershipsFor } from "../src/core/team.js";
+import { defaultWorkspaceName, hasPersonalDefaultName, membershipsFor } from "../src/core/team.js";
 import * as bc from "../src/core/broadcasts.js";
 import { eq } from "drizzle-orm";
 
@@ -48,6 +48,19 @@ describe("console sign-in", () => {
     const me = await (await owner.get("/me")).json();
     expect(me.user).toMatchObject({ email: "founder@shop.test", role: "owner" });
     expect((await (await fetch(base + "/login/state.json", { headers: { cookie: owner.cookie } })).json()).signed_in).toBe(true);
+    expect(me.workspace).toMatchObject({ name: "shop.test", personal: false });
+  });
+
+  it("doesn't name a personal email's workspace after the provider", async () => {
+    const u = await signIn("sam.rivera+waba@gmail.com");
+    const me = await (await u.get("/me")).json();
+    expect(me.workspace).toMatchObject({ name: "sam.rivera's workspace", personal: true });
+    expect(defaultWorkspaceName("pat@Outlook.com")).toBe("pat's workspace");
+    expect(defaultWorkspaceName("ana@acme.io")).toBe("acme.io");
+    // Workspaces made before this change were named "gmail.com"; a rename makes it the workspace's own name.
+    expect(hasPersonalDefaultName("gmail.com", "sam@gmail.com")).toBe(true);
+    expect(hasPersonalDefaultName("Sam's Bakery", "sam@gmail.com")).toBe(false);
+    expect(hasPersonalDefaultName("acme.io", "ana@acme.io")).toBe(false);
   });
 
   it("sends Google sign-in back to /login when Google isn't configured", async () => {

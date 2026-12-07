@@ -3,18 +3,19 @@ import { PageHeader } from "@/components/console/page-header";
 import { Section } from "@/components/console/section";
 import { MembersTable } from "@/components/console/team/members-table";
 import { api } from "@/lib/api";
-import type { Me, Team } from "@/lib/types";
+import type { Team } from "@/lib/types";
 
 export const metadata = { title: "Team" };
 
 export default async function TeamPage() {
-  const [t, me] = await Promise.all([api<Team>("/team", { next: "/app/team" }), api<Me>("/me")]);
+  const t = await api<Team>("/team", { next: "/app/team" });
   const pending = t.members.filter((m) => m.pending).length;
+  const joined = t.members.length - pending;
   return (
     <>
       <PageHeader
         title="Team"
-        description={`${t.members.length} ${t.members.length === 1 ? "person" : "people"} in ${me.workspace.name}${pending ? ` · ${pending} invite${pending === 1 ? "" : "s"} pending` : ""}`}
+        description={`${joined} ${joined === 1 ? "member" : "members"}${pending ? ` · ${pending} invite${pending === 1 ? "" : "s"} pending` : ""}`}
         action={t.can_manage ? <AskButton prompt="Invite a new team member">Invite member</AskButton> : undefined}
       />
       <div className="space-y-10">
