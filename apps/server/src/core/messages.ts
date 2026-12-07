@@ -5,7 +5,7 @@ import { apiOrigin } from "../config.js";
 import { newId } from "../lib/ids.js";
 import { checkSend } from "./safety.js";
 import { AppError } from "../lib/errors.js";
-import { MetaApiError } from "../meta/graph.js";
+import { MetaApiError, metaHint } from "../meta/graph.js";
 import { defaultPhone, phoneFor } from "./waba.js";
 import { findTemplate } from "./templates.js";
 import { audit, actorLabel } from "./access.js";
@@ -144,10 +144,12 @@ async function publicMessages(ctx: Ctx, rows: MessageRow[]) {
     content: m.payload,
     ...(m.contentPurgedAt ? { content_removed_at: m.contentPurgedAt.toISOString() } : {}),
     error: m.error,
+    ...(m.status === "failed" ? { error_hint: metaHint((m.error as { errors?: { code?: number }[] } | null)?.errors?.[0]?.code) ?? null } : {}),
     pricing: m.pricing,
     sent_at: m.sentAt?.toISOString() ?? null,
     delivered_at: m.deliveredAt?.toISOString() ?? null,
     read_at: m.readAt?.toISOString() ?? null,
+    failed_at: m.failedAt?.toISOString() ?? null,
     created_at: m.createdAt.toISOString(),
     updated_at: m.updatedAt.toISOString(),
   }));

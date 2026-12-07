@@ -141,6 +141,8 @@ describe("automatic restrictions", () => {
     await processMetaPayload(t.ctx, statusFailed(sent[0]!.wamid!, to[0]!, 131049));
     expect(Object.keys((await safety.safetySummary(t.ctx, actor.workspaceId)).restrictions)).toEqual([]); // 25%: at the line
     await processMetaPayload(t.ctx, statusFailed(sent[1]!.wamid!, to[1]!, 131026));
+    const failed = await msg.getMessage(t.ctx, actor.workspaceId, sent[1]!.wamid!);
+    expect(failed).toMatchObject({ status: "failed", failed_at: expect.any(String), error_hint: expect.stringMatching(/undeliverable/i) });
 
     const s = await safety.safetySummary(t.ctx, actor.workspaceId);
     expect(s.restrictions.marketing?.reason).toMatch(/50% of the 4 people/);
