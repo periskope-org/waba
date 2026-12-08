@@ -3,7 +3,7 @@ import { loadConfig, type Config } from "./config.js";
 import { openDb } from "./db/client.js";
 import { Graph } from "./meta/graph.js";
 import { Sealer } from "./lib/crypto.js";
-import { GmailMailer, LogMailer, ResendMailer, type Mailer } from "./lib/mailer.js";
+import { GmailMailer, LogMailer, AutoSendMailer, ResendMailer, type Mailer } from "./lib/mailer.js";
 import { missingMetaConfig } from "./config.js";
 import type { Ctx } from "./context.js";
 
@@ -35,6 +35,7 @@ export async function bootstrap(cfg: Config = loadConfig()) {
 }
 
 function makeMailer(cfg: Config, log: pino.Logger): Mailer {
+  if (cfg.EMAIL_PROVIDER === "autosend") return new AutoSendMailer({ apiKey: cfg.AUTOSEND_API_KEY!, from: cfg.EMAIL_FROM, replyTo: cfg.EMAIL_REPLY_TO });
   if (cfg.EMAIL_PROVIDER === "resend") return new ResendMailer(cfg.RESEND_API_KEY ?? "", cfg.EMAIL_FROM);
   if (cfg.EMAIL_PROVIDER === "gmail") {
     let oauth: { clientId: string; clientSecret: string; refreshToken: string } | undefined;

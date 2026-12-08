@@ -215,6 +215,7 @@ resource "google_secret_manager_secret_iam_member" "runtime" {
     { for k, s in google_secret_manager_secret.google_oauth : k => s.id },
     { for k, s in data.google_secret_manager_secret.support_mail : k => s.id },
     { "meta-app-secret" = google_secret_manager_secret.meta_app_secret.id },
+    var.email_provider == "autosend" ? { "autosend-api-key" = "projects/${var.project_id}/secrets/autosend-api-key" } : {},
   )
   secret_id = each.value
   role      = "roles/secretmanager.secretAccessor"
