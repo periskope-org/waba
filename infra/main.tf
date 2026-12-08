@@ -202,10 +202,18 @@ import {
   id       = "projects/${var.project_id}/secrets/${each.key}"
 }
 
+# support@waba.cloud's own Gmail OAuth client and refresh token (created by ops/support-mail/signin.mjs). Sign-in
+# codes are sent with these: domain-wide delegation stopped covering support@ when it became its own account.
+data "google_secret_manager_secret" "support_mail" {
+  for_each  = toset(["support-oauth-client", "support-gmail-token"])
+  secret_id = each.key
+}
+
 resource "google_secret_manager_secret_iam_member" "runtime" {
   for_each = merge(
     { for k, s in google_secret_manager_secret.generated : k => s.id },
     { for k, s in google_secret_manager_secret.google_oauth : k => s.id },
+    { for k, s in data.google_secret_manager_secret.support_mail : k => s.id },
     { "meta-app-secret" = google_secret_manager_secret.meta_app_secret.id },
   )
   secret_id = each.value

@@ -26,6 +26,8 @@ locals {
     DATABASE_URL              = "database-url"
     ENCRYPTION_KEY            = "encryption-key"
     META_WEBHOOK_VERIFY_TOKEN = "meta-webhook-verify"
+    GMAIL_OAUTH_CLIENT        = "support-oauth-client"
+    GMAIL_OAUTH_TOKEN         = "support-gmail-token"
   }
   services = {
     api = {

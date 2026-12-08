@@ -37,7 +37,13 @@ export async function bootstrap(cfg: Config = loadConfig()) {
 function makeMailer(cfg: Config, log: pino.Logger): Mailer {
   if (cfg.EMAIL_PROVIDER === "resend") return new ResendMailer(cfg.RESEND_API_KEY ?? "", cfg.EMAIL_FROM);
   if (cfg.EMAIL_PROVIDER === "gmail") {
-    return new GmailMailer({ sender: cfg.GMAIL_SENDER!, from: cfg.EMAIL_FROM, replyTo: cfg.EMAIL_REPLY_TO, serviceAccount: cfg.GOOGLE_SERVICE_ACCOUNT });
+    let oauth: { clientId: string; clientSecret: string; refreshToken: string } | undefined;
+    if (cfg.GMAIL_OAUTH_CLIENT && cfg.GMAIL_OAUTH_TOKEN) {
+      const c = JSON.parse(cfg.GMAIL_OAUTH_CLIENT) as { client_id: string; client_secret: string };
+      const t = JSON.parse(cfg.GMAIL_OAUTH_TOKEN) as { refresh_token: string };
+      oauth = { clientId: c.client_id, clientSecret: c.client_secret, refreshToken: t.refresh_token };
+    }
+    return new GmailMailer({ sender: cfg.GMAIL_SENDER!, from: cfg.EMAIL_FROM, replyTo: cfg.EMAIL_REPLY_TO, serviceAccount: cfg.GOOGLE_SERVICE_ACCOUNT, oauth });
   }
   return new LogMailer((m) => log.info(m));
 }

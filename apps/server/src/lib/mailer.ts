@@ -32,7 +32,15 @@ export class ResendMailer implements Mailer {
 export class GmailMailer implements Mailer {
   private token?: { value: string; exp: number };
   constructor(
-    private o: { sender: string; from: string; replyTo?: string; serviceAccount?: string; fetch?: typeof fetch },
+    private o: {
+      sender: string;
+      from: string;
+      replyTo?: string;
+      serviceAccount?: string;
+      /** OAuth refresh token for the sender's own mailbox. When set, used instead of domain-wide delegation. */
+      oauth?: { clientId: string; clientSecret: string; refreshToken: string };
+      fetch?: typeof fetch;
+    },
   ) {}
 
   private get f() {
@@ -47,6 +55,18 @@ export class GmailMailer implements Mailer {
 
   private async accessToken(): Promise<string> {
     if (this.token && this.token.exp > Date.now() + 60_000) return this.token.value;
+    if (this.o.oauth) {
+      const { clientId, clientSecret, refreshToken } = this.o.oauth;
+      const r = await this.f("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "refresh_token", client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken }),
+      });
+      if (!r.ok) throw new Error(`Gmail OAuth refresh failed: ${r.status} ${await r.text()}`);
+      const t = (await r.json()) as { access_token: string; expires_in: number };
+      this.token = { value: t.access_token, exp: Date.now() + t.expires_in * 1000 };
+      return t.access_token;
+    }
     const sa = this.o.serviceAccount || (await (await this.metadata("instance/service-accounts/default/email")).text());
     const own = (await (await this.metadata("instance/service-accounts/default/token")).json()) as { access_token: string };
     const now = Math.floor(Date.now() / 1000);
