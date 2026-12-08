@@ -58,8 +58,10 @@ export function mountAuth(app: Express, ctx: Ctx) {
 
   // ── JSON sign-in for the website's sign-in form. Same-origin only (x-forwarded-host counts, so the
   // Next app can proxy these).
-  const jsonErr = (res: Response, e: unknown) =>
-    res.status(e instanceof AppError ? e.status : 500).json({ error: e instanceof AppError ? e.toJSON() : { code: "internal_error", message: "Something went wrong. Try again." } });
+  const jsonErr = (res: Response, e: unknown) => {
+    if (!(e instanceof AppError)) ctx.log.error({ err: e, path: res.req?.path }, "sign-in request failed");
+    return res.status(e instanceof AppError ? e.status : 500).json({ error: e instanceof AppError ? e.toJSON() : { code: "internal_error", message: "Something went wrong. Try again." } });
+  };
   app.get("/login/state.json", async (req, res) => {
     res.set("cache-control", "no-store");
     const u = await sessions.userFromToken(ctx, cookies(req)[COOKIE]);
