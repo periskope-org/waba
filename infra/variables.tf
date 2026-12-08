@@ -101,7 +101,7 @@ variable "alert_channel_ids" {
 variable "email_provider" {
   description = "How sign-in codes are sent: gmail (support@'s OAuth token) or autosend. Before autosend: add the autosend-api-key secret and verify autosend_from's domain in AutoSend."
   type        = string
-  default     = "gmail"
+  default     = "autosend"
   validation {
     condition     = contains(["gmail", "autosend"], var.email_provider)
     error_message = "email_provider must be gmail or autosend."
