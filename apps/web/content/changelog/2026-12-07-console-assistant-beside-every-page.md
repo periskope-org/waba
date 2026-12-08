@@ -4,7 +4,7 @@ date: 2026-12-07
 type: changed
 links:
   - title: Console
-    url: /console
+    url: /app
 ---
 
 The console's assistant now stays open beside every page on screens 1100px and wider. You can hide it from its header, and the console remembers your choice in that browser. On smaller screens it opens from the header.
