@@ -124,6 +124,24 @@ describe("site", () => {
 });
 
 describe("GmailMailer", () => {
+  it("uses the mailbox's own OAuth refresh token when given one, without delegation", async () => {
+    const calls: { url: string; body: string }[] = [];
+    const fake = (async (url: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body ?? "") });
+      if (String(url).includes("oauth2.googleapis.com")) return Response.json({ access_token: "mine", expires_in: 3600 });
+      return Response.json({ id: "m1" });
+    }) as typeof fetch;
+    const m = new GmailMailer({ sender: "support@waba.cloud", from: "waba.cloud <support@waba.cloud>", oauth: { clientId: "cid", clientSecret: "cs", refreshToken: "rt" }, fetch: fake });
+    await m.send("a@b.com", "Code", "123");
+    await m.send("c@d.com", "Code", "456");
+    expect(calls.some((c) => c.url.includes("metadata.google.internal") || c.url.includes(":signJwt"))).toBe(false);
+    const tok = calls.filter((c) => c.url.includes("oauth2.googleapis.com"));
+    expect(tok).toHaveLength(1); // cached
+    expect(new URLSearchParams(tok[0]!.body).get("grant_type")).toBe("refresh_token");
+    expect(new URLSearchParams(tok[0]!.body).get("refresh_token")).toBe("rt");
+    expect(calls.filter((c) => c.url.endsWith("/messages/send"))).toHaveLength(2);
+  });
+
   it("signs a delegation JWT with IAM, then sends a sanitized message", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const fake = (async (url: string | URL, init?: RequestInit) => {

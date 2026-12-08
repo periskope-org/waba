@@ -45,6 +45,10 @@ const Env = z.object({
   GMAIL_SENDER: z.string().optional(),
   /** gmail: the service account with domain-wide delegation. Defaults to the runtime service account. */
   GOOGLE_SERVICE_ACCOUNT: z.string().optional(),
+  /** gmail: instead of delegation, an OAuth client ({client_id, client_secret}) and a token ({refresh_token}) for
+   * the sender's own mailbox, as JSON (the Secret Manager secrets support-oauth-client and support-gmail-token). */
+  GMAIL_OAUTH_CLIENT: z.string().optional(),
+  GMAIL_OAUTH_TOKEN: z.string().optional(),
   /** Reply-To on every email; the support inbox. */
   EMAIL_REPLY_TO: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
