@@ -149,7 +149,7 @@ describe("blog and changelog content", () => {
     expect(log.headers.get("content-type")).toMatch(/text\/markdown/);
     const text = await log.text();
     expect(text.startsWith("# Changelog")).toBe(true);
-    const at = c.changelog.map((e) => text.indexOf(`/changelog#${e.slug}`));
+    const at = c.changelog.map((e) => text.indexOf(`/changelog#${e.slug}\n`));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(text).toContain("## December 2026");
