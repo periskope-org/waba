@@ -111,5 +111,5 @@ variable "email_provider" {
 variable "autosend_from" {
   description = "Sender address for AutoSend; its domain must be verified in AutoSend."
   type        = string
-  default     = "hello@mail.waba.cloud"
+  default     = "support@waba.cloud"
 }
