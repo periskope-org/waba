@@ -110,6 +110,14 @@ resource "google_compute_url_map" "https" {
     hosts        = [var.site_domain]
     path_matcher = "site"
   }
+  host_rule {
+    hosts        = [var.admin_domain]
+    path_matcher = "admin"
+  }
+  path_matcher {
+    name            = "admin"
+    default_service = google_compute_backend_service.admin.id
+  }
   path_matcher {
     name            = "main"
     default_service = google_compute_backend_service.svc["api"].id
@@ -142,7 +150,7 @@ resource "google_compute_managed_ssl_certificate" "certs" {
 resource "google_compute_target_https_proxy" "https" {
   name             = "waba-https"
   url_map          = google_compute_url_map.https.id
-  ssl_certificates = [google_compute_managed_ssl_certificate.certs.id]
+  ssl_certificates = [google_compute_managed_ssl_certificate.certs.id, google_compute_managed_ssl_certificate.admin.id]
 }
 
 resource "google_compute_global_forwarding_rule" "https" {
