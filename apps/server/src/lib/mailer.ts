@@ -23,6 +23,31 @@ export class ResendMailer implements Mailer {
   }
 }
 
+/** AutoSend (https://docs.autosend.com/api-reference/mails/send). `from` must be on a domain verified in AutoSend. */
+export class AutoSendMailer implements Mailer {
+  constructor(private o: { apiKey: string; from: string; replyTo?: string; fetch?: typeof fetch }) {}
+  async send(to: string, subject: string, text: string) {
+    const addr = (s: string) => {
+      const m = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(s);
+      return m ? { email: m[2]!.trim(), ...(m[1] ? { name: m[1].replace(/^"|"$/g, "") } : {}) } : { email: s.trim() };
+    };
+    const clean = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
+    const res = await (this.o.fetch ?? fetch)("https://api.autosend.com/v1/mails/send", {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.o.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        from: addr(clean(this.o.from)),
+        to: { email: clean(to) },
+        ...(this.o.replyTo ? { replyTo: addr(clean(this.o.replyTo)) } : {}),
+        subject: clean(subject),
+        text,
+      }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { success?: boolean };
+    if (!res.ok || body.success === false) throw new Error(`AutoSend send failed: ${res.status} ${JSON.stringify(body).slice(0, 300)}`);
+  }
+}
+
 /**
  * Sends through Gmail as a Google Workspace user, using domain-wide delegation. On Cloud Run there
  * is no key file: the runtime service account signs the delegation JWT with the IAM Credentials API

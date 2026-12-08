@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { Server } from "node:http";
 import { makeCtx } from "./helpers.js";
 import { buildApp, buildEventsApp } from "../src/http/app.js";
-import { GmailMailer } from "../src/lib/mailer.js";
+import { AutoSendMailer, GmailMailer } from "../src/lib/mailer.js";
 
 let t: Awaited<ReturnType<typeof makeCtx>>;
 let server: Server;
@@ -120,6 +120,30 @@ describe("site", () => {
     expect((await fetch(b + "/mcp", { method: "POST" })).status).toBe(404);
     expect((await fetch(b + "/webhooks/meta", { method: "POST", body: "{}" })).status).toBe(401);
     await new Promise<void>((r) => s.close(() => r()));
+  });
+});
+
+describe("AutoSendMailer", () => {
+  it("posts from/to/replyTo as objects and plain text, stripping header injection", async () => {
+    let req: { url: string; init?: RequestInit } | undefined;
+    const fake = (async (url: string | URL, init?: RequestInit) => {
+      req = { url: String(url), init };
+      return Response.json({ success: true, data: { emailId: "e1" } });
+    }) as typeof fetch;
+    const m = new AutoSendMailer({ apiKey: "k", from: "waba.cloud <hello@mail.waba.cloud>", replyTo: "support@waba.cloud", fetch: fake });
+    await m.send("a@b.com\r\nBcc: x@y.com", "Code: 1\r\nX: 2", "Your code is 1");
+    expect(req!.url).toBe("https://api.autosend.com/v1/mails/send");
+    expect((req!.init!.headers as Record<string, string>).authorization).toBe("Bearer k");
+    const b = JSON.parse(String(req!.init!.body));
+    expect(b.from).toEqual({ email: "hello@mail.waba.cloud", name: "waba.cloud" });
+    expect(b.replyTo).toEqual({ email: "support@waba.cloud" });
+    expect(b.to).toEqual({ email: "a@b.com Bcc: x@y.com" });
+    expect(b.subject).toBe("Code: 1 X: 2");
+    expect(b.text).toBe("Your code is 1");
+  });
+  it("throws when AutoSend rejects the send", async () => {
+    const fake = (async () => Response.json({ success: false, error: "domain not verified" }, { status: 400 })) as unknown as typeof fetch;
+    await expect(new AutoSendMailer({ apiKey: "k", from: "a@b.com", fetch: fake }).send("c@d.com", "s", "t")).rejects.toThrow(/AutoSend send failed: 400/);
   });
 });
 

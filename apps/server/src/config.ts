@@ -40,7 +40,7 @@ const Env = z.object({
   META_WEBHOOK_VERIFY_TOKEN: z.string().default(""),
 
   /** Email delivery for signup / login codes. "log" prints codes to the server log (dev only). */
-  EMAIL_PROVIDER: z.enum(["log", "resend", "gmail"]).default("log"),
+  EMAIL_PROVIDER: z.enum(["log", "resend", "gmail", "autosend"]).default("log"),
   /** gmail: the Google Workspace user mail is sent as (the service account impersonates it via domain-wide delegation). */
   GMAIL_SENDER: z.string().optional(),
   /** gmail: the service account with domain-wide delegation. Defaults to the runtime service account. */
@@ -52,6 +52,8 @@ const Env = z.object({
   /** Reply-To on every email; the support inbox. */
   EMAIL_REPLY_TO: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
+  /** autosend: API key (Secret Manager: autosend-api-key). EMAIL_FROM must be on a domain verified in AutoSend. */
+  AUTOSEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default("waba.cloud <no-reply@waba.cloud>"),
 
   /** "Continue with Google" on the console sign-in page. Off when unset. Redirect URI: <site>/login/google/callback. */
@@ -123,6 +125,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!cfg.DATABASE_URL) throw new Error("Missing required production config: DATABASE_URL");
     if (!cfg.PUBLIC_URL.startsWith("https://")) throw new Error("PUBLIC_URL must be https in production");
     if (cfg.PUBLIC_API_URL && !cfg.PUBLIC_API_URL.startsWith("https://")) throw new Error("PUBLIC_API_URL must be https in production");
+    if (cfg.EMAIL_PROVIDER === "autosend" && !cfg.AUTOSEND_API_KEY) throw new Error("EMAIL_PROVIDER=autosend needs AUTOSEND_API_KEY");
     if (cfg.EMAIL_PROVIDER === "gmail" && !cfg.GMAIL_SENDER) throw new Error("EMAIL_PROVIDER=gmail needs GMAIL_SENDER");
     if (cfg.EMAIL_PROVIDER === "log") throw new Error("EMAIL_PROVIDER=log is not allowed in production");
     if (cfg.ADMIN_TOKEN && cfg.ADMIN_TOKEN.length < 32) throw new Error("ADMIN_TOKEN must be at least 32 characters");

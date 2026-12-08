@@ -97,3 +97,19 @@ variable "alert_channel_ids" {
   # Slack #waba-cloud-alerts (hashlabs workspace), connected 2026-12-06.
   default = ["projects/waba-cloud-prod/notificationChannels/4310461243162826585"]
 }
+
+variable "email_provider" {
+  description = "How sign-in codes are sent: gmail (support@'s OAuth token) or autosend. Before autosend: add the autosend-api-key secret and verify autosend_from's domain in AutoSend."
+  type        = string
+  default     = "gmail"
+  validation {
+    condition     = contains(["gmail", "autosend"], var.email_provider)
+    error_message = "email_provider must be gmail or autosend."
+  }
+}
+
+variable "autosend_from" {
+  description = "Sender address for AutoSend; its domain must be verified in AutoSend."
+  type        = string
+  default     = "hello@mail.waba.cloud"
+}

@@ -10,10 +10,10 @@ locals {
     META_ES_CONFIG_ID      = var.meta_es_config_id
     META_ES_COEX_CONFIG_ID = var.meta_es_coex_config_id
     META_COEX_ENABLED      = tostring(var.meta_coex_enabled)
-    EMAIL_PROVIDER         = "gmail"
+    EMAIL_PROVIDER         = var.email_provider
     GMAIL_SENDER           = var.support_email
     GOOGLE_SERVICE_ACCOUNT = google_service_account.runtime.email
-    EMAIL_FROM             = "waba.cloud <${var.support_email}>"
+    EMAIL_FROM             = var.email_provider == "autosend" ? "waba.cloud <${var.autosend_from}>" : "waba.cloud <${var.support_email}>"
     EMAIL_REPLY_TO         = var.support_email
     OPERATOR_EMAIL         = var.support_email
     SIGNUP_MODE            = var.signup_mode
@@ -87,7 +87,7 @@ resource "google_cloud_run_v2_service" "svc" {
         }
       }
       dynamic "env" {
-        for_each = merge(local.secret_env, each.value.extra_secrets, var.meta_app_secret_ready ? { META_APP_SECRET = "meta-app-secret" } : {})
+        for_each = merge(local.secret_env, each.value.extra_secrets, var.meta_app_secret_ready ? { META_APP_SECRET = "meta-app-secret" } : {}, var.email_provider == "autosend" ? { AUTOSEND_API_KEY = "autosend-api-key" } : {})
         content {
           name = env.key
           value_source {
