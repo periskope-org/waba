@@ -45,9 +45,12 @@ async function pendingFor(db: Db): Promise<string[]> {
 }
 
 /** Postgres when DATABASE_URL is set; otherwise embedded PGlite (in-memory, or on disk at PGLITE_DIR). */
-export function openDb(opts: { databaseUrl?: string; pgliteDir?: string }): DbHandle {
+export function openDb(opts: { databaseUrl?: string; pgliteDir?: string; onIdleError?: (err: Error) => void }): DbHandle {
   if (opts.databaseUrl) {
     const pool = new pg.Pool({ connectionString: opts.databaseUrl, max: 10 });
+    // An idle pooled connection that drops (Cloud SQL maintenance, network blips) is emitted on the pool. Without a
+    // listener Node treats it as unhandled and the process exits; the pool already discards the client, so log it.
+    pool.on("error", (err) => (opts.onIdleError ?? ((e) => console.error("postgres idle client error", e)))(err));
     const db = drizzlePg(pool, { schema }) as unknown as Db;
     return {
       db,

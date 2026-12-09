@@ -9,7 +9,11 @@ import type { Ctx } from "./context.js";
 
 export async function bootstrap(cfg: Config = loadConfig()) {
   const log = pino({ level: cfg.NODE_ENV === "production" ? "info" : "debug", redact: ["req.headers.authorization", "*.access_token", "*.api_key"] });
-  const handle = openDb({ databaseUrl: cfg.DATABASE_URL, pgliteDir: cfg.PGLITE_DIR });
+  const handle = openDb({
+    databaseUrl: cfg.DATABASE_URL,
+    pgliteDir: cfg.PGLITE_DIR,
+    onIdleError: (err) => log.warn({ err }, "postgres idle client error (connection discarded)"),
+  });
   const migrateOnBoot = cfg.MIGRATE_ON_BOOT ? cfg.MIGRATE_ON_BOOT === "true" : !(cfg.NODE_ENV === "production" && cfg.DATABASE_URL);
   if (migrateOnBoot) await handle.migrate();
   else {

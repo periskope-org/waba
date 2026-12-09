@@ -6,6 +6,7 @@ import { describe, it, expect } from "vitest";
 import pino from "pino";
 import { randomBytes } from "node:crypto";
 import { openDb, schema } from "../src/db/client.js";
+import { sql } from "drizzle-orm";
 import { Sealer } from "../src/lib/crypto.js";
 import * as hooks from "../src/core/webhooks.js";
 import { emitEvent } from "../src/core/events.js";
@@ -39,6 +40,20 @@ describe.skipIf(!url)("real Postgres", () => {
     expect(counts.reduce((a, b) => a + b, 0) + rest).toBe(40);
     expect(new Set(sent).size).toBe(40);
     expect(sent).toHaveLength(40);
+    await h.close();
+  });
+
+  it("survives an idle connection being terminated by the server", async () => {
+    const errors: Error[] = [];
+    const h = openDb({ databaseUrl: url, onIdleError: (e) => errors.push(e) });
+    const pid = ((await h.db.execute(sql`select pg_backend_pid() as pid`)) as unknown as { rows: { pid: number }[] }).rows[0]!.pid;
+    const killer = openDb({ databaseUrl: url });
+    await killer.db.execute(sql`select pg_terminate_backend(${pid})`);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(errors.length).toBe(1);
+    const again = (await h.db.execute(sql`select 1 as one`)) as unknown as { rows: { one: number }[] };
+    expect(again.rows[0]!.one).toBe(1);
+    await killer.close();
     await h.close();
   });
 });
