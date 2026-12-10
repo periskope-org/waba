@@ -130,6 +130,17 @@ export default async function DocsHome() {
           POST {base}/v1/&lt;tool&gt; with an API key. Same arguments, results and limits as MCP, plus signed webhooks.
         </PathCard>
       </div>
+      <p className="mt-3 text-small text-ink-3">
+        Listed in the{" "}
+        <a className="underline underline-offset-2" href="https://registry.modelcontextprotocol.io/v0/servers?search=cloud.waba">
+          official MCP Registry
+        </a>{" "}
+        as <code>cloud.waba/whatsapp</code> and on{" "}
+        <a className="underline underline-offset-2" href="https://glama.ai/mcp/connectors/cloud.waba/whatsapp">
+          Glama
+        </a>
+        .
+      </p>
 
       <h2 id="cookbook" className="mt-14 mb-5 scroll-mt-20 text-title-3 text-ink">
         Cookbook
