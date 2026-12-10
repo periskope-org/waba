@@ -11,4 +11,4 @@ When Postgres closed an idle connection, the server process exited instead of op
 
 The server now logs a warning and keeps running. The connection pool replaces the dropped connection on the next query.
 
-**How to use it:** nothing to do on waba.cloud. If you self-host, update to the latest version. If the log shows a "Connection terminated unexpectedly" warning, the server has recovered on its own.
+**How to use it:** nothing to do on waba.cloud. If you self-host, update to the latest version. If the log shows a "postgres idle client error" warning, the server has recovered on its own.
