@@ -1,5 +1,7 @@
 # waba
 
+[![periskope-org/waba MCP server](https://glama.ai/mcp/servers/periskope-org/waba/badges/score.svg)](https://glama.ai/mcp/servers/periskope-org/waba)
+
 Open-source, agent-native WhatsApp Business Platform. Hosted free at **[waba.cloud](https://waba.cloud)** (MCP server: `https://waba.cloud/mcp`, HTTP API: `https://waba.cloud/v1/<tool>`; the older `https://mcp.waba.cloud` host keeps working), or self-host it with your own Meta app. There is no dashboard: the product is a **remote MCP server** plus a **plugin** for Claude (Claude Code, claude.ai, Cowork) and OpenAI (ChatGPT, Codex). An AI agent can sign up and run the whole WABA lifecycle:
 
 - **Signup**: email code, by OAuth (connectors) or by the public signup MCP (headless agents get an API key).
