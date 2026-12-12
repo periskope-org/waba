@@ -18,6 +18,16 @@ Researched on 2026-12-07. Directories change often, so re-check a step if it fai
 | [wong2/awesome-mcp-servers](https://github.com/wong2/awesome-mcp-servers) | No PRs. Submit at [mcpservers.org/submit](https://mcpservers.org/submit) | No (the form asks for a contact email) | No (the form has an optional registry-name field) |
 | [appcypher/awesome-mcp-servers](https://github.com/appcypher/awesome-mcp-servers) | None. The repo was archived (read-only) in 2026 | n/a | n/a |
 
+## Status (2026-12-12)
+
+- **Official MCP Registry:** live as `cloud.waba/whatsapp`.
+- **Glama:** connector live, and linked from the README and /docs.
+- **mcpservers.org:** approved and live (2026-12-12).
+- **punkpeye/awesome-mcp-servers:** PR #22438 open, waiting on the maintainer. The website backlink is in the PR description.
+- **punkpeye/awesome-remote-mcp-servers:** PR #7827 open, waiting on the maintainer.
+- **mcp.so:** skipped. It is now paid-only ($69); BK, 2026-12-11.
+- **Smithery:** the email is not sent yet.
+
 Suggested order: 1) official registry, 2) wait for the Glama connector to appear, 3) add the Glama links (prerequisites below), 4) the two punkpeye PRs, mcpservers.org and mcp.so, 5) the Smithery email.
 
 ## 1. Official MCP Registry
