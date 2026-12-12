@@ -140,6 +140,7 @@ Either poll \`events_poll\` with its cursor, or register an HTTPS endpoint with 
 - New workspaces have daily limits; \`workspace_get\` shows them and current usage.
 - High block, spam-report or opt-out rates pause sending automatically. Don't message people who haven't asked to hear from the business.
 - Errors include a \`hint\`. Follow it.
+- An AI agent can run a business's own conversations: support, bookings, orders, updates. Meta's [WhatsApp Business Solution Terms](https://www.whatsapp.com/legal/business-solution-terms) don't allow a general-purpose AI assistant as the main thing a number offers, and Meta enforces this.
 
 ## Help
 
