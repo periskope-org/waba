@@ -74,13 +74,16 @@ export function buildApp(ctx: Ctx) {
           // Our own AS metadata (served before the SDK router) to advertise CIMD and RFC 9207 support.
           asMetadata: {
             ...createOAuthMetadata({ provider, issuerUrl: issuer, scopesSupported: SUPPORTED_SCOPES }),
+            // The SDK publishes URL.href, which adds a trailing slash. Clients compare the issuer as an exact string with
+            // authorization_servers (RFC 8414) and the `iss` on the redirect (RFC 9207), so all three use the bare origin.
+            issuer: origin,
             client_id_metadata_document_supported: true,
             authorization_response_iss_parameter_supported: true,
             token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
           },
           prm: {
             resource: resource.href,
-            authorization_servers: [issuer.href.replace(/\/$/, "")],
+            authorization_servers: [origin],
             scopes_supported: SUPPORTED_SCOPES,
             resource_name: service,
             bearer_methods_supported: ["header"],

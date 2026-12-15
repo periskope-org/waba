@@ -116,7 +116,7 @@ describe("discovery on both hosts", () => {
         expect(await (await fetch(base + path)).json()).toMatchObject({ resource: base + "/mcp", authorization_servers: [base] });
       }
       const as = await (await fetch(base + "/.well-known/oauth-authorization-server")).json();
-      expect(new URL(as.issuer).origin).toBe(base);
+      expect(as.issuer).toBe(base); // exact string: equals authorization_servers and the redirect's iss
       for (const k of ["authorization_endpoint", "token_endpoint", "registration_endpoint", "revocation_endpoint"]) expect(new URL(as[k]).origin, k).toBe(base);
     });
   }
