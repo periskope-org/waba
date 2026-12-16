@@ -80,7 +80,7 @@ export function onboardPage(o: {
       : `<ol><li>Log in with the Facebook account that manages your business.</li><li>Pick or create your business and WhatsApp account.</li><li>Add your number and enter the code you receive.</li></ol>`;
   const script = `
 window.fbAsyncInit=function(){FB.init({appId:${JSON.stringify(o.appId)},autoLogAppEvents:true,xfbml:false,version:${JSON.stringify(o.graphVersion)}});document.getElementById('go').disabled=false;};
-let session=null,code=null,done=false,ended=false;const st=document.getElementById('status');
+let session=null,code=null,done=false,ended=false,openedAt=0;const st=document.getElementById('status');
 function show(t,cls){st.textContent=t;st.className=cls||'small';}
 window.addEventListener('message',(e)=>{if(!/(^|\\.)facebook\\.com$/.test(new URL(e.origin).hostname))return;let d;try{d=typeof e.data==='string'?JSON.parse(e.data):e.data}catch{return}
  if(!d||d.type!=='WA_EMBEDDED_SIGNUP')return;
@@ -91,8 +91,8 @@ async function maybeComplete(){if(done||!session||!code)return;done=true;show('C
  const r=await post('complete',{code,event:session.event,waba_id:session.waba_id,phone_number_id:session.phone_number_id,business_id:session.business_id});
  const j=await r.json().catch(()=>({}));if(r.ok){show('Connected! You can close this tab and return to your AI assistant.','ok');document.getElementById('go').style.display='none';}
  else{done=false;show((j.error&&j.error.message)||'Something went wrong. Please try again.','err');}}
-document.getElementById('go').onclick=()=>{show('Complete the steps in the Facebook window…');
- FB.login((resp)=>{if(resp.authResponse&&resp.authResponse.code){code=resp.authResponse.code;setTimeout(()=>{if(!session)show('Waiting for Meta to finish…')},3000);maybeComplete();}else if(!session){if(!ended){ended=true;post('cancel',{current_step:'window_closed'});}show('Signup was closed before finishing. You can try again.','err');}},
+document.getElementById('go').onclick=()=>{openedAt=Date.now();ended=false;show('Complete the steps in the Facebook window…');
+ FB.login((resp)=>{if(resp.authResponse&&resp.authResponse.code){code=resp.authResponse.code;setTimeout(()=>{if(!session)show('Waiting for Meta to finish…')},3000);maybeComplete();}else if(!session){if(!ended){ended=true;post('cancel',{current_step:'window_closed after '+Math.round((Date.now()-openedAt)/1000)+'s'});show('Facebook’s window closed before signup finished. If you didn’t close it, allow pop-ups for this page and try again. If it happens again, or Facebook showed an error, email support@waba.cloud.','err');}}},
  {config_id:${JSON.stringify(o.configId)},response_type:'code',override_default_response_type:true,extras:${JSON.stringify(extras)}});};`;
   return layout(
     "Connect WhatsApp",

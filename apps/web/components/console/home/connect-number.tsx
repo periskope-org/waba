@@ -138,6 +138,7 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
       return;
     }
     run.current = {};
+    const openedAt = Date.now();
     setPhase("facebook");
     run.current.started = mutate<Started>("POST", "/onboarding", { mode }).catch((e) => {
       toast.error((e as Error).message);
@@ -151,10 +152,19 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
           run.current.code = code;
           void finish();
         } else if (!run.current.signup && !run.current.done) {
-          // Closed without Meta saying why: record it so the attempt doesn't sit as pending.
+          // Closed without Meta saying why: say so, and record it (with how long it was open) so the attempt doesn't
+          // sit as pending. A window open for a second or two was blocked or refused, not closed by the person.
           run.current.done = true;
           setPhase("idle");
-          void run.current.started?.then((s) => s && mutate("POST", "/onboarding/cancel", { token: s.token, current_step: "window_closed" }).catch(() => {}));
+          const seconds = Math.round((Date.now() - openedAt) / 1000);
+          toast.error("Your number isn\u2019t connected: Facebook\u2019s window closed before signup finished.", {
+            description: "If you didn\u2019t close it, allow pop-ups for waba.cloud and try again. If it happens again, or Facebook showed an error, email support@waba.cloud.",
+            duration: 30_000,
+            closeButton: true,
+          });
+          void run.current.started?.then(
+            (s) => s && mutate("POST", "/onboarding/cancel", { token: s.token, current_step: `window_closed after ${seconds}s` }).catch(() => {}),
+          );
         }
       },
       {
