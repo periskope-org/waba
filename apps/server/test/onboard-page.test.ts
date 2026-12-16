@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { onboardPage } from "../src/http/pages.js";
 it("says why signup ended, and keeps the error Meta gave", () => {
   const html = onboardPage({ service: "s", token: "t", mode: "cloud_api", appId: "1", configId: "2", graphVersion: "v1", accountName: "a" });
-  const js = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+  const js = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((x) => x.includes("fbAsyncInit"))!;
   const el: any = {};
   const st: any = {};
   const posts: any[] = [];
