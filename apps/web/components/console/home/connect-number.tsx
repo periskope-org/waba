@@ -224,7 +224,9 @@ function ChooseKind({
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Which number are you connecting?</DialogTitle>
-          <DialogDescription>You&rsquo;ll sign in with Facebook. It takes about 5 minutes.</DialogDescription>
+          <DialogDescription>
+            Numbers are connected through Meta, so Facebook&rsquo;s window opens next. It takes about 5 minutes.
+          </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           {KINDS.map((k) => {
@@ -253,6 +255,16 @@ function ChooseKind({
               </button>
             );
           })}
+        </div>
+        <div className="text-[13px]">
+          <p className="font-medium">What Facebook will ask for</p>
+          <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">
+            <li>A Facebook login that manages your business. We never see your password.</li>
+            <li>Your business, and a WhatsApp Business account. You can create both there.</li>
+            <li>For a new number, a code sent by text or call. If the number is in use in a WhatsApp app, its account there has to be deleted first.</li>
+            <li>Your approval for waba.cloud to manage that WhatsApp account and send messages from it. Without it, the number can&rsquo;t connect.</li>
+          </ul>
+          <p className="mt-2 text-muted-foreground">To disconnect later, ask the Assistant.</p>
         </div>
       </DialogContent>
     </Dialog>
