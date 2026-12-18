@@ -63,11 +63,11 @@ variable "meta_es_coex_config_id" {
   default = ""
 }
 
-# Numbers that stay on the WhatsApp Business app. Meta allows it once App Review grants advanced access to
-# whatsapp_business_management and whatsapp_business_messaging; until then the console shows "coming soon".
+# Numbers that stay on the WhatsApp Business app. Needs Meta's advanced access to whatsapp_business_management and
+# whatsapp_business_messaging (approved December 2026). false shows "coming soon" in the console.
 variable "meta_coex_enabled" {
   type    = bool
-  default = false
+  default = true
 }
 
 # The console assistant's model (provider:model-id). vertex runs on this project's Vertex AI with the

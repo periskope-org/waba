@@ -261,7 +261,14 @@ function ChooseKind({
           <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">
             <li>A Facebook login that manages your business. We never see your password.</li>
             <li>Your business, and a WhatsApp Business account. You can create both there.</li>
-            <li>For a new number, a code sent by text or call. If the number is in use in a WhatsApp app, its account there has to be deleted first.</li>
+            {coexistence ? (
+              <li>
+                For a new number, a code sent by text or call. For a WhatsApp Business app number, your phone with the app open, to approve it there. A number on
+                personal WhatsApp has to leave it first.
+              </li>
+            ) : (
+              <li>For a new number, a code sent by text or call. If the number is in use in a WhatsApp app, its account there has to be deleted first.</li>
+            )}
             <li>Your approval for waba.cloud to manage that WhatsApp account and send messages from it. Without it, the number can&rsquo;t connect.</li>
           </ul>
           <p className="mt-2 text-muted-foreground">To disconnect later, ask the Assistant.</p>
