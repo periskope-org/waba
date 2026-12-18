@@ -3,8 +3,9 @@ import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId, newOtp, newSecret, sha256 } from "../lib/ids.js";
 import { AppError } from "../lib/errors.js";
+import { InvalidRecipientError } from "../lib/mailer.js";
 import { checkSignup } from "./safety.js";
-import { membershipsFor, resolveWorkspace } from "./team.js";
+import { EMAIL_RE, membershipsFor, resolveWorkspace } from "./team.js";
 
 const { workspaces, loginCodes, apiKeys, auditLog } = schema;
 const CODE_TTL_MS = 15 * 60_000;
@@ -33,7 +34,7 @@ export async function startEmailChallenge(
   input: { email: string; purpose: "signup" | "login"; name?: string; ip?: string; inviteCode?: string },
 ) {
   const email = normEmail(input.email);
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new AppError("invalid_email", "That does not look like an email address.");
+  if (!EMAIL_RE.test(email)) throw new AppError("invalid_email", "That doesn't look like an email address. Check it for typos, such as two dots in a row.");
   const existing = (await membershipsFor(ctx, email)).length > 0;
   await checkSignup(ctx, { email, isNew: !existing, ip: input.ip, inviteCode: input.inviteCode });
   // Rate limit: at most 5 open challenges per email per 15 minutes.
@@ -60,7 +61,15 @@ export async function startEmailChallenge(
   const text = isNew
     ? `Your code to create a ${ctx.cfg.SERVICE_NAME} account is ${code}.\n\nAn AI agent or app requested this on your behalf. Only share this code with an agent you trust. It expires in 15 minutes.`
     : `Your ${ctx.cfg.SERVICE_NAME} sign-in code is ${code}.\n\nOnly share this code with an agent you trust. It expires in 15 minutes.`;
-  if (!fixed) await ctx.mailer.send(email, subject, text);
+  if (!fixed) {
+    try {
+      await ctx.mailer.send(email, subject, text);
+    } catch (e) {
+      // The provider refused the address itself (a case the check above missed): say so instead of a server error.
+      if (e instanceof InvalidRecipientError) throw new AppError("invalid_email", "That email address can't receive mail. Check it for typos.");
+      throw e;
+    }
+  }
   return { challengeId: id, email, expiresInSeconds: CODE_TTL_MS / 1000 };
 }
 

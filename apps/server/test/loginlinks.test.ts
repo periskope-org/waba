@@ -68,6 +68,11 @@ describe("console sign-in links", () => {
 });
 
 describe("sign-in overlay endpoints", () => {
+  it("answers a mistyped email with a 400 that says so", async () => {
+    const r = await fetch(`${base}/login/email.json`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "first..last@acme.test" }) });
+    expect(r.status).toBe(400);
+    expect((await r.json()).error).toMatchObject({ code: "invalid_email", message: expect.stringContaining("two dots") });
+  });
   it("signs in with an email code over JSON", async () => {
     const s = await (await fetch(`${base}/login/state.json`)).json();
     expect(s.signed_in).toBe(false);
