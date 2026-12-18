@@ -1,3 +1,6 @@
+/** The provider refused the recipient's address as invalid. */
+export class InvalidRecipientError extends Error {}
+
 export interface Mailer {
   send(to: string, subject: string, text: string): Promise<void>;
 }
@@ -44,7 +47,9 @@ export class AutoSendMailer implements Mailer {
       }),
     });
     const body = (await res.json().catch(() => ({}))) as { success?: boolean };
-    if (!res.ok || body.success === false) throw new Error(`AutoSend send failed: ${res.status} ${JSON.stringify(body).slice(0, 300)}`);
+    const detail = `AutoSend send failed: ${res.status} ${JSON.stringify(body).slice(0, 300)}`;
+    if (res.status === 400 && /to\.email/i.test(JSON.stringify(body))) throw new InvalidRecipientError(detail);
+    if (!res.ok || body.success === false) throw new Error(detail);
   }
 }
 

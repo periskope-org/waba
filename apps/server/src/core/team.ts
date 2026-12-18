@@ -10,7 +10,8 @@ const { workspaces, workspaceMembers, users } = schema;
 export type Role = "owner" | "admin" | "member";
 export const ROLES: Role[] = ["owner", "admin", "member"];
 export const normEmail = (e: string) => e.trim().toLowerCase();
-export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** name@domain.tld, with no spaces, and no dot at either end of a part or two in a row (mail providers refuse those). */
+export const EMAIL_RE = /^[^@\s.]+(\.[^@\s.]+)*@[^@\s.]+(\.[^@\s.]+)+$/;
 
 /**
  * Free and personal email providers. A signup from one of these says nothing about the business, so the
@@ -182,7 +183,7 @@ async function sendInvite(ctx: Ctx, workspaceId: string, inviter: string, email:
 export async function inviteMember(ctx: Ctx, workspaceId: string, by: By, input: { email: string; role: Role }) {
   if (!canManage(by.role)) throw new AppError("forbidden", "Only owners and admins can invite people.", undefined, 403);
   const email = normEmail(input.email);
-  if (!EMAIL_RE.test(email)) throw new AppError("invalid_email", "That does not look like an email address.");
+  if (!EMAIL_RE.test(email)) throw new AppError("invalid_email", "That doesn't look like an email address. Check it for typos, such as two dots in a row.");
   if (input.role === "owner") throw new AppError("invalid_role", "There can only be one owner.");
   const existing = await membership(ctx, workspaceId, email);
   if (existing) throw new AppError("already_member", `${email} is already on this team.`);
