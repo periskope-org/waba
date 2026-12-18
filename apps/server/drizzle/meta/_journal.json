@@ -36,6 +36,13 @@
       "when": 1796380591054,
       "tag": "0004_add_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797587974723,
+      "tag": "0005_rerun_first_history_sync",
+      "breakpoints": true
     }
   ]
 }
