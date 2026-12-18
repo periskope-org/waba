@@ -1,5 +1,5 @@
 import { evaluateHealth } from "./safety.js";
-import { and, eq, gt, isNull, lt } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
 import type { Ctx } from "../context.js";
 import { schema } from "../db/client.js";
 import { hmacSha256Hex, safeEqual } from "../lib/crypto.js";
@@ -253,6 +253,40 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
     }
 
     case "history": {
+      const businessNumber = value.metadata?.display_phone_number?.replace(/\D/g, "");
+      // Media in synced chats comes in its own webhooks, before or after the chat itself (where it's a media_placeholder).
+      for (const m of [...(value.messages ?? []), ...(value.message_echoes ?? [])]) {
+        const pn = needPhone();
+        const fromBusiness = m.from && m.from === businessNumber;
+        const placeholder = and(eq(messages.phoneNumberId, pn.id), eq(messages.wamid, m.id), eq(messages.type, "media_placeholder"));
+        const fill = () => ctx.db.update(messages).set({ type: m.type, payload: m, updatedAt: ctx.now() }).where(placeholder).returning({ id: messages.id });
+        if ((await fill()).length) continue;
+        const phoneId = fromBusiness ? m.to : m.from;
+        const userId = fromBusiness ? m.to_user_id : m.from_user_id;
+        const customer = await person({ phone: phoneId, bsuid: userId });
+        const chat = await chatFor(ctx, workspaceId, pn.id, customer.id);
+        const at = new Date(Number(m.timestamp) * 1000);
+        const added = await ctx.db
+          .insert(messages)
+          .values({
+            id: newId("msg"),
+            workspaceId,
+            chatId: chat.id,
+            customerId: customer.id,
+            phoneNumberId: pn.id,
+            address: phoneId ?? userId,
+            direction: fromBusiness ? "echo" : "in",
+            wamid: m.id,
+            type: m.type,
+            payload: m,
+            status: fromBusiness ? "historical" : "received",
+            createdAt: at,
+          })
+          .onConflictDoNothing()
+          .returning({ id: messages.id });
+        if (added.length) await chatActive(ctx, chat.id, at);
+        else await fill(); // Its chat was stored in the meantime.
+      }
       for (const h of value.history ?? []) {
         const threads = h.threads ?? [];
         let count = 0;
@@ -261,8 +295,11 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
           const threadId = String(t.id);
           const customer = await person(/^[A-Z]{2}\./.test(threadId) ? { bsuid: threadId } : { phone: threadId });
           const chat = await chatFor(ctx, workspaceId, pn.id, customer.id);
+          let latest: Date | undefined;
           for (const m of t.messages ?? []) {
-            const fromBusiness = m.from && m.from === value.metadata?.display_phone_number?.replace(/\D/g, "");
+            const at = new Date(Number(m.timestamp) * 1000);
+            if (!latest || at > latest) latest = at;
+            const fromBusiness = m.from && m.from === businessNumber;
             await ctx.db
               .insert(messages)
               .values({
@@ -276,14 +313,23 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
                 wamid: m.id,
                 type: m.type,
                 payload: m,
-                status: m.history_context?.status ?? "historical",
-                createdAt: new Date(Number(m.timestamp) * 1000),
+                // For messages the business received, history_context.status says whether it read them; that's not a delivery status.
+                status: fromBusiness ? (m.history_context?.status ?? "historical") : "received",
+                createdAt: at,
               })
               .onConflictDoNothing();
             count++;
           }
+          if (latest) await chatActive(ctx, chat.id, latest);
         }
-        if (pnId) await mergeCoex(ctx, pnId, { history: { status: h.metadata?.progress === 100 ? "completed" : "in_progress", progress: h.metadata?.progress, phase: h.metadata?.phase } });
+        const declined = (h.errors ?? []).some((e: { code?: number }) => Number(e.code) === HISTORY_NOT_SHARED);
+        if (pnId) {
+          await mergeCoex(ctx, pnId, {
+            history: declined
+              ? { status: "not_shared" }
+              : { status: h.metadata?.progress === 100 ? "completed" : "in_progress", progress: h.metadata?.progress, phase: h.metadata?.phase },
+          });
+        }
         await emit(
           "coexistence.history_synced",
           { metadata: h.metadata ?? null, threads: threads.length, messages: count, errors: h.errors ?? null },
@@ -456,11 +502,32 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
 
 const EVENT_SET: Record<string, true> = { "message.sent": true, "message.delivered": true, "message.read": true, "message.failed": true };
 
-async function mergeCoex(ctx: Ctx, phoneNumberId: string, patch: Record<string, unknown>) {
-  const p = await ctx.db.query.phoneNumbers.findFirst({ where: eq(phoneNumbers.metaPhoneNumberId, phoneNumberId) });
-  if (!p) return;
-  const cur = (p.coexSync ?? {}) as Record<string, any>;
-  const merged = { ...cur };
-  for (const [k, v] of Object.entries(patch)) merged[k] = { ...(cur[k] ?? {}), ...(v as object) };
-  await ctx.db.update(phoneNumbers).set({ coexSync: merged }).where(eq(phoneNumbers.id, p.id));
+/** Meta's error when the business chose not to share its chat history. */
+const HISTORY_NOT_SHARED = 2593109;
+
+/**
+ * A synced chat's last activity, so chats sort by it. Not last_inbound_at: messages from before the number was
+ * connected don't open the 24-hour window.
+ */
+async function chatActive(ctx: Ctx, chatId: string, at: Date) {
+  await ctx.db
+    .update(chats)
+    .set({ lastMessageAt: at, updatedAt: ctx.now() })
+    .where(and(eq(chats.id, chatId), or(isNull(chats.lastMessageAt), lt(chats.lastMessageAt, at))));
+}
+
+/** Records sync progress. Meta's chunks arrive in parallel and out of order, so progress only moves forward. */
+async function mergeCoex(ctx: Ctx, phoneNumberId: string, patch: Record<string, Record<string, any>>) {
+  await ctx.db.transaction(async (tx) => {
+    const [p] = await tx.select().from(phoneNumbers).where(and(eq(phoneNumbers.metaPhoneNumberId, phoneNumberId), eq(phoneNumbers.status, "connected"))).for("update");
+    if (!p) return;
+    const cur = (p.coexSync ?? {}) as Record<string, any>;
+    const merged = { ...cur };
+    for (const [k, v] of Object.entries(patch)) {
+      const old = cur[k] ?? {};
+      if (old.status === "completed" || (old.progress ?? -1) > (v.progress ?? 100)) continue;
+      merged[k] = { ...old, ...v };
+    }
+    await tx.update(phoneNumbers).set({ coexSync: merged }).where(eq(phoneNumbers.id, p.id));
+  });
 }

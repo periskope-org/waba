@@ -526,7 +526,7 @@ export function consoleApiRouter(ctx: Ctx) {
     ]);
     const num = report.numbers[0];
     res.json({
-      number: { ...numberOut(n), coex_sync: n.mode === "coexistence" ? (n.coexSync ?? {}) : null },
+      number: { ...numberOut(n), coex_sync: n.mode === "coexistence" ? { contacts: n.coexSync?.smb_app_state_sync, history: n.coexSync?.history } : null },
       safety: { limits: s.limits, usage: s.usage, restrictions: restrictionsOut(s.restrictions) },
       quality: {
         window_days: report.window_days,
