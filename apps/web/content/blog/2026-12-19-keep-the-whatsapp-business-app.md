@@ -16,6 +16,8 @@ From today, waba.cloud supports what Meta calls [coexistence](https://developers
 
 **Your contacts and past chats.** waba.cloud copies in your contacts. If you agree to share your chat history when you approve the connection in the app, your past 1:1 chats are copied in too. Meta sends photos and voice notes only for the last two weeks; older ones stay as placeholders.
 
+History covers chats since the WhatsApp Business app was last registered on that phone, up to 6 months. If the app was reinstalled or moved to a new phone, older chats aren't included.
+
 **Sync status you can see.** The number page shows how far contact and history sync have got, and says so if you chose not to share history.
 
 ## What Meta limits
