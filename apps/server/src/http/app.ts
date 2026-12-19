@@ -38,7 +38,8 @@ export function buildApp(ctx: Ctx) {
   });
   // Logos and icons (public/brand). Long cache: file names change when the artwork does.
   app.use("/brand", express.static(BRAND_DIR, { maxAge: "7d", index: false }), (_req: Request, res: Response) => void res.status(404).end());
-  app.get(["/favicon.ico", "/apple-touch-icon.png"], (req, res) => res.sendFile(req.path.slice(1), { root: BRAND_DIR, maxAge: "7d" }));
+  // A fixed file per route: Express also matches "/favicon.ico/", and that path made the file lookup fail with a 500.
+  for (const file of ["favicon.ico", "apple-touch-icon.png"]) app.get(`/${file}`, (_req, res) => res.sendFile(file, { root: BRAND_DIR, maxAge: "7d" }));
   // The console's JSON API (session cookie), used by the Next.js app.
   app.use("/api/console/agent", consoleAgentRouter(ctx));
   app.use("/api/console", consoleApiRouter(ctx));
