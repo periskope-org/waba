@@ -93,6 +93,7 @@ describe("site", () => {
       expect(r.headers.get("content-type"), p).toMatch(/image\//);
     }
     expect((await fetch(base + "/brand/nope.png")).status).toBe(404);
+    expect((await fetch(base + "/favicon.ico/")).status).toBe(200);
   });
 
   it("publishes the cookbooks as markdown", async () => {
