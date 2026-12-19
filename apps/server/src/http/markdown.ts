@@ -116,7 +116,7 @@ Start by asking the person a few questions, conversationally, and save the answe
 
 The checklist recommends a mode from their answers:
 
-- **coexistence:** they keep the WhatsApp Business app on their phone; chats and contacts are copied in.
+- **coexistence:** they keep the WhatsApp Business app on their phone; contacts are copied in, and chats if they choose to share them (up to 6 months, but only since the app was last registered on that phone). Connecting unlinks their linked devices; they can link most again.
 - **cloud_api:** a number used only through the API.
 
 Call \`onboarding_start\` and give the person the link. They log in to Facebook and pick or create a WhatsApp Business Account there. Never ask for their Facebook password. Poll \`onboarding_status\` and explain each screen if they get stuck.

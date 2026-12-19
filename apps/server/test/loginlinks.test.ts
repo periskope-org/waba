@@ -7,6 +7,7 @@ import { schema } from "../src/db/client.js";
 import { requestConsoleLink } from "../src/core/loginlinks.js";
 import type { Actor } from "../src/context.js";
 import type { LogMailer } from "../src/lib/mailer.js";
+import * as access from "../src/core/access.js";
 
 let t: Awaited<ReturnType<typeof makeCtx>>;
 let server: Server;
@@ -68,6 +69,11 @@ describe("console sign-in links", () => {
 });
 
 describe("sign-in overlay endpoints", () => {
+  it("the old App Review address gets an emailed random code like everyone else", async () => {
+    const before = (t.ctx.mailer as LogMailer).sent.length;
+    await access.startEmailChallenge(t.ctx, { email: "meta-review@waba.cloud", purpose: "login" });
+    expect((t.ctx.mailer as LogMailer).sent.length).toBe(before + 1);
+  });
   it("answers a mistyped email with a 400 that says so", async () => {
     const r = await fetch(`${base}/login/email.json`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "first..last@acme.test" }) });
     expect(r.status).toBe(400);

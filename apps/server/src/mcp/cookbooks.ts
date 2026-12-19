@@ -289,6 +289,8 @@ const replies: Cookbook = {
 ## Coexistence numbers
 
 If the business also uses the WhatsApp Business app on the same number, their own replies from the phone arrive as \`message.echo\`. Check for an echo before answering, so you don't reply twice.
+
+Synced history covers the chats on the phone since the app was last registered there, up to 6 months: if the app was reinstalled or moved to a new phone, older chats aren't included. Photos and voice notes come only for the last 14 days. Meta allows the sync once per connection, within 24 hours.
 `,
 };
 
