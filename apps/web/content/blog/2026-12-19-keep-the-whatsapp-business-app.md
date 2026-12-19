@@ -12,7 +12,7 @@ From today, waba.cloud supports what Meta calls [coexistence](https://developers
 
 ## What you get
 
-**Both sides of every chat.** When someone on your team replies from the app, waba.cloud receives it as a `message.echo` event. Your agent sees what was said, by whom and when, so it doesn't repeat or contradict a person.
+**Both sides of every chat.** When someone on your team replies from the app, waba.cloud receives it as a `message.echo` event. Your agent sees what was said and when, so it doesn't repeat or contradict a person.
 
 **Your contacts and past chats.** waba.cloud copies in your contacts. If you agree to share your chat history when you approve the connection in the app, your past 1:1 chats are copied in too. Meta sends photos and voice notes only for the last two weeks; older ones stay as placeholders.
 
@@ -25,6 +25,7 @@ These limits come from Meta and apply to every provider:
 - **20 messages per second** on the number, fixed.
 - **No group chats** through the API, and group chats aren't synced. Broadcast lists are turned off in the app.
 - **No business-profile changes** through the API. Edit your profile in the app.
+- **Linked devices are unlinked** when you connect. You can link most of them again afterwards, but WhatsApp for Windows and WhatsApp for WearOS aren't supported.
 - **Some app features turn off** for 1:1 chats, including disappearing messages, view-once messages and live location.
 - **Keep the app active.** If the app isn't opened on your phone for about 14 days, Meta disconnects the number from the API.
 
@@ -32,9 +33,11 @@ The 24-hour customer service window works as usual, and only opens for messages 
 
 ## How to set it up
 
+You need your computer and your phone, with WhatsApp Business app version 2.24.17 or later.
+
 1. In the console, choose to connect a number and pick **WhatsApp Business app number**.
-2. In Facebook's window, log in and choose your business and WhatsApp Business account.
-3. Approve the connection in the WhatsApp Business app on your phone, and choose whether to share your chat history.
-4. Finish the last step in Facebook's window. Sync starts right away, and the number page shows its progress.
+2. In Facebook's window, log in, choose your business, and enter the number you use in the app. Facebook shows a code.
+3. On your phone, open the message from the official Facebook Business account. Tap **Connect**, then **Connect to the Business Platform**, then **Confirm**, and choose whether to share your chat history.
+4. Paste the code into Facebook's window and finish. Sync starts right away, and the number page shows its progress.
 
 If you'd rather keep the API on a number of its own, connecting a new number works as before.

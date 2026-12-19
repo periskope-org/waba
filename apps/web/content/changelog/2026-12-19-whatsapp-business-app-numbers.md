@@ -13,6 +13,6 @@ You can now connect a number you already use in the WhatsApp Business app, and k
 - Contacts are copied in. If you choose to share your chat history in the app, past 1:1 chats are copied in too, including photos and voice notes from the last two weeks.
 - The number page shows how far contact and history sync have got.
 
-Limits set by Meta: 20 messages per second, no business-profile changes through the API, no group chats or broadcast lists. Open the app on your phone at least every 14 days, or Meta disconnects the number.
+Limits set by Meta: 20 messages per second, no business-profile changes through the API, no group chats or broadcast lists. Connecting unlinks every linked device; you can link most again, but WhatsApp for Windows and WearOS aren't supported. Open the app on your phone at least every 14 days, or Meta disconnects the number.
 
-**How to use it:** in the console, choose to connect a number, then pick **WhatsApp Business app number**. Have your phone with the app open, to approve it there.
+**How to use it:** you need your computer and your phone. In the console, choose to connect a number, then pick **WhatsApp Business app number**. In Facebook's window, enter the number; Facebook shows a code. On your phone, open the message from the official Facebook Business account, tap **Connect**, **Connect to the Business Platform** and **Confirm**, and choose whether to share your chat history. Then paste the code into Facebook's window and finish.
