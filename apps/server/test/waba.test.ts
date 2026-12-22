@@ -256,6 +256,16 @@ describe("onboarding", () => {
     expect(await code(waba.updateProfile(t.ctx, actor, "666", { about: "x" }))).toBe("not_supported_in_coexistence");
   });
 
+  it("a code Meta rejects fails the session with a 400, not a 502", async () => {
+    fakeSignup(t);
+    t.meta.on("GET", /^\/oauth\/access_token$/, () => ({ $status: 400, error: { message: "Invalid verification code format.", code: 100 } }));
+    const s = await waba.startOnboarding(t.ctx, actor, { mode: "cloud_api" });
+    const token = new URL(s.url).pathname.split("/").pop()!;
+    const err = await waba.completeOnboarding(t.ctx, token, { code: "junk", event: "FINISH", wabaId: "555", phoneNumberId: "666" }).catch((e) => e as AppError);
+    expect(err).toMatchObject({ code: "invalid_code", status: 400 });
+    expect((await waba.getOnboarding(t.ctx, actor.workspaceId, s.onboarding_id)).status).toBe("failed");
+  });
+
   it("refuses to attach a WABA that belongs to another account, and links can't be reused", async () => {
     fakeSignup(t);
     const s1 = await waba.startOnboarding(t.ctx, actor, { mode: "cloud_api" });

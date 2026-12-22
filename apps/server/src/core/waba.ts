@@ -182,7 +182,13 @@ export async function completeOnboarding(
 
   const mode: Mode = input.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" ? "coexistence" : "cloud_api";
   try {
-    const { access_token } = await ctx.graph.exchangeCode(input.code);
+    // Meta answers 400 when the code from Facebook's window is malformed, expired or already used: that's the caller's
+    // input, not an outage, so it's a 400 with a way forward rather than a 502.
+    const { access_token } = await ctx.graph.exchangeCode(input.code).catch((e) => {
+      if (e instanceof MetaApiError && e.httpStatus === 400)
+        throw new AppError("invalid_code", `Meta didn't accept the sign-up code: ${e.message}`, "The code from Facebook's window works once and expires within minutes. Start onboarding again.");
+      throw e;
+    });
     await step("token_exchanged", true);
 
     // A WABA is connected to one workspace at a time. Reconnecting in the same workspace reuses its row;
