@@ -153,6 +153,15 @@ describe("sending guardrails", () => {
     ]);
   });
 
+  it("ids Meta doesn't know are a 404, not a 502", async () => {
+    t.meta.on("POST", /^\/222\/messages$/, () => ({ error: { code: 100, message: "(#100) Invalid parameter", error_data: { details: "Message ID: wamid.gone does not exist." } } }), 400);
+    t.meta.on("GET", /^\/999$/, () => ({ error: { code: 100, error_subcode: 33, message: "Unsupported get request." } }), 400);
+    await expect(msg.markRead(t.ctx, actor, "222", "wamid.gone")).rejects.toMatchObject({ code: "not_found", status: 404 });
+    await expect(msg.getMediaInfo(t.ctx, actor, undefined, "999")).rejects.toMatchObject({ code: "not_found", status: 404 });
+    t.meta.on("GET", /^\/998$/, () => ({ error: { code: 190, message: "Token expired" } }), 400);
+    await expect(msg.getMediaInfo(t.ctx, actor, undefined, "998")).rejects.toMatchObject({ code: "meta_190", status: 502 });
+  });
+
   it("surfaces Meta errors with actionable hints", async () => {
     t.meta.on("GET", /^\/111\/message_templates$/, () => approved("order_update", "UTILITY"));
     t.meta.on("POST", /^\/222\/messages$/, () => ({ error: { code: 132001, message: "Template name does not exist in the translation" } }), 400);
