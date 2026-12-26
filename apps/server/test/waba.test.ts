@@ -120,6 +120,15 @@ describe("sending guardrails", () => {
     expect(await code(msg.sendMessage(t.ctx, actor, { to: "+14155550123", message: { type: "text", text: "again" } }))).toBe("window_closed");
   });
 
+  it("accepts Meta's text shape and refuses text that isn't a string", async () => {
+    await processMetaPayload(t.ctx, inbound("14155550123", "hi", "wamid.x", Math.floor(t.ctx.now().getTime() / 1000)));
+    const send = (text: unknown) => msg.sendMessage(t.ctx, actor, { to: "+14155550123", message: { type: "text", text: text as string } });
+    expect((await send({ body: "hello", preview_url: true })).status).toBe("accepted");
+    expect(t.meta.called("POST", /^\/222\/messages$/).at(-1)!.body.text).toEqual({ body: "hello", preview_url: true });
+    for (const bad of [undefined, "", 5, { body: 5 }, {}]) expect(await code(send(bad))).toBe("invalid_message");
+    expect(t.meta.called("POST", /^\/222\/messages$/)).toHaveLength(1);
+  });
+
   it("requires approved templates and an opt-in for marketing", async () => {
     t.meta.on("GET", /^\/111\/message_templates$/, (r) => (r.query.get("name") === "promo" ? approved("promo", "MARKETING") : approved("order_update", "UTILITY")));
     const send = (name: string) => msg.sendMessage(t.ctx, actor, { to: "14155550123", message: { type: "template", template_name: name, language: "en_US" } });

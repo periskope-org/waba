@@ -81,6 +81,16 @@ function templateComponents(m: Extract<OutboundMessage, { type: "template" }>): 
   return comps.length ? comps : undefined;
 }
 
+/** Accepts Meta's own shape for text ({ text: { body, preview_url } }) as well as ours, since callers often know Meta's. */
+function normalizeText(m: OutboundMessage): OutboundMessage {
+  if (m.type !== "text") return m;
+  const raw = m.text as unknown;
+  const meta = raw && typeof raw === "object" ? (raw as { body?: unknown; preview_url?: boolean }) : null;
+  const text = meta ? meta.body : raw;
+  if (typeof text !== "string" || !text.trim()) throw new AppError("invalid_message", "message.text must be a non-empty string.", "Send { type: 'text', text: 'Your message' }.");
+  return { ...m, text, preview_url: m.preview_url ?? meta?.preview_url };
+}
+
 function toMetaPayload(input: SendInput, to: string): Record<string, unknown> {
   const m = input.message;
   // A BSUID goes in `recipient`; a phone number in `to`.
@@ -166,6 +176,7 @@ const publicMessage = async (ctx: Ctx, m: MessageRow) => (await publicMessages(c
  *  - idempotency keys make retries safe.
  */
 export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
+  input = { ...input, message: normalizeText(input.message) };
   const { phone, waba, token } = await defaultPhone(ctx, actor.workspaceId, input.phone_number_id);
   let to = normalizeWaId(input.to);
   if (!isValidAddress(to))
