@@ -1,11 +1,10 @@
 import { and, eq, desc, inArray, isNull, lte, or, lt, gte, sql } from "drizzle-orm";
-import { lookup } from "node:dns/promises";
 import { createHmac, randomBytes } from "node:crypto";
-import { isIP } from "node:net";
 import type { Ctx } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { AppError } from "../lib/errors.js";
+import { assertPublicUrl, fetchPublic } from "./outbound.js";
 import { EVENT_TYPES, emitEvent, toPublic } from "./events.js";
 
 const { webhookEndpoints, webhookDeliveries, webhookAttempts, events } = schema;
@@ -26,52 +25,6 @@ export const newWebhookSecret = () => `whsec_${randomBytes(24).toString("base64"
 export function signPayload(secret: string, msgId: string, timestamp: number, body: string): string {
   const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
   return "v1," + createHmac("sha256", key).update(`${msgId}.${timestamp}.${body}`).digest("base64");
-}
-
-// ───────────────────────────── URL safety ─────────────────────────────
-
-function isPrivateAddress(ip: string): boolean {
-  if (isIP(ip) === 6) {
-    const v = ip.toLowerCase();
-    if (v === "::1" || v === "::") return true;
-    if (v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80")) return true;
-    const mapped = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    return mapped ? isPrivateAddress(mapped[1]!) : false;
-  }
-  const [a, b] = ip.split(".").map(Number) as [number, number];
-  return (
-    a === 10 ||
-    a === 127 ||
-    a === 0 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    a >= 224
-  );
-}
-
-/** Reject non-HTTPS and private/internal targets (SSRF). Dev/test allow http://localhost for local receivers. */
-export async function assertDeliverableUrl(ctx: Ctx, raw: string): Promise<URL> {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new AppError("invalid_url", `Not a valid URL: ${raw}`);
-  }
-  const prod = ctx.cfg.NODE_ENV === "production";
-  if (url.protocol !== "https:" && (prod || url.protocol !== "http:")) {
-    throw new AppError("invalid_url", "Webhook URLs must use https.", "Provide an https:// URL.");
-  }
-  if (url.username || url.password) throw new AppError("invalid_url", "Webhook URLs must not contain credentials.");
-  if (!prod) return url;
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => []);
-  if (!addrs.length) throw new AppError("invalid_url", `Cannot resolve ${host}.`, "Check the hostname.");
-  if (addrs.some((a) => isPrivateAddress(a.address))) {
-    throw new AppError("invalid_url", "Webhook URLs must resolve to a public address.", "Use a publicly reachable https endpoint.");
-  }
-  return url;
 }
 
 // ───────────────────────────── Endpoint management ─────────────────────────────
@@ -100,7 +53,7 @@ export async function createEndpoint(
   workspaceId: string,
   input: { url: string; eventTypes?: string[]; phoneNumberIds?: string[]; description?: string; createdBy?: string },
 ) {
-  await assertDeliverableUrl(ctx, input.url);
+  await assertPublicUrl(ctx, input.url, "Webhook URLs");
   const eventTypes = (input.eventTypes ?? []).filter((t) => t !== "*");
   validateEventTypes(eventTypes);
   const count = await ctx.db
@@ -159,7 +112,7 @@ export async function updateEndpoint(
   patch: { url?: string; eventTypes?: string[]; phoneNumberIds?: string[]; description?: string; status?: "active" | "paused" },
 ) {
   const ep = await loadEndpoint(ctx, workspaceId, id);
-  if (patch.url) await assertDeliverableUrl(ctx, patch.url);
+  if (patch.url) await assertPublicUrl(ctx, patch.url, "Webhook URLs");
   if (patch.eventTypes) validateEventTypes(patch.eventTypes.filter((t) => t !== "*"));
   const reenabling = patch.status === "active" && ep.status !== "active";
   const [row] = await ctx.db
@@ -403,8 +356,8 @@ export async function attemptDelivery(ctx: Ctx, deliveryId: string): Promise<{ o
   let error: string | null = null;
   let snippet: string | null = null;
   try {
-    await assertDeliverableUrl(ctx, ep.url); // re-check at send time (DNS may have changed)
-    const res = await ctx.fetch(ep.url, {
+    await assertPublicUrl(ctx, ep.url, "Webhook URLs"); // re-check at send time (DNS may have changed)
+    const res = await fetchPublic(ctx, ep.url, {
       method: "POST",
       redirect: "manual",
       signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),

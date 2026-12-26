@@ -5,6 +5,7 @@ import { apiOrigin } from "../config.js";
 import { newId } from "../lib/ids.js";
 import { checkSend } from "./safety.js";
 import { AppError } from "../lib/errors.js";
+import { assertPublicUrl, fetchPublic } from "./outbound.js";
 import { MetaApiError, metaHint } from "../meta/graph.js";
 import { defaultPhone, phoneFor } from "./waba.js";
 import { findTemplate } from "./templates.js";
@@ -379,9 +380,24 @@ export async function grantConsent(ctx: Ctx, workspaceId: string, customerId: st
 
 // ───────────────────────────── Media ─────────────────────────────
 
+/** Download a customer's file, checking every redirect like the first URL. */
+async function downloadPublic(ctx: Ctx, raw: string): Promise<Response> {
+  const signal = AbortSignal.timeout(30_000);
+  let url = raw;
+  for (let hop = 0; hop <= 5; hop++) {
+    await assertPublicUrl(ctx, url, "Media URLs", ["https:", "http:"]);
+    const res = await fetchPublic(ctx, url, { signal, redirect: "manual" });
+    const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!next) return res;
+    await res.body?.cancel();
+    url = new URL(next, url).href;
+  }
+  throw new AppError("fetch_failed", `Could not download ${raw}: too many redirects`);
+}
+
 export async function uploadMediaFromUrl(ctx: Ctx, actor: Actor, input: { phone_number_id?: string; url: string; filename?: string }) {
   const { phone, token } = await defaultPhone(ctx, actor.workspaceId, input.phone_number_id);
-  const res = await ctx.fetch(input.url, { signal: AbortSignal.timeout(30_000) });
+  const res = await downloadPublic(ctx, input.url);
   if (!res.ok) throw new AppError("fetch_failed", `Could not download ${input.url}: HTTP ${res.status}`);
   const type = (res.headers.get("content-type") ?? "application/octet-stream").split(";")[0]!.trim();
   const blob = await res.blob();
