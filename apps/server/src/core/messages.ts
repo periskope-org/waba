@@ -294,9 +294,15 @@ export async function sendMessage(ctx: Ctx, actor: Actor, input: SendInput) {
   }
 }
 
+/** Meta answers 400 (code 100) when an id doesn't exist or isn't visible to this number: the caller's input, not an outage. */
+const missingAtMeta = (e: unknown) => e instanceof MetaApiError && e.httpStatus === 400 && e.meta.code === 100 && (e.meta.error_subcode === 33 || /does not exist/i.test(e.message));
+
 export async function markRead(ctx: Ctx, actor: Actor, phoneNumberId: string, wamid: string, showTyping = false) {
   const { token, waba } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
-  await ctx.graph.markRead(phoneNumberId, token, wamid, showTyping, waba.metaWabaId);
+  await ctx.graph.markRead(phoneNumberId, token, wamid, showTyping, waba.metaWabaId).catch((e) => {
+    if (missingAtMeta(e)) throw new AppError("not_found", `Meta has no message ${wamid} on this number.`, "Use the wamid of an inbound message received on this phone_number_id. Messages Meta delivered as 'errors' (unavailable) can't be marked read.", 404);
+    throw e;
+  });
   return { ok: true };
 }
 
@@ -420,7 +426,10 @@ export async function uploadMediaFromUrl(ctx: Ctx, actor: Actor, input: { phone_
 
 export async function getMediaInfo(ctx: Ctx, actor: Actor, phoneNumberId: string | undefined, mediaId: string) {
   const { token } = await defaultPhone(ctx, actor.workspaceId, phoneNumberId);
-  const m = await ctx.graph.getMedia(mediaId, token);
+  const m = await ctx.graph.getMedia(mediaId, token).catch((e) => {
+    if (missingAtMeta(e)) throw new AppError("not_found", `Meta has no media ${mediaId} for this number.`, "Pass the phone_number_id of the number that received it. Media also expires, and can't be fetched once its number is disconnected.", 404);
+    throw e;
+  });
   return {
     media_id: m.id,
     mime_type: m.mime_type,
