@@ -76,7 +76,7 @@ export function onboardPage(o: {
   const extras = o.mode === "coexistence" ? { setup: {}, featureType: "whatsapp_business_app_onboarding" } : { setup: {} };
   const steps =
     o.mode === "coexistence"
-      ? `<ol><li>Log in with the Facebook account that manages your business.</li><li>Choose <em>Connect your existing WhatsApp Business app</em> and enter your number.</li><li>Approve on your phone in the WhatsApp Business app.</li></ol>`
+      ? `<ol><li>Log in with the Facebook account that manages your business.</li><li>Choose <em>Connect your existing WhatsApp Business app</em> and enter your number. Facebook shows a code.</li><li>On your phone, open the message from Facebook Business in the WhatsApp Business app. Tap <em>Connect</em>, then <em>Connect to the Business Platform</em>, then <em>Confirm</em>.</li><li>Go back to Facebook’s window, enter the code if it asks, and finish there.</li></ol>`
       : `<ol><li>Log in with the Facebook account that manages your business.</li><li>Pick or create your business and WhatsApp account.</li><li>Add your number and enter the code you receive.</li></ol>`;
   const script = `
 window.fbAsyncInit=function(){FB.init({appId:${JSON.stringify(o.appId)},autoLogAppEvents:true,xfbml:false,version:${JSON.stringify(o.graphVersion)}});document.getElementById('go').disabled=false;};

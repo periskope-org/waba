@@ -30,6 +30,23 @@ declare global {
   }
 }
 
+/** Shown beside Facebook's window while someone connects a WhatsApp Business app number: the part they do on their phone. */
+const PHONE_STEPS_TOAST = "coexistence-phone-steps";
+const showPhoneSteps = () =>
+  toast.info("Next, you\u2019ll need your phone", {
+    id: PHONE_STEPS_TOAST,
+    description: (
+      <ol className="list-decimal space-y-1 pl-4">
+        <li>Enter your number in Facebook&rsquo;s window. It shows a code.</li>
+        <li>In the WhatsApp Business app, open the message from Facebook Business.</li>
+        <li>Tap Connect, then Connect to the Business Platform, then Confirm.</li>
+        <li>Go back to Facebook&rsquo;s window, enter the code if it asks, and finish there.</li>
+      </ol>
+    ),
+    duration: Infinity,
+    closeButton: true,
+  });
+
 const Ctx = createContext<{ choose: () => void; phase: Phase } | null>(null);
 
 /**
@@ -81,6 +98,10 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
       setPhase("idle");
     }
   }, [router]);
+
+  useEffect(() => {
+    if (phase !== "facebook") toast.dismiss(PHONE_STEPS_TOAST);
+  }, [phase]);
 
   // Facebook's window reports each step by postMessage: the WABA and number when it finishes, or where it stopped.
   useEffect(() => {
@@ -140,6 +161,7 @@ export function ConnectProvider({ config, children }: { config: ConnectConfig | 
     run.current = {};
     const openedAt = Date.now();
     setPhase("facebook");
+    if (mode === "coexistence") showPhoneSteps();
     run.current.started = mutate<Started>("POST", "/onboarding", { mode }).catch((e) => {
       toast.error((e as Error).message);
       setPhase("idle");
