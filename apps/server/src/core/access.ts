@@ -1,4 +1,4 @@
-import { and, eq, isNull, gt, desc } from "drizzle-orm";
+import { and, eq, isNull, gt, lt, ne, desc, sql } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId, newOtp, newSecret, sha256 } from "../lib/ids.js";
@@ -9,6 +9,7 @@ import { EMAIL_RE, membershipsFor, resolveWorkspace } from "./team.js";
 
 const { workspaces, loginCodes, apiKeys, auditLog } = schema;
 const CODE_TTL_MS = 15 * 60_000;
+const DAY_MS = 86400_000;
 const MAX_ATTEMPTS = 5;
 
 export const ALL_SCOPES = ["whatsapp.read", "whatsapp.manage", "messages.send", "templates.manage", "webhooks.manage"] as const;
@@ -32,24 +33,36 @@ export async function startEmailChallenge(
   const email = normEmail(input.email);
   if (!EMAIL_RE.test(email)) throw new AppError("invalid_email", "That doesn't look like an email address. Check it for typos, such as two dots in a row.");
   const existing = (await membershipsFor(ctx, email)).length > 0;
-  await checkSignup(ctx, { email, isNew: !existing, ip: input.ip, inviteCode: input.inviteCode });
-  // Rate limit: at most 5 open challenges per email per 15 minutes.
-  const recent = await ctx.db
-    .select({ id: loginCodes.id })
-    .from(loginCodes)
-    .where(and(eq(loginCodes.email, email), gt(loginCodes.createdAt, new Date(ctx.now().getTime() - CODE_TTL_MS))));
-  if (recent.length >= 5) throw new AppError("rate_limited", "Too many codes requested for this email.", "Wait 15 minutes, then try again.", 429);
-
   const code = newOtp();
   const id = newId("code");
-  await ctx.db.insert(loginCodes).values({
-    id,
-    email,
-    purpose: input.purpose,
-    codeHash: sha256(`${id}:${code}`),
-    meta: { name: input.name, ip: input.ip, invite: existing ? undefined : input.inviteCode?.trim() },
-    expiresAt: new Date(ctx.now().getTime() + CODE_TTL_MS),
-    createdAt: ctx.now(),
+  // Count and insert under a lock per IP and per email, so requests sent at the same moment can't all pass the limits.
+  await ctx.db.transaction(async (tx) => {
+    if (input.ip) await tx.execute(sql`select pg_advisory_xact_lock(727002, hashtext(${input.ip}))`);
+    await tx.execute(sql`select pg_advisory_xact_lock(727003, hashtext(${email}))`);
+    await checkSignup({ ...ctx, db: tx }, { email, isNew: !existing, ip: input.ip, inviteCode: input.inviteCode });
+    const now = ctx.now().getTime();
+    const recent = await tx
+      .select({ id: loginCodes.id })
+      .from(loginCodes)
+      .where(and(eq(loginCodes.email, email), gt(loginCodes.createdAt, new Date(now - CODE_TTL_MS))));
+    if (recent.length >= 5) throw new AppError("rate_limited", "Too many codes requested for this email.", "Wait 15 minutes, then try again.", 429);
+    // Console links share this table but aren't codes, so they don't use up the day's allowance.
+    const today = await tx
+      .select({ id: loginCodes.id })
+      .from(loginCodes)
+      .where(and(eq(loginCodes.email, email), ne(loginCodes.purpose, "link"), gt(loginCodes.createdAt, new Date(now - DAY_MS))));
+    if (today.length >= ctx.cfg.LIMIT_LOGIN_CODES_PER_EMAIL_PER_DAY) {
+      throw new AppError("rate_limited", "Too many codes requested for this email today.", "Try again tomorrow, or contact support.", 429);
+    }
+    await tx.insert(loginCodes).values({
+      id,
+      email,
+      purpose: input.purpose,
+      codeHash: sha256(`${id}:${code}`),
+      meta: { name: input.name, ip: input.ip, invite: existing ? undefined : input.inviteCode?.trim() },
+      expiresAt: new Date(now + CODE_TTL_MS),
+      createdAt: new Date(now),
+    });
   });
   const isNew = !existing;
   const subject = `${ctx.cfg.SERVICE_NAME} verification code: ${code}`;
@@ -72,12 +85,22 @@ export async function verifyEmailChallenge(ctx: Ctx, input: { challengeId: strin
   if (!ch || ch.consumedAt || ch.expiresAt < ctx.now()) {
     throw new AppError("code_expired", "This verification code has expired or was already used.", "Request a new code.");
   }
-  if (ch.attempts >= MAX_ATTEMPTS) throw new AppError("too_many_attempts", "Too many wrong codes.", "Request a new code.", 429);
+  // Take one of the tries before comparing, in one statement, so guesses sent at the same moment can't share a try.
+  const [tried] = await ctx.db
+    .update(loginCodes)
+    .set({ attempts: sql`${loginCodes.attempts} + 1` })
+    .where(and(eq(loginCodes.id, ch.id), lt(loginCodes.attempts, MAX_ATTEMPTS)))
+    .returning({ id: loginCodes.id });
+  if (!tried) throw new AppError("too_many_attempts", "Too many wrong codes.", "Request a new code.", 429);
   if (sha256(`${ch.id}:${input.code.trim()}`) !== ch.codeHash) {
-    await ctx.db.update(loginCodes).set({ attempts: ch.attempts + 1 }).where(eq(loginCodes.id, ch.id));
     throw new AppError("code_invalid", "That code is not correct.", "Ask the human to re-read the code from the email.");
   }
-  await ctx.db.update(loginCodes).set({ consumedAt: ctx.now() }).where(eq(loginCodes.id, ch.id));
+  const [used] = await ctx.db
+    .update(loginCodes)
+    .set({ consumedAt: ctx.now() })
+    .where(and(eq(loginCodes.id, ch.id), isNull(loginCodes.consumedAt)))
+    .returning({ id: loginCodes.id });
+  if (!used) throw new AppError("code_expired", "This verification code has expired or was already used.", "Request a new code.");
 
   const workspace = await resolveWorkspace(ctx, ch.email, { name: ch.meta?.name as string | undefined, invite: ch.meta?.invite as string | undefined, via: "email" });
   if (workspace.status !== "active") throw new AppError("workspace_suspended", "This workspace is suspended.", "Contact support.", 403);

@@ -406,7 +406,8 @@ export async function unsuspendAccount(ctx: Ctx, workspaceId: string, by: string
 
 /** Common throwaway-inbox domains. Not exhaustive; it raises the cost of mass signups. */
 const DISPOSABLE = new Set([
-  "mailinator.com", "guerrillamail.com", "guerrillamail.info", "sharklasers.com", "10minutemail.com", "tempmail.com", "temp-mail.org",
+  "guerrillamail.com", "guerrillamail.info", "guerrillamail.biz", "guerrillamail.de", "guerrillamail.net", "guerrillamail.org",
+  "guerrillamailblock.com", "grr.la", "pokemail.net", "spam4.me", "sharklasers.com", "mailinator.com", "10minutemail.com", "tempmail.com", "temp-mail.org",
   "yopmail.com", "trashmail.com", "getnada.com", "maildrop.cc", "dispostable.com", "throwawaymail.com", "fakeinbox.com", "mintemail.com",
   "mohmal.com", "emailondeck.com", "tempail.com", "moakt.com", "spamgourmet.com", "mailnesia.com", "burnermail.io", "tempr.email",
 ]);
