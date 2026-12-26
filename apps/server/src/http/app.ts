@@ -305,6 +305,10 @@ export function buildApp(ctx: Ctx) {
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    // Before the log line: the parser's error carries the whole request body, which can hold codes and keys.
+    const type = (err as { type?: string } | null)?.type;
+    if (type === "entity.parse.failed") return sendError(res, new AppError("invalid_json", "The request body isn't valid JSON."));
+    if (type === "entity.too.large") return sendError(res, new AppError("too_large", "The request body is too large.", undefined, 413));
     ctx.log.error({ err }, "unhandled");
     sendError(res, err);
   });

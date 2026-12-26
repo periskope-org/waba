@@ -10,7 +10,7 @@ import { mcpUrl, requestApiOrigin } from "../config.js";
 import { schema } from "../db/client.js";
 import { newId, newSecret, sha256 } from "../lib/ids.js";
 import { ALL_SCOPES, scopesForRole, verifyApiKey } from "../core/access.js";
-import { assertDeliverableUrl } from "../core/webhooks.js";
+import { assertPublicUrl, fetchPublic } from "../core/outbound.js";
 
 const { oauthClients, oauthRequests, oauthCodes, oauthTokens } = schema;
 
@@ -40,8 +40,8 @@ export class ClientsStore implements OAuthRegisteredClientsStore {
 
   private async fetchCimd(clientId: string): Promise<OAuthClientInformationFull | undefined> {
     try {
-      await assertDeliverableUrl(this.ctx, clientId);
-      const res = await this.ctx.fetch(clientId, { headers: { accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(5000) });
+      await assertPublicUrl(this.ctx, clientId, "Client ids");
+      const res = await fetchPublic(this.ctx, clientId, { headers: { accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(5000) });
       if (!res.ok) return undefined;
       const doc = (await res.json()) as Record<string, unknown>;
       if (doc.client_id !== clientId || !Array.isArray(doc.redirect_uris) || !doc.redirect_uris.length) return undefined;
