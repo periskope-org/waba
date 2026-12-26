@@ -81,6 +81,8 @@ const Env = z.object({
   LIMIT_TEMPLATES_PER_DAY: z.coerce.number().int().positive().default(20),
   /** Signup and login codes one IP address can request per hour. */
   LIMIT_SIGNUPS_PER_IP_PER_HOUR: z.coerce.number().int().positive().default(10),
+  /** Signup and login codes one email address can be sent per rolling 24h. */
+  LIMIT_LOGIN_CODES_PER_EMAIL_PER_DAY: z.coerce.number().int().positive().default(20),
   /**
    * The console assistant's model, as provider:model-id. Providers: google, vertex, anthropic, deepseek.
    * The assistant is off (503 agent_unavailable) until the chosen provider's key below is set, or for
