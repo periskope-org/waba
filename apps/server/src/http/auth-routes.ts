@@ -22,6 +22,12 @@ const GOOGLE_COOKIE = "wc_google";
 const safeNext = (n: unknown) => (typeof n === "string" && /^\/app(\/[\w\-/?=&.%]*)?$/.test(n) ? n : "/app");
 const q = (v: unknown) => (typeof v === "string" && v.length ? v.slice(0, 200) : undefined);
 
+/**
+ * A bot fills in our sign-in form with strangers' addresses to flood their inboxes. It sends its user agent wrapped in
+ * a quote mark, which no browser does.
+ */
+const isFormBot = (req: Request) => /^["']/.test(req.get("user-agent") ?? "");
+
 export function mountAuth(app: Express, ctx: Ctx) {
   const form = express.urlencoded({ extended: false, limit: "8kb" });
   const jsonBody = express.json({ limit: "8kb" });
@@ -69,6 +75,7 @@ export function mountAuth(app: Express, ctx: Ctx) {
   });
   app.post("/login/email.json", jsonBody, async (req, res) => {
     if (!sameOrigin(req)) return void res.status(403).json({ error: { code: "forbidden", message: "Cross-site request." } });
+    if (isFormBot(req)) return void res.status(403).json({ error: { code: "forbidden", message: "Automated sign-in requests aren't allowed." } });
     try {
       const b = req.body ?? {};
       const ch = await access.startEmailChallenge(ctx, { email: String(b.email ?? ""), purpose: "login", ip: req.ip, inviteCode: String(b.invite ?? "").trim() || undefined });

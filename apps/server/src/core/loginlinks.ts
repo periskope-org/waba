@@ -15,7 +15,8 @@ import { schema } from "../db/client.js";
 import { siteOrigin } from "../config.js";
 import { AppError } from "../lib/errors.js";
 import { newId, newSecret, sha256 } from "../lib/ids.js";
-import { membershipsFor, userEmail } from "./team.js";
+import { actorLabel, claimEmail } from "./access.js";
+import { EMAIL_RE, membershipsFor, userEmail } from "./team.js";
 
 const { loginCodes } = schema;
 export const LINK_TTL_MS = 10 * 60_000;
@@ -51,6 +52,18 @@ export async function requestConsoleLink(ctx: Ctx, actor: Actor, input: { email?
     );
   }
   const email = input.email.trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) throw new AppError("invalid_email", "That doesn't look like an email address. Check it for typos, such as two dots in a row.");
+  // Counted for any address, member or not, so hitting the limit doesn't reveal who is a member.
+  await claimEmail(ctx, {
+    workspaceId: actor.workspaceId,
+    actor: actorLabel(actor),
+    action: "login_link.requested",
+    actions: ["login_link.requested"],
+    to: email,
+    perAddress: { max: 3, minutes: 15 },
+    perDay: 50,
+    refusal: ["Too many sign-in links requested for this email.", "Wait 15 minutes, then try again. The last link works for 10 minutes."],
+  });
   // Same answer whether or not the address is a member, so this can't be used to find members.
   if (await isMember(ctx, email, actor.workspaceId)) {
     const l = await mint(ctx, email, actor.workspaceId);

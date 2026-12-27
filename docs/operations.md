@@ -19,6 +19,8 @@ OAuth discovery follows the host a client connects to: each host is its own issu
 | Templates created per 24h | 20 | `daily_limit_reached` |
 | Signup and login codes per IP per hour | 10 | `rate_limited` |
 | Signup and login codes per email address | 5 per 15 minutes, 20 per rolling 24h | `rate_limited` |
+| Team invite emails | 1 per address per 10 minutes, 50 per workspace per 24h | `rate_limited` |
+| Emailed console sign-in links | 3 per address per 15 minutes, 50 per workspace per 24h | `rate_limited` |
 | Disposable email domains | blocked for new accounts | `email_not_allowed` |
 
 Replies inside the 24h window are never capped by the daily limit, and repeat messages to someone already contacted today don't count again.

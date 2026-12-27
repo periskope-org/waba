@@ -1,10 +1,10 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { AppError } from "../lib/errors.js";
 import { consumeInvite, getFlags } from "./safety.js";
-import { audit } from "./access.js";
+import { audit, claimEmail } from "./access.js";
 
 const { workspaces, workspaceMembers, users } = schema;
 export type Role = "owner" | "admin" | "member";
@@ -180,6 +180,20 @@ async function sendInvite(ctx: Ctx, workspaceId: string, inviter: string, email:
   );
 }
 
+/** One invite email per address every 10 minutes, whether it's a new invite, a resend, or an invite after a removal; 50 a day in all. */
+const claimInviteEmail = (ctx: Ctx, workspaceId: string, by: By, email: string, role: Role, action: "team.invited" | "team.invite_resent") =>
+  claimEmail(ctx, {
+    workspaceId,
+    actor: auditActor(by),
+    action,
+    actions: ["team.invited", "team.invite_resent"],
+    to: email,
+    detail: { role },
+    perAddress: { max: 1, minutes: 10 },
+    perDay: 50,
+    refusal: [`The invite to ${email} was sent in the last 10 minutes.`, "Wait 10 minutes before sending it again."],
+  });
+
 export async function inviteMember(ctx: Ctx, workspaceId: string, by: By, input: { email: string; role: Role }) {
   if (!canManage(by.role)) throw new AppError("forbidden", "Only owners and admins can invite people.", undefined, 403);
   const email = normEmail(input.email);
@@ -189,11 +203,11 @@ export async function inviteMember(ctx: Ctx, workspaceId: string, by: By, input:
   if (existing) throw new AppError("already_member", `${email} is already on this team.`);
   const count = (await listMembers(ctx, workspaceId)).length;
   if (count >= 50) throw new AppError("limit_reached", "A team can have at most 50 people.", "Contact support for more.");
+  await claimInviteEmail(ctx, workspaceId, by, email, input.role, "team.invited");
   const invitee = (await userFor(ctx, email, { create: true }))!;
   const [row] = await ctx.db.insert(workspaceMembers).values({ id: newId("mem"), workspaceId, userId: invitee.id, role: input.role, invitedBy: `web:${by.email}` }).returning();
   const m: Member = { ...row!, email };
   await sendInvite(ctx, workspaceId, by.email, email, input.role);
-  await audit(ctx, workspaceId, auditActor(by), "team.invited", email, { role: input.role });
   return m;
 }
 
@@ -202,22 +216,8 @@ export async function resendInvite(ctx: Ctx, workspaceId: string, by: By, member
   if (!canManage(by.role)) throw new AppError("forbidden", "Only owners and admins can resend invites.", undefined, 403);
   const m = await target(ctx, workspaceId, memberId);
   if (m.joinedAt) throw new AppError("already_joined", `${m.email} has already joined.`, "Nothing to resend.", 409);
-  const { auditLog } = schema;
-  const [recent] = await ctx.db
-    .select({ id: auditLog.id })
-    .from(auditLog)
-    .where(
-      and(
-        eq(auditLog.workspaceId, workspaceId),
-        inArray(auditLog.action, ["team.invited", "team.invite_resent"]),
-        eq(auditLog.target, m.email),
-        gt(auditLog.createdAt, new Date(ctx.now().getTime() - 10 * 60_000)),
-      ),
-    )
-    .limit(1);
-  if (recent) throw new AppError("rate_limited", `The invite to ${m.email} was sent in the last 10 minutes.`, "Wait 10 minutes before sending it again.", 429);
+  await claimInviteEmail(ctx, workspaceId, by, m.email, m.role, "team.invite_resent");
   await sendInvite(ctx, workspaceId, by.email, m.email, m.role);
-  await audit(ctx, workspaceId, auditActor(by), "team.invite_resent", m.email, { role: m.role });
   return m;
 }
 

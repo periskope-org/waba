@@ -1,4 +1,4 @@
-import { and, eq, isNull, gt, lt, ne, desc, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, gt, lt, ne, desc, sql } from "drizzle-orm";
 import type { Ctx, Actor } from "../context.js";
 import { schema } from "../db/client.js";
 import { newId, newOtp, newSecret, sha256 } from "../lib/ids.js";
@@ -155,6 +155,36 @@ export async function getWorkspace(ctx: Ctx, workspaceId: string) {
 
 export async function audit(ctx: Ctx, workspaceId: string, actor: string, action: string, target?: string, detail: Record<string, unknown> = {}) {
   await ctx.db.insert(auditLog).values({ workspaceId, actor, action, target, detail, createdAt: ctx.now() });
+}
+
+/**
+ * Record an email a workspace is about to send someone, or refuse it. The audit log is the count: `actions` are the
+ * entries that count towards both limits. Counted and recorded under a lock, so simultaneous calls can't all pass.
+ */
+export async function claimEmail(
+  ctx: Ctx,
+  o: { workspaceId: string; actor: string; action: string; actions: string[]; to: string; detail?: Record<string, unknown>; perAddress: { max: number; minutes: number }; perDay: number; refusal: [message: string, hint: string] },
+) {
+  await ctx.db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(727004, hashtext(${o.workspaceId}))`);
+    const sent = async (sinceMs: number, to?: string) => {
+      const [r] = await tx
+        .select({ n: count() })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.workspaceId, o.workspaceId),
+            inArray(auditLog.action, o.actions),
+            to ? eq(auditLog.target, to) : undefined,
+            gt(auditLog.createdAt, new Date(ctx.now().getTime() - sinceMs)),
+          ),
+        );
+      return r?.n ?? 0;
+    };
+    if ((await sent(o.perAddress.minutes * 60_000, o.to)) >= o.perAddress.max) throw new AppError("rate_limited", ...o.refusal, 429);
+    if ((await sent(DAY_MS)) >= o.perDay) throw new AppError("rate_limited", `This workspace has sent ${o.perDay} of these emails in the last 24 hours.`, "Try again tomorrow, or contact support.", 429);
+    await audit({ ...ctx, db: tx }, o.workspaceId, o.actor, o.action, o.to, o.detail);
+  });
 }
 
 export const actorLabel = (a: Actor) => `${a.via}:${a.credentialId}`;
