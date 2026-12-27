@@ -8,6 +8,7 @@ import { requestConsoleLink } from "../src/core/loginlinks.js";
 import type { Actor } from "../src/context.js";
 import type { LogMailer } from "../src/lib/mailer.js";
 import * as access from "../src/core/access.js";
+import * as team from "../src/core/team.js";
 
 let t: Awaited<ReturnType<typeof makeCtx>>;
 let server: Server;
@@ -68,7 +69,50 @@ describe("console sign-in links", () => {
   });
 });
 
+describe("limits on emails a workspace can send", () => {
+  const tally = async (ps: Promise<unknown>[]) => (await Promise.allSettled(ps)).map((r) => (r.status === "fulfilled" ? "ok" : (r.reason as { code: string }).code)).sort();
+  const owner = { email: "owner@acme.test", role: "owner" as const };
+  it("emails at most 3 sign-in links to an address per 15 minutes, and answers the same for strangers", async () => {
+    const mailer = t.ctx.mailer as LogMailer;
+    const before = mailer.sent.length;
+    for (const email of ["owner@acme.test", "stranger@else.test"]) {
+      const r = await tally(Array.from({ length: 8 }, () => requestConsoleLink(t.ctx, actor, { email })));
+      expect(r).toEqual([...Array(3).fill("ok"), ...Array(5).fill("rate_limited")]);
+    }
+    expect(mailer.sent.length).toBe(before + 3);
+    t.advance(16 * 60_000);
+    await requestConsoleLink(t.ctx, actor, { email: "owner@acme.test" });
+    expect(mailer.sent.length).toBe(before + 4);
+  });
+  it("doesn't email an address again when it's removed and re-invited, until 10 minutes pass", async () => {
+    const mailer = t.ctx.mailer as LogMailer;
+    const m = await team.inviteMember(t.ctx, actor.workspaceId, owner, { email: "mia@acme.test", role: "member" });
+    const before = mailer.sent.length;
+    await team.removeMember(t.ctx, actor.workspaceId, owner, m.id);
+    await expect(team.inviteMember(t.ctx, actor.workspaceId, owner, { email: "mia@acme.test", role: "member" })).rejects.toMatchObject({ code: "rate_limited" });
+    expect(mailer.sent.length).toBe(before);
+    t.advance(11 * 60_000);
+    const again = await team.inviteMember(t.ctx, actor.workspaceId, owner, { email: "mia@acme.test", role: "member" });
+    await expect(team.resendInvite(t.ctx, actor.workspaceId, owner, again.id)).rejects.toMatchObject({ code: "rate_limited" });
+    t.advance(11 * 60_000);
+    await team.resendInvite(t.ctx, actor.workspaceId, owner, again.id);
+    expect(mailer.sent.length).toBe(before + 2);
+  });
+  it("caps invite emails per workspace per day", async () => {
+    await t.ctx.db.insert(schema.auditLog).values(Array.from({ length: 50 }, (_, i) => ({ workspaceId: actor.workspaceId, actor: "x", action: "team.invited", target: `${i}@else.test`, createdAt: t.ctx.now() })));
+    await expect(team.inviteMember(t.ctx, actor.workspaceId, owner, { email: "one-more@else.test", role: "member" })).rejects.toMatchObject({ code: "rate_limited" });
+  });
+});
+
 describe("sign-in overlay endpoints", () => {
+  it("refuses the form bot without sending an email", async () => {
+    const mailer = t.ctx.mailer as LogMailer;
+    const before = mailer.sent.length;
+    const ask = (ua: string) => fetch(`${base}/login/email.json`, { method: "POST", headers: { "content-type": "application/json", "user-agent": ua }, body: JSON.stringify({ email: "owner@acme.test" }) });
+    expect((await ask('"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/158.0.0.0"')).status).toBe(403);
+    expect(mailer.sent.length).toBe(before);
+    expect((await ask("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/158.0.0.0")).status).toBe(200);
+  });
   it("the old App Review address gets an emailed random code like everyone else", async () => {
     const before = (t.ctx.mailer as LogMailer).sent.length;
     await access.startEmailChallenge(t.ctx, { email: "meta-review@waba.cloud", purpose: "login" });
