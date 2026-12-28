@@ -8,7 +8,7 @@ import { handleInboundKeyword, handleMarketingStopped } from "./compliance.js";
 import { recordRecipientStatus } from "./broadcasts.js";
 import { emitEvent, type EventType } from "./events.js";
 import { clearNotice, postNotice, SYSTEM } from "./notices.js";
-import { bsuidChanged, chatFor, resolveCustomer, type SeenIds } from "./customers.js";
+import { bsuidChanged, chatFor, normAddress, phoneChanged, resolveCustomer, type SeenIds } from "./customers.js";
 import { markOnboarded } from "./marketing.js";
 import { markDisconnected } from "./waba.js";
 
@@ -121,10 +121,20 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
         const p = people.get(userId ?? "") ?? people.get(m.from ?? "") ?? {};
         if (m.type === "system" && (m.system?.type === "user_changed_number" || m.system?.type === "user_changed_user_id")) {
           const next = m.system.user_id ?? userId;
-          const previous = m.system.previous_user_id;
-          if (previous && next && previous !== next) {
-            const c = await bsuidChanged(ctx, workspaceId, previous, next, waba.metaBusinessId);
-            await emit("contact.identity_changed", { previous_user_id: previous, user_id: next, reason: m.system.type, wa_id: m.from ?? null, customer_id: c.id }, `idc:${m.id}`, pnId, c.id);
+          const previous: string | undefined = m.system.previous_user_id;
+          // `from` is still the old number here; system.wa_id is the new one (Meta leaves both out for people who hide their number).
+          const newPhone: string | undefined = m.system.type === "user_changed_number" && m.system.wa_id ? normAddress(String(m.system.wa_id)) : undefined;
+          if (next && previous !== next && (previous || newPhone)) {
+            let c = previous ? await bsuidChanged(ctx, workspaceId, previous, next, waba.metaBusinessId) : await person({ phone: m.from, bsuid: next });
+            if (m.from) c = await person({ phone: m.from, bsuid: next });
+            if (newPhone) c = await phoneChanged(ctx, workspaceId, c, newPhone, next, waba.metaBusinessId);
+            await emit(
+              "contact.identity_changed",
+              { previous_user_id: previous ?? null, user_id: next, reason: m.system.type, wa_id: newPhone ?? m.from ?? null, previous_wa_id: newPhone ? (m.from ?? null) : null, customer_id: c.id },
+              `idc:${m.id}`,
+              pnId,
+              c.id,
+            );
           }
         }
         const pn = needPhone();

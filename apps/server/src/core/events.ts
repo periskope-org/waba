@@ -29,7 +29,7 @@ export const EVENT_TYPES = {
   "contact.opted_in": "A customer who had replied STOP replied START; they're off the do-not-contact list.",
   "whatsapp_account.marketing_messages_onboarded": "The business accepted the Marketing Messages API terms for this WABA; marketing templates now go through it.",
   "message.link_clicked": "A customer tapped a link or button in a marketing message sent through the Marketing Messages API. data.click has Meta's click details (component, click_id, tracking_token).",
-  "contact.identity_changed": "WhatsApp gave a customer a new business-scoped user id (they changed number, or their id was regenerated). data.previous_user_id and data.user_id; history and the do-not-contact list follow the new id.",
+  "contact.identity_changed": "WhatsApp gave a customer a new business-scoped user id (they changed number, or their id was regenerated). data.previous_user_id and data.user_id; after a number change, data.wa_id is the new number and data.previous_wa_id the old one. History, sends and the do-not-contact list follow them.",
   "contact.phone_shared": "A customer who uses a username shared their phone number (tapped a request-contact-info button). data.wa_id and data.user_id are now linked.",
   "broadcast.started": "A broadcast started sending (test batch first when it has one).",
   "broadcast.test_completed": "A broadcast's test batch finished; data.outcome is continuing, awaiting_approval or paused, with the test results.",

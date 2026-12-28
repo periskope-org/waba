@@ -333,13 +333,12 @@ export async function contactInfo(ctx: Ctx, workspaceId: string, phoneNumberId: 
   const { phone } = await defaultPhone(ctx, workspaceId, phoneNumberId);
   const key = normalizeWaId(address);
   const c = key.startsWith("cus_") ? await ctx.db.query.customers.findFirst({ where: eq(schema.customers.id, key) }) : await findCustomer(ctx, workspaceId, key);
-  const ids = c ? await identitiesOf(ctx, c.id) : [{ kind: addressKind(key), value: key }];
   const chat = c ? await ctx.db.query.chats.findFirst({ where: and(eq(chats.phoneNumberId, phone.id), eq(chats.customerId, c.id)) }) : undefined;
   const consent = c ? await activeConsent(ctx, c.id) : undefined;
   const last = chat?.lastInboundAt?.getTime();
   const open = !!last && ctx.now().getTime() - last < SERVICE_WINDOW_MS;
   const dnc = c ? await activeSuppression(ctx, workspaceId, c.id) : undefined;
-  const who = c ? publicCustomer(c, ids) : { customer_id: null, wa_id: key, phone: isBsuid(key) ? null : key, user_id: isBsuid(key) ? key : null, parent_user_id: null, username: null, profile_name: null };
+  const who = c ? publicCustomer(c, await identitiesOf(ctx, c.id)) : { customer_id: null, wa_id: key, phone: isBsuid(key) ? null : key, user_id: isBsuid(key) ? key : null, parent_user_id: null, username: null, profile_name: null };
   return {
     phone_number_id: phone.metaPhoneNumberId,
     ...who,

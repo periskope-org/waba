@@ -185,3 +185,78 @@ describe("customers", () => {
     expect(b.id).not.toBe(a.id);
   });
 });
+
+describe("a customer changes phone number", () => {
+  const OLD = "14155550123";
+  const NEW = "14155550188";
+  const moved = (id: string, previous: string | undefined = U) =>
+    wrap({
+      messages: [{ from: OLD, from_user_id: U2, id, timestamp: nowTs(), type: "system", system: { type: "user_changed_number", body: `User A changed from ${OLD} to ${NEW}`, wa_id: NEW, user_id: U2, previous_user_id: previous } }],
+    });
+  const live = async () => (await t.ctx.db.select().from(schema.customers).where(eq(schema.customers.workspaceId, actor.workspaceId))).filter((c) => !c.mergedIntoId);
+  const sentTo = () => {
+    const to: string[] = [];
+    t.meta.on("POST", /^\/222\/messages$/, (r) => (to.push(r.body.to), { messages: [{ id: "wamid.n" + to.length }], contacts: [{ input: r.body.to, wa_id: r.body.to }] }));
+    return to;
+  };
+
+  it("sends to the new number, whichever number the caller names, and keeps history and opt-outs", async () => {
+    const to = sentTo();
+    await processMetaPayload(t.ctx, withPhone(OLD, "STOP", "wamid.1"));
+    await processMetaPayload(t.ctx, moved("wamid.2"));
+    await processMetaPayload(t.ctx, moved("wamid.3")); // Meta sends it more than once
+    expect((await live()).length).toBe(1);
+    expect((await pollEvents(t.ctx, actor.workspaceId, { types: ["contact.identity_changed"] })).events[0]!.data).toMatchObject({ previous_user_id: U, user_id: U2, wa_id: NEW, previous_wa_id: OLD });
+
+    for (const a of [OLD, NEW, U2]) await msg.sendMessage(t.ctx, actor, { to: a, message: { type: "text", text: "hello" } });
+    expect(to).toEqual([NEW, NEW, NEW]);
+    expect(await msg.contactInfo(t.ctx, actor.workspaceId, undefined, OLD)).toMatchObject({ phone: NEW, user_id: U2 });
+    expect(await compliance.activeSuppression(t.ctx, actor.workspaceId, NEW)).toBeDefined();
+    expect((await msg.listMessages(t.ctx, actor.workspaceId, { waId: NEW })).length).toBe(6);
+  });
+
+  it("works when the change is the first we hear of them, with or without a previous user id", async () => {
+    const to = sentTo();
+    await processMetaPayload(t.ctx, wrap({ messages: [{ ...(moved("wamid.1") as any).entry[0].changes[0].value.messages[0], system: { type: "user_changed_number", wa_id: NEW, user_id: U2 } }] }));
+    await msg.sendMessage(t.ctx, actor, { to: OLD, message: { type: "text", text: "hello" } });
+    expect(to).toEqual([NEW]);
+    expect((await live()).length).toBe(1);
+  });
+
+  it("follows someone who goes back to their first number", async () => {
+    const to = sentTo();
+    await processMetaPayload(t.ctx, withPhone(OLD, "hi", "wamid.1"));
+    await processMetaPayload(t.ctx, moved("wamid.2"));
+    await processMetaPayload(t.ctx, wrap({ messages: [{ from: NEW, from_user_id: U, id: "wamid.3", timestamp: nowTs(), type: "system", system: { type: "user_changed_number", wa_id: OLD, user_id: U, previous_user_id: U2 } }] }));
+    await msg.sendMessage(t.ctx, actor, { to: NEW, message: { type: "text", text: "hello" } });
+    expect(to).toEqual([OLD]);
+    expect((await live()).length).toBe(1);
+  });
+
+  it("treats the next holder of the old number as a different person", async () => {
+    const to = sentTo();
+    const U3 = "SD.5550001";
+    await processMetaPayload(t.ctx, withPhone(OLD, "hi", "wamid.1"));
+    await processMetaPayload(t.ctx, moved("wamid.2"));
+    await processMetaPayload(t.ctx, withPhone(OLD, "I'm new here", "wamid.3", U3));
+    expect((await live()).length).toBe(2);
+    await msg.sendMessage(t.ctx, actor, { to: OLD, message: { type: "text", text: "for the new holder" } });
+    await msg.sendMessage(t.ctx, actor, { to: U2, message: { type: "text", text: "for the person who moved" } });
+    expect(to).toEqual([OLD, NEW]);
+    expect((await msg.listMessages(t.ctx, actor.workspaceId, { waId: U3 })).length).toBe(2);
+  });
+
+  it("merges a new number known only from an import, but takes it over from someone else", async () => {
+    await msg.recordOptIn(t.ctx, actor, { wa_id: NEW, source: "checkout" });
+    await processMetaPayload(t.ctx, withPhone(OLD, "hi", "wamid.1"));
+    await processMetaPayload(t.ctx, moved("wamid.2"));
+    expect((await live()).length).toBe(1);
+
+    const other = "447700900123";
+    await processMetaPayload(t.ctx, withPhone(other, "hey", "wamid.4", "GB.777"));
+    await processMetaPayload(t.ctx, wrap({ messages: [{ from: NEW, from_user_id: "GB.888", id: "wamid.5", timestamp: nowTs(), type: "system", system: { type: "user_changed_number", wa_id: other, user_id: "GB.888", previous_user_id: U2 } }] }));
+    expect((await live()).length).toBe(2);
+    expect((await msg.contactInfo(t.ctx, actor.workspaceId, undefined, "GB.888")).phone).toBe(other);
+    expect((await msg.contactInfo(t.ctx, actor.workspaceId, undefined, "GB.777")).phone).toBeNull();
+  });
+});

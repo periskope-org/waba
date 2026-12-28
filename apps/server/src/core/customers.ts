@@ -59,6 +59,18 @@ async function surviving(ctx: Ctx, id: string): Promise<Customer> {
   return c!;
 }
 
+type Identity = typeof customerIdentities.$inferSelect;
+
+/** A person's id of one kind: the newest, because numbers and user ids change. Earlier ones stay on file to find them by. */
+const currentId = <T extends { kind: string; value: string; firstSeenAt: Date }>(ids: T[], kind: IdentityKind): string | undefined =>
+  ids.filter((i) => i.kind === kind).reduce<T | undefined>((a, b) => (a && a.firstSeenAt > b.firstSeenAt ? a : b), undefined)?.value;
+
+/** True when these ids are another person's: a different user id in the same business portfolio. */
+const isSomeoneElse = (ids: Identity[], bsuid: string, metaBusinessId?: string | null) => {
+  const known = ids.filter((i) => i.kind === "bsuid" && i.metaBusinessId === (metaBusinessId ?? null));
+  return known.length > 0 && !known.some((i) => i.value === bsuid);
+};
+
 /** The customer for an address (phone or user id), without creating one. */
 export async function findCustomer(ctx: Ctx, workspaceId: string, address: string): Promise<Customer | null> {
   const value = normAddress(address);
@@ -78,7 +90,14 @@ export async function resolveCustomer(ctx: Ctx, workspaceId: string, seen: SeenI
     .select()
     .from(customerIdentities)
     .where(and(eq(customerIdentities.workspaceId, workspaceId), inArray(customerIdentities.value, ids.map((i) => i.value))));
-  const owners = [...new Set(await Promise.all(found.map(async (f) => (await surviving(ctx, f.customerId)).id)))];
+  // A number its customer has moved off can be given to someone else: the number goes to them, the two people aren't merged.
+  const phone = found.find((f) => f.kind === "phone");
+  let reassigned: Identity | undefined;
+  if (phone && seen.bsuid) {
+    const known = await identitiesOf(ctx, (await surviving(ctx, phone.customerId)).id);
+    if (currentId(known, "phone") !== phone.value && isSomeoneElse(known, seen.bsuid.trim(), seen.metaBusinessId)) reassigned = phone;
+  }
+  const owners = [...new Set(await Promise.all(found.filter((f) => f !== reassigned).map(async (f) => (await surviving(ctx, f.customerId)).id)))];
   let customer: Customer;
   if (!owners.length) {
     [customer] = (await ctx.db
@@ -94,7 +113,7 @@ export async function resolveCustomer(ctx: Ctx, workspaceId: string, seen: SeenI
     const existing = found.find((f) => f.value === i.value);
     if (existing) {
       if (existing.customerId !== customer.id || now.getTime() - existing.lastSeenAt.getTime() > 3600_000)
-        await ctx.db.update(customerIdentities).set({ customerId: customer.id, lastSeenAt: now }).where(eq(customerIdentities.id, existing.id));
+        await ctx.db.update(customerIdentities).set({ customerId: customer.id, lastSeenAt: now, ...(existing === reassigned ? { firstSeenAt: now } : {}) }).where(eq(customerIdentities.id, existing.id));
     } else {
       await ctx.db
         .insert(customerIdentities)
@@ -162,14 +181,36 @@ export async function bsuidChanged(ctx: Ctx, workspaceId: string, previous: stri
   return surviving(ctx, old.id);
 }
 
+/** They moved to a new phone number: it becomes the one we send to. The old number still finds them. */
+export async function phoneChanged(ctx: Ctx, workspaceId: string, customer: Customer, nextPhone: string, bsuid: string, metaBusinessId?: string | null): Promise<Customer> {
+  const value = normAddress(nextPhone);
+  const row = await ctx.db.query.customerIdentities.findFirst({ where: and(eq(customerIdentities.workspaceId, workspaceId), eq(customerIdentities.kind, "phone"), eq(customerIdentities.value, value)) });
+  const owner = row && (await surviving(ctx, row.customerId));
+  // Known from an import: the same person, so merge. Held by someone else before: only the number moves.
+  if (owner && owner.id !== customer.id && !isSomeoneElse(await identitiesOf(ctx, owner.id), bsuid, metaBusinessId)) {
+    const [keep, loser] = owner.createdAt < customer.createdAt ? [owner, customer] : [customer, owner];
+    await mergeCustomers(ctx, keep, loser);
+    customer = await surviving(ctx, keep.id);
+  }
+  const phones = (await identitiesOf(ctx, customer.id)).filter((i) => i.kind === "phone");
+  if (currentId(phones, "phone") === value) return customer;
+  const now = ctx.now();
+  const firstSeenAt = new Date(Math.max(now.getTime(), ...phones.map((i) => i.firstSeenAt.getTime() + 1)));
+  await ctx.db
+    .insert(customerIdentities)
+    .values({ id: newId("cid"), workspaceId, customerId: customer.id, kind: "phone", value, metaBusinessId: null, firstSeenAt, lastSeenAt: now })
+    .onConflictDoUpdate({ target: [customerIdentities.workspaceId, customerIdentities.kind, customerIdentities.value], set: { customerId: customer.id, firstSeenAt, lastSeenAt: now } });
+  return customer;
+}
+
 export async function identitiesOf(ctx: Ctx, customerId: string) {
   return ctx.db.select().from(customerIdentities).where(eq(customerIdentities.customerId, customerId)).orderBy(asc(customerIdentities.firstSeenAt));
 }
 
-/** The address to send to: their phone number when known (Meta's advice), otherwise their user id. */
+/** The address to send to: their current phone number when known (Meta's advice), otherwise their user id. */
 export async function sendAddress(ctx: Ctx, customerId: string, preferred?: string): Promise<string> {
   const ids = await identitiesOf(ctx, customerId);
-  return ids.find((i) => i.kind === "phone")?.value ?? (preferred && ids.some((i) => i.value === preferred) ? preferred : (ids.find((i) => i.kind === "bsuid")?.value ?? ids[0]!.value));
+  return currentId(ids, "phone") ?? (preferred && ids.some((i) => i.value === preferred) ? preferred : (currentId(ids, "bsuid") ?? ids[0]!.value));
 }
 
 /** The one-to-one chat between one of our numbers and a customer, created on first use. */
@@ -204,12 +245,12 @@ export async function customerIdsFor(ctx: Ctx, workspaceId: string, addressOrId:
   return c ? [c.id] : [];
 }
 
-export const publicCustomer = (c: Customer, ids: Array<{ kind: string; value: string }>) => ({
+export const publicCustomer = (c: Customer, ids: Identity[]) => ({
   customer_id: c.id,
-  wa_id: ids.find((i) => i.kind === "phone")?.value ?? ids.find((i) => i.kind === "bsuid")?.value ?? null,
-  phone: ids.find((i) => i.kind === "phone")?.value ?? null,
-  user_id: ids.find((i) => i.kind === "bsuid")?.value ?? null,
-  parent_user_id: ids.find((i) => i.kind === "parent_bsuid")?.value ?? null,
+  wa_id: currentId(ids, "phone") ?? currentId(ids, "bsuid") ?? null,
+  phone: currentId(ids, "phone") ?? null,
+  user_id: currentId(ids, "bsuid") ?? null,
+  parent_user_id: currentId(ids, "parent_bsuid") ?? null,
   username: c.username,
   profile_name: c.profileName,
 });
