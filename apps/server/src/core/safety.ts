@@ -410,6 +410,7 @@ const DISPOSABLE = new Set([
   "guerrillamailblock.com", "grr.la", "pokemail.net", "spam4.me", "sharklasers.com", "mailinator.com", "10minutemail.com", "tempmail.com", "temp-mail.org",
   "yopmail.com", "trashmail.com", "getnada.com", "maildrop.cc", "dispostable.com", "throwawaymail.com", "fakeinbox.com", "mintemail.com",
   "mohmal.com", "emailondeck.com", "tempail.com", "moakt.com", "spamgourmet.com", "mailnesia.com", "burnermail.io", "tempr.email",
+  "10mail.info", "pickmail.org", "emlpro.com",
 ]);
 
 const hashInvite = (code: string) => sha256(`invite:${code.trim()}`);
