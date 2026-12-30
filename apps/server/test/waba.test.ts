@@ -91,6 +91,17 @@ describe("Meta webhook ingest", () => {
     await expect(waba.wabaFor(t.ctx, actor.workspaceId, "111")).rejects.toThrow(/disconnected/);
   });
 
+  it("reports a played voice message as message.played", async () => {
+    await seedNumber(t.ctx, actor.workspaceId);
+    await processMetaPayload(t.ctx, {
+      object: "whatsapp_business_account",
+      entry: [{ id: "111", changes: [{ field: "messages", value: { metadata: { phone_number_id: "222" }, statuses: [{ id: "wamid.voice1", status: "played", timestamp: "1796119200", recipient_id: "14155550123" }] } }] }],
+    });
+    const { events } = await pollEvents(t.ctx, actor.workspaceId, {});
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ type: "message.played", data: { wamid: "wamid.voice1", status: "played", recipient: "14155550123" } });
+  });
+
   it("records coexistence echoes and STOP opt-outs", async () => {
     await seedNumber(t.ctx, actor.workspaceId, { mode: "coexistence" });
     await processMetaPayload(t.ctx, {

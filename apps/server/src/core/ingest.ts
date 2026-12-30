@@ -510,7 +510,7 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
   }
 }
 
-const EVENT_SET: Record<string, true> = { "message.sent": true, "message.delivered": true, "message.read": true, "message.failed": true };
+const EVENT_SET: Record<string, true> = { "message.sent": true, "message.delivered": true, "message.read": true, "message.played": true, "message.failed": true };
 
 /** Meta's error when the business chose not to share its chat history. */
 const HISTORY_NOT_SHARED = 2593109;
