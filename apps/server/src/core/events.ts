@@ -14,6 +14,7 @@ export const EVENT_TYPES = {
   "message.sent": "Meta accepted an outbound message for delivery.",
   "message.delivered": "An outbound message reached the customer's device.",
   "message.read": "The customer read an outbound message.",
+  "message.played": "The customer played an outbound voice message.",
   "message.failed": "An outbound message could not be delivered (see data.errors).",
   "message.echo": "Coexistence: the business sent a message from the WhatsApp Business app.",
   "template.status_updated": "A template was approved, rejected, paused, disabled, …",
