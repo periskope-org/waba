@@ -68,6 +68,37 @@ describe("coexistence sync", () => {
     expect(await t.ctx.db.select().from(schema.chats)).toHaveLength(1);
   });
 
+  it("doesn't report old media Meta can't download as a failed message, but still reports a failed send", async () => {
+    const failed = (id: string, details: string) =>
+      hook("messages", {
+        statuses: [{ id, status: "failed", timestamp: String(T0 + 60), recipient_id: "15550100101", errors: [{ code: 131052, title: "Media download error", error_data: { details } }] }],
+      });
+    const gone = "This media is no longer available. Please ask the sender to resend it";
+    await failed("wamid.early", gone); // Before its chat is stored.
+    await history(100, 1, [
+      thread("15550100101", [
+        msgIn("wamid.early", "15550100101", T0, { type: "media_placeholder" }),
+        msgIn("wamid.in", "15550100101", T0 + 1, { type: "media_placeholder" }),
+        msgOut("wamid.echo", T0 + 2, { type: "media_placeholder" }),
+      ]),
+    ]);
+    await failed("wamid.in", gone);
+    await failed("wamid.echo", gone);
+    expect(await row("wamid.early")).toMatchObject({ status: "received", failedAt: null });
+    expect(await row("wamid.in")).toMatchObject({ status: "received", failedAt: null, error: null });
+    expect(await row("wamid.echo")).toMatchObject({ status: "read", failedAt: null, error: null });
+
+    const link = "Downloading media from weblink failed with http code 404";
+    await failed("wamid.unknown", link);
+    await t.ctx.db.update(schema.messages).set({ direction: "out" }).where(eq(schema.messages.wamid, "wamid.echo"));
+    await hook("messages", { statuses: [{ id: "wamid.echo", status: "failed", timestamp: String(T0 + 90), recipient_id: "15550100101", errors: [{ code: 131052, error_data: { details: link } }] }] });
+    expect(await row("wamid.echo")).toMatchObject({ status: "failed" });
+    const failures = (await t.ctx.db.select().from(schema.events)).filter((e) => e.type === "message.failed").map((e) => (e.data as { wamid: string }).wamid);
+    expect(failures).toContain("wamid.unknown");
+    expect(failures).not.toContain("wamid.early");
+    expect(failures).not.toContain("wamid.in");
+  });
+
   it("an older progress update arriving late doesn't undo a finished sync", async () => {
     await history(0, 0);
     await history(100, 2);
