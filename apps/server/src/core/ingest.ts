@@ -199,7 +199,8 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
         const status: string = st.status;
         const at = new Date(Number(st.timestamp) * 1000);
         const row = await ctx.db.query.messages.findFirst({ where: eq(messages.wamid, st.id) });
-        if (row) {
+        const lostMedia = status === "failed" && isLostSyncedMedia(st.errors, row?.direction);
+        if (row && !lostMedia) {
           const update: Partial<typeof messages.$inferInsert> = { updatedAt: ctx.now() };
           // Forward only: a late "delivered" never overwrites "read". "failed" always wins.
           if (status === "failed" || (STATUS_RANK[status] ?? 0) >= (STATUS_RANK[row.status] ?? 0)) update.status = status;
@@ -215,8 +216,8 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
           if (st.errors) update.error = { errors: st.errors };
           await ctx.db.update(messages).set(update).where(eq(messages.id, row.id));
         }
-        await recordRecipientStatus(ctx, st.id, status, st.errors);
-        const type = (`message.${status}` as EventType) in EVENT_SET ? (`message.${status}` as EventType) : "meta.unhandled";
+        if (!lostMedia) await recordRecipientStatus(ctx, st.id, status, st.errors);
+        const type = !lostMedia && (`message.${status}` as EventType) in EVENT_SET ? (`message.${status}` as EventType) : "meta.unhandled";
         const recipient = phoneId ?? bsuid ?? null;
         await emit(
           type,
@@ -511,6 +512,14 @@ async function handleChange(ctx: Ctx, waba: WhatsappAccount, { field, value }: C
 }
 
 const EVENT_SET: Record<string, true> = { "message.sent": true, "message.delivered": true, "message.read": true, "message.played": true, "message.failed": true };
+
+/**
+ * While syncing chat history, Meta reports old media it can no longer download as a "failed" status, even on messages the
+ * customer sent. Nothing failed to send. It often comes before the message itself is stored; then only the wording tells it
+ * apart from a media link we sent that Meta couldn't fetch (same code).
+ */
+const isLostSyncedMedia = (errors: { code?: number; error_data?: { details?: string } }[] | undefined, direction?: string) =>
+  (errors ?? []).some((e) => Number(e.code) === 131052 && (direction ? direction !== "out" : /ask the sender to resend/i.test(e.error_data?.details ?? "")));
 
 /** Meta's error when the business chose not to share its chat history. */
 const HISTORY_NOT_SHARED = 2593109;
