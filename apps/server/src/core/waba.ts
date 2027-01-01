@@ -262,6 +262,7 @@ export async function completeOnboarding(
       }
     } else {
       const sync: Record<string, unknown> = { started_at: ctx.now().toISOString(), deadline: new Date(ctx.now().getTime() + 24 * 3600_000).toISOString() };
+      let inactive = false;
       for (const t of ["smb_app_state_sync", "history"] as const) {
         try {
           const r = await ctx.graph.smbAppData(input.phoneNumberId, access_token, t);
@@ -270,10 +271,12 @@ export async function completeOnboarding(
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
           sync[t] = { status: "error", error: msg };
-          warnings.push(`Could not start ${t}: ${msg}. Retry with coex_sync within 24h of onboarding.`);
+          if (isNotRegistered(e)) inactive = true;
+          else warnings.push(`Could not start ${t}: ${msg}. Retry with coex_sync within 24h of onboarding.`);
           await step(`coex_${t}_requested`, false, msg);
         }
       }
+      if (inactive) warnings.push(`${APP_NUMBER_INACTIVE} ${APP_NUMBER_INACTIVE_FIX}`);
       await ctx.db.update(phoneNumbers).set({ coexSync: sync }).where(eq(phoneNumbers.id, pnRow.id));
     }
 
@@ -412,12 +415,20 @@ export async function disconnectWaba(ctx: Ctx, actor: Actor, wabaId: string) {
 
 // ───────────────────────────── Phone numbers ─────────────────────────────
 
+/** Signup can finish while Meta still has an app number off the Cloud API (status DISCONNECTED). Registering it isn't the fix. */
+export const APP_NUMBER_INACTIVE = "Meta hasn't activated this WhatsApp Business app number for the API, so it can't send or receive here yet.";
+export const APP_NUMBER_INACTIVE_FIX =
+  "Check phone_get: if meta_status is still not CONNECTED, ask the human to open the WhatsApp Business app, go to Settings > Account > Business Platform and disconnect if it's listed there, then connect the number again with onboarding_start.";
+const isNotRegistered = (e: unknown) => e instanceof MetaApiError && e.meta.code === 133010;
+
 export const publicPhone = (p: typeof phoneNumbers.$inferSelect) => ({
   phone_number_id: p.metaPhoneNumberId,
   display_phone_number: p.displayPhoneNumber,
   verified_name: p.verifiedName,
   mode: p.mode,
   status: p.status,
+  /** Meta's own status. Anything but CONNECTED means the number can't send or receive yet, even when our connection is fine. */
+  meta_status: p.metaStatus,
   quality_rating: p.metaQualityRating,
   messaging_limit: p.metaMessagingLimit,
   name_status: p.metaNameStatus,
@@ -463,7 +474,8 @@ export async function verifyCode(ctx: Ctx, actor: Actor, phoneNumberId: string, 
 export async function registerPhone(ctx: Ctx, actor: Actor, phoneNumberId: string, pin?: string) {
   const { phone, token } = await phoneFor(ctx, actor.workspaceId, phoneNumberId);
   if (phone.mode === "coexistence") {
-    throw new AppError("not_applicable", "Coexistence numbers must not be registered; they stay on the WhatsApp Business app.", "Nothing to do; the number is already live.");
+    const inactive = !!phone.metaStatus && phone.metaStatus !== "CONNECTED";
+    throw new AppError("not_applicable", "Coexistence numbers must not be registered; they stay on the WhatsApp Business app.", inactive ? `${APP_NUMBER_INACTIVE} ${APP_NUMBER_INACTIVE_FIX}` : "Nothing to do; the number is already live.");
   }
   const usePin = pin ?? (phone.pinSealed ? ctx.sealer.open(phone.pinSealed) : newOtp(6));
   if (!/^\d{6}$/.test(usePin)) throw new AppError("invalid_pin", "PIN must be 6 digits.");
@@ -527,7 +539,9 @@ export async function coexSync(ctx: Ctx, actor: Actor, phoneNumberId: string, wh
   for (const w of which) {
     const t = w === "contacts" ? "smb_app_state_sync" : "history";
     if (sync[t]?.status === "requested" || sync[t]?.status === "completed") continue;
-    const r = await ctx.graph.smbAppData(phoneNumberId, token, t);
+    const r = await ctx.graph.smbAppData(phoneNumberId, token, t).catch((e) => {
+      throw isNotRegistered(e) ? new AppError("number_not_active", APP_NUMBER_INACTIVE, APP_NUMBER_INACTIVE_FIX, 409) : e;
+    });
     sync[t] = { status: "requested", request_id: r.request_id ?? null };
   }
   await ctx.db.update(phoneNumbers).set({ coexSync: sync, updatedAt: ctx.now() }).where(eq(phoneNumbers.id, phone.id));
