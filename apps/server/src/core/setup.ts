@@ -13,6 +13,7 @@ import { schema } from "../db/client.js";
 import type { SetupState } from "../db/schema.js";
 import { AppError } from "../lib/errors.js";
 import { audit } from "./access.js";
+import { APP_NUMBER_INACTIVE_FIX } from "./waba.js";
 
 const { workspaces, whatsappAccounts, phoneNumbers, onboardingSessions, webhookEndpoints, apiRequests, auditLog, templates, consents, suppressions, messages } = schema;
 
@@ -199,11 +200,13 @@ export async function setupStatus(ctx: Ctx, workspaceId: string) {
     required: true,
     why: "A number must be registered with the Cloud API before it can send or receive.",
     how: notReady.length
-      ? `Not connected: ${notReady.map((ph) => `${ph.displayPhoneNumber ?? ph.metaPhoneNumberId} (${ph.status})`).join(", ")}. Call phone_get for each; for cloud_api numbers run phone_register. If it says the number needs verifying, use phone_request_code then phone_verify_code with the code the human receives.`
+      ? `Not connected: ${notReady.map((ph) => `${ph.displayPhoneNumber ?? ph.metaPhoneNumberId} (${ph.mode}, Meta status ${ph.metaStatus})`).join(", ")}. Call phone_get for each to refresh it.${
+          notReady.some((ph) => ph.mode !== "coexistence") ? " For cloud_api numbers run phone_register. If it says the number needs verifying, use phone_request_code then phone_verify_code with the code the human receives." : ""
+        }${notReady.some((ph) => ph.mode === "coexistence") ? ` For coexistence numbers: ${APP_NUMBER_INACTIVE_FIX}` : ""}`
       : phones.length
         ? undefined
         : "Waits for connect_whatsapp.",
-    detail: { numbers: phones.map((ph) => ({ phone_number_id: ph.metaPhoneNumberId, display: ph.displayPhoneNumber, mode: ph.mode, status: ph.status })) },
+    detail: { numbers: phones.map((ph) => ({ phone_number_id: ph.metaPhoneNumberId, display: ph.displayPhoneNumber, mode: ph.mode, status: ph.status, meta_status: ph.metaStatus })) },
   });
 
   // 4. Receiving

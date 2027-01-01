@@ -285,6 +285,33 @@ describe("onboarding", () => {
     expect(await code(waba.updateProfile(t.ctx, actor, "666", { about: "x" }))).toBe("not_supported_in_coexistence");
   });
 
+  it("coexistence: says when Meta hasn't activated the number, instead of suggesting a sync retry or registration", async () => {
+    fakeSignup(t);
+    const number = (status: string) => () => ({ id: "666", display_phone_number: "+1 555-010-0001", verified_name: "Acme", status, is_on_biz_app: true });
+    t.meta.on("GET", /^\/666$/, number("DISCONNECTED"));
+    t.meta.on("POST", /^\/666\/smb_app_data$/, () => ({ $status: 400, error: { message: "(#133010) Account not registered", code: 133010 } }));
+    const s = await waba.startOnboarding(t.ctx, actor, { mode: "coexistence" });
+    const token = new URL(s.url).pathname.split("/").pop()!;
+    const r = await waba.completeOnboarding(t.ctx, token, { code: "c0de", event: "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", wabaId: "555", phoneNumberId: "666" });
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toMatch(/hasn't activated this WhatsApp Business app number/);
+    const [p] = await waba.listPhones(t.ctx, actor.workspaceId);
+    expect(p).toMatchObject({ status: "connected", meta_status: "DISCONNECTED" });
+    expect(await code(waba.coexSync(t.ctx, actor, "666", ["contacts"]))).toBe("number_not_active");
+    await expect(waba.registerPhone(t.ctx, actor, "666")).rejects.toMatchObject({ code: "not_applicable", hint: expect.stringMatching(/onboarding_start/) });
+    const { setupStatus } = await import("../src/core/setup.js");
+    const ready = (await setupStatus(t.ctx, actor.workspaceId)).steps.find((x) => x.id === "number_ready")!;
+    expect(ready.status).toBe("todo");
+    expect(ready.how).toMatch(/onboarding_start/);
+    expect(ready.how).not.toMatch(/phone_register/);
+
+    // Once Meta activates it, the sync works.
+    t.meta.on("GET", /^\/666$/, number("CONNECTED"));
+    t.meta.on("POST", /^\/666\/smb_app_data$/, () => ({ request_id: "req-1" }));
+    expect(await waba.getPhone(t.ctx, actor.workspaceId, "666")).toMatchObject({ meta_status: "CONNECTED" });
+    expect(await waba.coexSync(t.ctx, actor, "666", ["contacts", "history"])).toMatchObject({ history: { status: "requested" } });
+  });
+
   it("a code Meta rejects fails the session with a 400, not a 502", async () => {
     fakeSignup(t);
     t.meta.on("GET", /^\/oauth\/access_token$/, () => ({ $status: 400, error: { message: "Invalid verification code format.", code: 100 } }));
